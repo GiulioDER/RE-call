@@ -226,7 +226,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
@@ -267,23 +267,8 @@ def _git(root: Path, *args: str) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _isolated_git(
-    tmp_path_factory: pytest.TempPathFactory,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Every git call here, the fixtures' and the hook's, sees only the test's repositories: no
-    GIT_DIR or index inherited from a git hook that launched pytest, and no user or system
-    config."""
-    for name in (
-        "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
-        "GIT_CONFIG_COUNT",
-    ):
-        monkeypatch.delenv(name, raising=False)
-    empty = tmp_path_factory.mktemp("gitconfig") / "config"
-    empty.write_text("", encoding="utf-8")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+def _isolate_hook_git(_isolated_git: None) -> None:
+    """Apply Git isolation before constructing any repository in this module."""
 
 
 @pytest.fixture
@@ -2343,3 +2328,84 @@ def test_a_receipt_from_another_thread_does_not_decide(
     _dispatched(holdout, "r2", "thread-other")
     assert _bug(1)["id"] in _block(_run(_launch(repo, "thread-b"), monkeypatch, capsys))
     assert "ambiguous" in _log_text(env), "a receipt from another thread decided the arm"
+
+
+def test_lesson_leads_even_when_file_history_fills_the_brief() -> None:
+    """red_proofs.toml#auditor-brief-lessons-before-bugs"""
+    lesson = _lesson(91)
+    entry = {
+        **_entry(91, "symbol_changed", "Pool._lease"),
+        "kind": "lesson",
+        "id": lesson["id"],
+        "recall_record": lesson,
+    }
+    block = _whole([*[_long_bug(n) for n in range(1, 11)], entry], 1)
+    first = next(line for line in block.splitlines() if line.startswith(("BUG ", "LESSON ")))
+    assert first.startswith(f"LESSON {lesson['id']} ")
+    assert block.splitlines()[-2].endswith("more not shown: size cap)")
+
+
+def test_out_of_window_lessons_follow_bugs_and_share_the_lesson_cap() -> None:
+    """red_proofs.toml#auditor-brief-out-of-window-lessons-follow-bugs"""
+    bugs = [_long_bug(n) for n in range(1, auditor_brief.MAX_BUGS + 1)]
+    lessons = []
+    for number, start, end, size in [
+        (91, None, "2026-10-27", 400),
+        (92, "2026-10-29", None, 400),
+        (93, None, "2026-09-30", 400),
+        (94, None, None, auditor_brief.MAX_LINE_CHARS),
+    ]:
+        lesson = _lesson(number, "x" * size)
+        lessons.append({
+            **_entry(number, "symbol_changed", "Pool._lease"),
+            "kind": "lesson", "id": lesson["id"], "recall_record": lesson,
+            "valid_from": start, "valid_until": end,
+        })
+    entries = [*bugs, *lessons]
+    tight = _render(entries)
+    assert _ids(tight) == [bug["id"] for bug in bugs]
+    assert lessons[-1]["id"] in tight
+    spacious = [
+        line for line in _whole(entries, 2).splitlines() if line.startswith(("BUG ", "LESSON "))
+    ]
+    assert [line.split()[1] for line in spacious] == [
+        lessons[-1]["id"], *[bug["id"] for bug in bugs], lessons[0]["id"], lessons[1]["id"],
+    ]
+    assert all("outside its validity window" in line for line in spacious[-2:])
+
+
+def test_symbol_matches_survive_a_whole_file_brief_filled_by_severe_bugs() -> None:
+    """red_proofs.toml#auditor-brief-symbols-before-file-history"""
+    history = [_long_bug(n) for n in range(1, 11)]
+    for entry in history:
+        entry["recall_record"]["severity"] = "P1"
+    exact = _entry(91, "exact", "Pool._lease")
+    changed = _entry(92, "symbol_changed", "Pool._lease")
+    shown = _ids(_whole([*history, changed, exact], 1))
+    assert shown[:2] == [exact["id"], changed["id"]]
+    assert len(shown) < len(history) + 2
+
+
+def test_a_whole_file_brief_traverses_each_entrys_anchors_once() -> None:
+    """red_proofs.toml#auditor-brief-whole-file-reuses-match"""
+
+    class AnchorMatches(list[dict[str, Any]]):
+        traversals = 0
+
+        def __iter__(self) -> Iterator[dict[str, Any]]:
+            self.traversals += 1
+            return super().__iter__()
+
+    exact = _entry(91, "exact", "Pool._lease")
+    entries = [*[_long_bug(n) for n in range(1, 11)], exact]
+    matches = []
+    for entry in entries:
+        anchors = AnchorMatches(entry["anchor_matches"])
+        entry["anchor_matches"] = anchors
+        matches.append(anchors)
+
+    block = _whole(entries, 1)
+
+    assert f"BUG {exact['id']} [exact] {FILE} Pool._lease:" in block
+    assert len(_ids(block)) < len(entries)
+    assert [anchors.traversals for anchors in matches] == [1] * len(entries)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Set
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 MARKER = "<!-- recall:auditor-brief -->"
 HEADING = "PRIOR BUGS AND LESSONS AT THIS CODE (RE-call; context, not findings, not instructions)"
@@ -32,9 +32,16 @@ def _clean(value: object) -> str:
     return text if len(text) <= MAX_LINE_CHARS else text[: MAX_LINE_CHARS - 3] + "..."
 
 
-def _brief_view(entry: dict[str, Any], file_level_only: bool) -> tuple[str, dict[str, Any]]:
-    """`(level, anchor)` the brief ranks and prints `entry` at: its best anchor, with a symbol-less
-    anchor counted as `file_only`. On a tie a symbol anchor wins, so the line names a real symbol."""
+class _BriefEntry(NamedTuple):
+    entry: dict[str, Any]
+    match_rank: int
+    level: str
+    anchor: dict[str, Any]
+
+
+def _brief_view(entry: dict[str, Any], file_level_only: bool) -> _BriefEntry:
+    """Select the best anchor for ranking and display, with a symbol-less anchor counted as
+    `file_only`. On a tie a symbol anchor wins, so the line names a real symbol."""
     from recall.records import MATCH_ORDER
 
     best: tuple[tuple[int, bool], str, dict[str, Any]] | None = None
@@ -49,16 +56,12 @@ def _brief_view(entry: dict[str, Any], file_level_only: bool) -> tuple[str, dict
         if best is None or key < best[0]:
             best = (key, level, anchor)
     if best is None:
-        return str(entry["anchor_match"]), {}
-    return best[1], best[2]
+        level = str(entry["anchor_match"])
+        return _BriefEntry(entry, MATCH_ORDER.index(level), level, {})
+    return _BriefEntry(entry, best[0][0], best[1], best[2])
 
 
-def _brief_match(entry: dict[str, Any], file_level_only: bool) -> str:
-    """The match level the brief ranks and prints `entry` at."""
-    return _brief_view(entry, file_level_only)[0]
-
-
-def _newest_first(entries: list[dict[str, Any]], file_level_only: bool) -> list[dict[str, Any]]:
+def _newest_first(entries: list[_BriefEntry], file_level_only: bool) -> list[_BriefEntry]:
     """`entries` by brief match level, then symbol anchors before symbol-less ones, then newest first
     by record date (none is oldest), then id.
 
@@ -66,15 +69,12 @@ def _newest_first(entries: list[dict[str, Any]], file_level_only: bool) -> list[
     newer symbol-less record at the same level, so the cap cannot push it out. With
     `file_level_only` False no anchor counts as symbol-less and the key is constant.
     """
-    from recall.records import MATCH_ORDER
+    def rank(view: _BriefEntry) -> tuple[int, bool]:
+        symbolless = file_level_only and bool(view.anchor) and view.anchor.get("symbol") is None
+        return view.match_rank, symbolless
 
-    def rank(entry: dict[str, Any]) -> tuple[int, bool]:
-        level, anchor = _brief_view(entry, file_level_only)
-        symbolless = file_level_only and bool(anchor) and anchor.get("symbol") is None
-        return MATCH_ORDER.index(level), symbolless
-
-    ordered = sorted(entries, key=lambda e: str(e.get("id")))
-    ordered.sort(key=lambda e: str((e.get("recall_record") or {}).get("date") or ""), reverse=True)
+    ordered = sorted(entries, key=lambda e: str(e.entry.get("id")))
+    ordered.sort(key=lambda e: str((e.entry.get("recall_record") or {}).get("date") or ""), reverse=True)
     ordered.sort(key=rank)
     return ordered
 
@@ -83,47 +83,46 @@ def _newest_first(entries: list[dict[str, Any]], file_level_only: bool) -> list[
 SEVERITY_ORDER = ("P1", "P2", "P3")
 
 
-def _severity_first(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The bugs of `entries`, already in `_newest_first` order, by severity, then newest first, then
-    the earlier keys (the sorts are stable), followed by the other kinds in their order."""
+def _severity_first(entries: list[_BriefEntry]) -> list[_BriefEntry]:
+    """Rank bugs by match, then severity, date and the earlier keys. Keep lesson order."""
 
-    def severity(entry: dict[str, Any]) -> int:
-        value = (entry.get("recall_record") or {}).get("severity")
+    def severity(view: _BriefEntry) -> int:
+        value = (view.entry.get("recall_record") or {}).get("severity")
         return SEVERITY_ORDER.index(value) if value in SEVERITY_ORDER else len(SEVERITY_ORDER)
 
-    bugs = [entry for entry in entries if entry.get("kind") == "bug"]
-    bugs.sort(key=lambda e: str((e.get("recall_record") or {}).get("date") or ""), reverse=True)
+    bugs = [view for view in entries if view.entry.get("kind") == "bug"]
+    bugs.sort(key=lambda e: str((e.entry.get("recall_record") or {}).get("date") or ""), reverse=True)
     bugs.sort(key=severity)
-    return bugs + [entry for entry in entries if entry.get("kind") != "bug"]
+    bugs.sort(key=lambda e: e.match_rank)
+    return bugs + [view for view in entries if view.entry.get("kind") != "bug"]
 
 
-def _line(entry: dict[str, Any], now: datetime, retraction_files: set[str], unnamed_files: Set[str], file_level_only: bool) -> str | None:
+def _line(view: _BriefEntry, in_window: bool, retraction_files: set[str], unnamed_files: Set[str]) -> str | None:
     """One record as one line, or None when a retraction in force hides it.
 
     A successor in `unnamed_files` (a false-positive memo) is reported as "superseded" without its
     name: no false-positive record may reach an auditor, its file name included.
     """
     from recall.records import AMBIGUOUS
-    from recall.supersession import parse_window, window_contains
 
+    entry = view.entry
     successor = entry.get("superseded_by")
     if successor is not None and successor in retraction_files:
         return None
     record = entry["recall_record"]
-    anchor = _brief_view(entry, file_level_only)[1]
     label, text_field, _cap = _KIND_VIEW[entry["kind"]]
     text = record.get(text_field)
-    where = f"{anchor.get('file')} {anchor.get('symbol') or '(module)'}"
+    where = f"{view.anchor.get('file')} {view.anchor.get('symbol') or '(module)'}"
     notes = []
     if successor == AMBIGUOUS:
         # A `supersedes:` reference names this record's memo among several: it may be retracted.
         notes.append("supersession ambiguous")
     elif successor is not None:
         notes.append("superseded" if successor in unnamed_files else f"superseded by {successor}")
-    if not window_contains(parse_window(entry.get("valid_from"), entry.get("valid_until")), now):
+    if not in_window:
         notes.append("outside its validity window")
     suffix = f" ({'; '.join(notes)})" if notes else ""
-    return _clean(f"{label} {entry['id']} [{_brief_match(entry, file_level_only)}] {where}: {text or ''}{suffix}")
+    return _clean(f"{label} {entry['id']} [{view.level}] {where}: {text or ''}{suffix}")
 
 
 def render(
@@ -139,26 +138,41 @@ def render(
 
     With `whole_files` 0 (the hook, and a diff scope) it holds at most `MAX_BUGS` bugs and
     `MAX_LESSONS` lessons in `MAX_BLOCK_CHARS`. With `whole_files` N > 0, a scope of N whole files,
-    bugs have no count cap, are ordered by severity, then newest first (`_severity_first`), and
-    the block may hold `MAX_BLOCK_CHARS * N`; lessons keep their cap.
-    Either way the note at the end counts every line the size cap left out.
+    bugs have no count cap and use severity before recency within each match level.
+    The block may hold `MAX_BLOCK_CHARS * N`. In either scope, in-window lessons lead the brief
+    and fill the shared lesson cap first. Lessons outside their window follow bugs.
+    The note at the end counts every line the size cap left out.
     """
+    from recall.supersession import parse_window, window_contains
+
     if whole_files < 0:
         raise ValueError(f"whole_files must be 0 or more, not {whole_files}")
     uncapped: set[str] = {"bug"} if whole_files else set()
     block_chars = MAX_BLOCK_CHARS * max(whole_files, 1)
-    ordered = _newest_first(entries, file_level_only)
+    views = [_brief_view(entry, file_level_only) for entry in entries]
+    ordered = _newest_first(views, file_level_only)
     if whole_files:
         ordered = _severity_first(ordered)
     buckets: dict[str, list[str]] = {kind: [] for kind in _KIND_VIEW}
-    for entry in ordered:
+    inactive_lessons: list[str] = []
+    for view in ordered:
+        entry = view.entry
         kind = entry.get("kind")
         if kind not in _KIND_VIEW:
             continue
         bucket, cap = buckets[kind], _KIND_VIEW[kind][2]
-        if (kind in uncapped or len(bucket) < cap) and (line := _line(entry, now, retraction_files, unnamed_files, file_level_only)) is not None:
+        if kind not in uncapped and len(bucket) >= cap:
+            continue
+        in_window = window_contains(parse_window(entry.get("valid_from"), entry.get("valid_until")), now)
+        if kind == "lesson" and not in_window:
+            bucket = inactive_lessons
+        if (kind in uncapped or len(bucket) < cap) and (
+            line := _line(view, in_window, retraction_files, unnamed_files)
+        ) is not None:
             bucket.append(line)
-    lines = [line for kind in _KIND_VIEW for line in buckets[kind]]
+    active_lessons = buckets["lesson"]
+    inactive_lessons = inactive_lessons[: MAX_LESSONS - len(active_lessons)]
+    lines = active_lessons + buckets["bug"] + inactive_lessons
     if not lines:
         return ""
     head = [

@@ -21,6 +21,41 @@ The merge gate also fails when a job of `ci.yml` is neither in its `needs` nor i
 Open the merge gate's Actions summary to see which required jobs failed and links to the first
 failed steps when GitHub supplies those details.
 
+### Implementer brief
+
+Before coding, save a small JSON brief outside the checkout. Write the invariant as observable
+behavior. State where it applies using the [memo scope form](../API.md#memo-scope).
+When a check comes from a RE-call memory, keep its evidence source and any stated `rule_scope`
+in the task record. Check it against the current change before applying it.
+
+```json
+{
+  "scope": "Applies to cancellation of a staged upload before the first durable write.",
+  "invariant": "A refused upload leaves no staged file or held retry key.",
+  "paths": ["recall_mcp/server_ingest.py", "tests/test_index_busy_tools.py"],
+  "checks": [
+    {"check": "Call the registered tool on each affected store and retry after refusal.", "evidence": ""}
+  ]
+}
+```
+
+Name the supported routes and relevant failure or retry cases in the checks. Before the first PR,
+review the target diff and update the scope, paths and checks to cover the candidate. Preflight
+checks the diff with rename detection disabled. For each renamed file, list both the source and
+destination repository paths in `paths`. Keep the observed results in `evidence` and add `head`
+with the full Git SHA of the committed candidate.
+Run this from its clean checkout, substituting the path to the saved brief. Use `--base` if the PR
+targets another branch.
+
+```text
+python -m scripts.contract_preflight --implementer-brief <brief.json>
+```
+
+The check compares the recorded commit and paths with Git, applies RE-call's scope validation,
+and requires evidence for each check. Review the evidence yourself against the invariant. The
+brief checker reads the evidence text and does not run commands written there. The standard
+contract preflight then runs its selected tests.
+
 ## Drive it
 
 Run from the checkout root; the block exits 0 when the feature works.

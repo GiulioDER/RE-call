@@ -1078,6 +1078,26 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "auditor-brief-lessons-before-bugs"
+label = "file history takes the leading slots and crowds out an applicable lesson"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '    lines = active_lessons + buckets["bug"] + inactive_lessons'
+replace = '    lines = buckets["bug"] + active_lessons + inactive_lessons'
+tests = ["tests/test_auditor_brief_hook.py::test_lesson_leads_even_when_file_history_fills_the_brief"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "auditor-brief-out-of-window-lessons-follow-bugs"
+label = "lessons outside their validity window take the space of matching bugs"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '    lines = active_lessons + buckets["bug"] + inactive_lessons'
+replace = '    lines = active_lessons + inactive_lessons + buckets["bug"]'
+tests = ["tests/test_auditor_brief_hook.py::test_out_of_window_lessons_follow_bugs_and_share_the_lesson_cap"]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "auditor-brief-session-must-match"
 label = "any dispatch receipt decides the arm, whichever Codex thread it names"
 target = "recall_hooks/auditor_brief.py"
@@ -1096,6 +1116,16 @@ find = "        if threading.current_thread() not in earlier:\n"
 replace = "        if True:\n"
 tests = ["tests/test_auditor_brief_hook.py::test_the_link_spy_records_only_threads_started_after_it"]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "auditor-brief-symbols-before-file-history"
+label = "severity takes precedence over a direct symbol match in a whole-file brief"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "_severity_first"
+find = '    bugs.sort(key=lambda e: e.match_rank)'
+replace = '    bugs.sort(key=lambda e: 0)'
+tests = ["tests/test_auditor_brief_hook.py::test_symbol_matches_survive_a_whole_file_brief_filled_by_severe_bugs"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "auditor-brief-whole-file-budget"
@@ -1137,6 +1167,16 @@ replace = "    if False:\n"
 tests = ["tests/test_auditor_brief_hook.py::test_a_negative_whole_file_count_is_refused"]
 expect = "did-not-raise"
 recorded = "2026-12-18"
+
+[[proof]]
+id = "auditor-brief-whole-file-reuses-match"
+label = "whole-file ranking traverses the matched anchors again"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '        ordered = _severity_first(ordered)'
+replace = '        ordered = _severity_first([_brief_view(e.entry, file_level_only) for e in ordered])'
+tests = ["tests/test_auditor_brief_hook.py::test_a_whole_file_brief_traverses_each_entrys_anchors_once"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "auditor-brief-whole-file-severity-first"
@@ -4256,6 +4296,33 @@ tests = ["tests/test_ci_preflight.py::test_preflight_routes_removed_and_untracke
 recorded = "2026-12-28"
 
 [[proof]]
+id = "contract-preflight-normalizes-implementer-brief-scope"
+label = "preflight counts surrounding spaces toward the implementer brief scope length"
+target = "scripts/contract_preflight.py"
+symbol = "brief_problem"
+find = "    scope, problem = normalize_rule_scope(scope)\n"
+replace = """
+    from recall.rule_scope import rule_scope_problem
+
+    problem = rule_scope_problem(scope)
+    scope = scope.strip()
+"""
+tests = ["tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[padded-scope]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-hidden-untracked-files"
+label = "the first PR preflight accepts an untracked file hidden by Git configuration"
+target = "scripts/contract_preflight.py"
+symbol = "brief_problem"
+find = 'if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=normal"], cwd=root):'
+replace = 'if subprocess.check_output(["git", "status", "--porcelain"], cwd=root):'
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[hidden-untracked]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "contract-preflight-refuses-skipped-contract"
 label = "preflight passes when a selected contract skips"
 target = "scripts/contract_preflight.py"
@@ -4264,6 +4331,22 @@ find = "return int(bool(skipped))"
 replace = "return 0"
 tests = ["tests/test_ci_preflight.py::test_preflight_fails_when_a_selected_contract_skips"]
 recorded = "2026-12-28"
+
+[[proof]]
+id = "contract-preflight-verifies-implementer-brief"
+label = "the first PR preflight skips validation of the implementer brief"
+target = "scripts/contract_preflight.py"
+symbol = "main"
+find = '            problem = brief_problem(root, args.implementer_brief, head, paths)'
+replace = '            problem = None'
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[scope]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[paths]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[head]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[evidence]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[dirty]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "contradictions-are-accepted-without-authored-supersession"
