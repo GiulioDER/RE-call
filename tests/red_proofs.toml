@@ -23950,8 +23950,8 @@ id = "relative-dates-heading-above"
 label = "a word of the heading above rules out the last night under it"
 target = "recall/relative_dates.py"
 symbol = "_is_plain_phrase"
-find = ".search(_sentence_head(text, first, start))"
-replace = ".search(head)"
+find = "_UNCLEAR_BEFORE[\"span\"].search(_sentence_head(text, first, start))"
+replace = "_UNCLEAR_BEFORE[\"span\"].search(head)"
 tests = [
     "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[line-break]",
     "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[crlf]",
@@ -24111,6 +24111,124 @@ tests = [
     "tests/test_relative_dates_served.py::test_a_memo_without_said_at_gets_no_dates[lite]",
 ]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-number-stems"
+label = "any word that ends in teen or ty is taken for a number"
+target = "recall/relative_dates.py"
+symbol = "_COUNT_CHANGED"
+find = "(?:twen|thir|fou?r|fif|six|seven|eigh|nine)(?:teen|ty)"
+replace = "[a-z]*(?:teen|ty)"
+tests = [
+    "tests/test_relative_dates.py::test_a_word_that_only_looks_like_a_number_does_not_matter[party]",
+    "tests/test_relative_dates.py::test_a_word_that_only_looks_like_a_number_does_not_matter[city]",
+    "tests/test_relative_dates.py::test_a_word_that_only_looks_like_a_number_does_not_matter[canteen]",
+    "tests/test_relative_dates.py::test_a_word_that_only_looks_like_a_number_does_not_matter[teen club]",
+    "tests/test_relative_dates.py::test_a_word_that_only_looks_like_a_number_does_not_matter[weighty file]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-number-words"
+label = "a count is dated beside thirteen to nineteen, a plural such as dozens, or a million"
+target = "recall/relative_dates.py"
+symbol = "_COUNT_CHANGED"
+find = "(?:teen|ty)|(?:dozen|hundred|thousand|[a-z]*illion)s?"
+replace = "ty|dozen|hundred|thousand"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[thirteen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[fourteen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[Fifteen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[sixteen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[seventeen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[eighteen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[nineteen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[dozens]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[hundreds]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[thousands]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[a million]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[billions]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[a trillion]",
+    "tests/test_relative_dates.py::test_a_count_of_several_number_words_is_left_alone[a million and one]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-or-before-a-count"
+label = "a count is dated although it is one of two alternatives"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "        and not (match[\"count\"] and _OR_BEFORE.search(_sentence_head(text, first, start)))\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[or-after-a-decade]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[or-after-an-ordinal]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[or-wrapped]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[or-capital]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[or-special-blank]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-or-capitals"
+label = "OR in capitals, an operating room, is taken for the word or"
+target = "recall/relative_dates.py"
+symbol = "_OR_BEFORE"
+find = "\\b[Oo]r"
+replace = "(?i:\\bor)"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_no_alternative_before_it_is_dated[operating-room]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-or-counts-only"
+label = "an or before a phrase that is no count is judged by the rule for counts"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "match[\"count\"] and _OR_BEFORE"
+replace = "_OR_BEFORE"
+tests = [
+    "tests/test_relative_dates.py::test_the_rule_on_or_reaches_counts_only",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-or-in-a-word"
+label = "the end of a word after a letter outside ASCII is taken for the word or"
+target = "recall/relative_dates.py"
+symbol = "_OR_BEFORE"
+find = "\\b[Oo]r"
+replace = "(?a:\\b[Oo]r)"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_no_alternative_before_it_is_dated[senor]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-or-in-another-sentence"
+label = "an or that ends the paragraph or heading above leaves a count undated"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "_OR_BEFORE.search(_sentence_head(text, first, start))"
+replace = "_OR_BEFORE.search(head)"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_no_alternative_before_it_is_dated[or-ends-the-paragraph]",
+    "tests/test_relative_dates.py::test_a_count_with_no_alternative_before_it_is_dated[or-ends-the-heading]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-or-special-blank"
+label = "a no-break space after or hides it from the count"
+target = "recall/relative_dates.py"
+symbol = "_OR_BEFORE"
+find = "[Oo]r\\s+\\Z"
+replace = "[Oo]r(?a:\\s)+\\Z"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[or-special-blank]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "relative-dates-other-message"

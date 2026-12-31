@@ -352,14 +352,84 @@ def test_a_sentence_with_another_time_in_it_is_left_alone(text: str) -> None:
     [
         pytest.param("It broke 5\u20136 days ago.", id="range"),
         pytest.param("It broke two, maybe three days ago.", id="alternative"),
+        pytest.param("The crane broke fifteen or twelve days ago.", id="fifteen-or-twelve"),
+        pytest.param("The mill closed in the nineties or ten years ago.", id="or-after-a-decade"),
+        pytest.param("It broke on the fifteenth or twelve days ago.", id="or-after-an-ordinal"),
+        pytest.param("It broke tens or\n  twelve days ago.", id="or-wrapped"),
+        pytest.param("It closed in the nineties. Or ten years ago.", id="or-capital"),
+        pytest.param("It closed in the nineties or\u00a0 ten years ago.", id="or-special-blank"),
         pytest.param("I left about two years ago.", id="about"),
         pytest.param("I left at least a year ago.", id="at-least"),
         pytest.param("I left a year ago in the spring.", id="season"),
     ],
 )
 def test_a_count_with_another_number_or_a_hedge_is_left_alone(text: str) -> None:
-    """`red_proofs.toml#relative-dates-count-in-sentence`."""
+    """`red_proofs.toml#relative-dates-or-before-a-count`, for the cases whose id starts with "or",
+    `red_proofs.toml#relative-dates-or-special-blank`, for "or-special-blank",
+    `red_proofs.toml#relative-dates-count-in-sentence`, for the others but "fifteen-or-twelve", which both rules
+    leave alone."""
     assert _found(text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        pytest.param("A man in his fifties called two days ago.", "two days ago", id="fifties"),
+        pytest.param("It is slow compared to ten years ago.", "ten years ago", id="to"),
+        pytest.param("Ann or Bob called two days ago.", "two days ago", id="or-earlier"),
+        pytest.param("The floor two days ago was wet.", "two days ago", id="ends-in-or"),
+        pytest.param("She was taken to the OR two days ago.", "two days ago", id="operating-room"),
+        pytest.param("I met the se\u00f1or two days ago.", "two days ago", id="senor"),
+        pytest.param("Either way or\n\nTen years ago we met.", "Ten years ago", id="or-ends-the-paragraph"),
+        pytest.param("# This or\nTen years ago we met.", "Ten years ago", id="or-ends-the-heading"),
+    ],
+)
+def test_a_count_with_no_alternative_before_it_is_dated(text: str, words: str) -> None:
+    """`red_proofs.toml#relative-dates-or-capitals`, for "operating-room",
+    `red_proofs.toml#relative-dates-or-in-a-word`, for "senor",
+    `red_proofs.toml#relative-dates-or-in-another-sentence`, for the two cases whose id starts with "or-ends".
+    The others are controls."""
+    assert [item[0] for item in _found(text)] == [words]
+
+
+def test_the_rule_on_or_reaches_counts_only() -> None:
+    """`red_proofs.toml#relative-dates-or-counts-only`."""
+    assert _found("Pay now or\u00a0 tomorrow we close the account.") == [
+        ("tomorrow", "2023-05-11", "2023-05-11", False)
+    ]
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "thirteen", "fourteen", "Fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+        "a dozen", "dozens", "a hundred", "hundreds", "a thousand", "thousands", "a million", "billions", "a trillion",
+    ],
+)
+def test_a_count_beside_a_number_in_words_is_left_alone(number: str) -> None:
+    """`red_proofs.toml#relative-dates-number-words`, for thirteen to nineteen, the plurals and the words in "illion"."""
+    assert _found(f"It broke {number}, no, twelve days ago.") == []
+
+
+@pytest.mark.parametrize(
+    "count", ["twenty-five", "twenty five", "a hundred and one", "fifteen hundred and two", "a million and one"]
+)
+def test_a_count_of_several_number_words_is_left_alone(count: str) -> None:
+    """`red_proofs.toml#relative-dates-number-words`, for the count with "million"."""
+    assert _found(f"It broke {count} days ago.") == []
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "party", "city", "canteen", "teen club", "weighty file",
+        "shop for Ann", "sixteenth floor", "lion house", "millionaire club",
+    ],
+)
+def test_a_word_that_only_looks_like_a_number_does_not_matter(words: str) -> None:
+    """`red_proofs.toml#relative-dates-number-stems`, for the five cases with "teen" or "ty"."""
+    assert [item[0] for item in _found(f"The {words} closed twelve days ago.")] == ["twelve days ago"]
 
 
 @pytest.mark.parametrize(

@@ -866,6 +866,7 @@ leaves a phrase alone when:
   yesterday. We left last week." gets two;
 - it is a count, and its sentence holds another number or a word such as "about", "over" or "maybe",
   as in "5 or 6 days ago";
+- it is a count right after the word "or", as in "in the nineties or ten years ago";
 - its paragraph holds a quotation mark of any kind, a backtick, an apostrophe outside a word
   ("my parents' house"), a line that starts with `>`, or a code block, or it follows a quotation that
   was not closed. A line indented by four spaces or a tab counts as code at the start of a paragraph,
@@ -907,7 +908,12 @@ Known limits, where a wrong date can be shown:
   free", "The [ ... ] day after tomorrow is free", "The… [...] day after tomorrow is free", "The first
   working (?) (day after tomorrow) is free" and "Any etc. (day after tomorrow) is free" get a date.
   "On Monday at 3 p.m. Anna said that he had left yesterday" gets one too, although "yesterday" there is
-  the day before that Monday.
+  the day before that Monday;
+- beside a count, a word such as "zero" is not seen as a number, and "or" is not seen in capitals or right
+  after an underscore before the count, with a mark or another word between it and the count, or after the
+  count behind a mark, another word, or a space and an unusual blank: "It broke zero to three days ago",
+  "in the nineties _or ten years ago, I think_", "in the nineties or, ten years ago", "in the nineties or
+  even ten years ago" and "ten years ago, or in the nineties" get a date.
 
 A pasted article, a mail thread, a story or a sample letter also uses these words, and its days are not
 the author's. RE-call cannot tell, and most dates it worked out on such text would be wrong. State

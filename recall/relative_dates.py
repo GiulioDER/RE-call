@@ -64,8 +64,9 @@ _TIME = re.compile(
 )
 #: What else can change a count ("5 or 6 days ago", "about a year ago", "a year ago this spring").
 _COUNT_CHANGED = re.compile(
-    rf"\d|\b(?:{'|'.join(word for word in _COUNTS if word != 'a')}|(?:twen|thir|for|fif|six|seven|eigh|nine)ty"
-    r"|dozen|hundred|thousand|half|couple|few|several|about|around|roughly|some|maybe|perhaps|almost|nearly"
+    rf"\d|\b(?:{'|'.join(word for word in _COUNTS if word != 'a')}"
+    r"|(?:twen|thir|fou?r|fif|six|seven|eigh|nine)(?:teen|ty)|(?:dozen|hundred|thousand|[a-z]*illion)s?"
+    r"|half|couple|few|several|about|around|roughly|some|maybe|perhaps|almost|nearly"
     r"|over|under|exactly|within|between|than|least|most|every|spring|summer|autumn|fall|winter|christmas|easter)\b",
     _FLAGS,
 )
@@ -129,6 +130,8 @@ _UNCLEAR_BEFORE = {
         r"(?:\b(?:the|this|that|these|past|my|our|your|his|her|their|its|every|very|a|one|or"
         r"|will|would|can|could|may|might|must|should|not)|n['\u2019]t|['\u2019]s)\s+\Z", _FLAGS),
 }
+#: "or" right before a count. "OR" is an operating room or Oregon.
+_OR_BEFORE = re.compile(r"\b[Oo]r\s+\Z")
 
 #: Where another person's message starts without quote marks on its lines.
 _OTHER_MESSAGE = re.compile(
@@ -328,6 +331,7 @@ def _is_plain_phrase(text: str, match: re.Match[str], first: int, last: int) -> 
         and not _UNCLEAR_AFTER.match(tail)
         and not (before and before.search(head))
         and not (match.group().startswith("last") and _UNCLEAR_BEFORE["span"].search(_sentence_head(text, first, start)))
+        and not (match["count"] and _OR_BEFORE.search(_sentence_head(text, first, start)))
         and (match.group()[0] != "d" or _BEFORE_THE_DAY.fullmatch(_sentence_head(text, first, start)))
         and not _in_a_name(match.group(), head, tail)
     )
