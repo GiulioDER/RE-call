@@ -941,8 +941,9 @@ This also leaves out correct dates:
 Text under a title that names another day is left alone, because "yesterday" can mean the day before that day:
 
 - **What a title is.** A heading that begins with "#" or has a line of "=" or "-" right under it, and a line
-  that ends in a colon, is all in bold, or holds nothing but a day. A line that begins like a list item is no
-  title, and neither is a sentence with its full stop over a line of "=" or "-", or a day with a full stop.
+  that ends in a colon, is all in bold, or holds nothing but a day or a month. A line that begins like a list
+  item is no title, unless the item itself is a heading with "#", as in "- ## 3 May". Neither is a sentence
+  with its full stop, "?" or "!" over a line of "=" or "-", or a day with a full stop.
   When a list follows a line with a colon that is no heading, only the rule on lists above applies.
 - **What names another day.** A weekday, a calendar date, "Week 18", a month with its year, or a month and
   nothing else. The full date of the memo itself does not, when it is written like "10 May", "2023-05-10" or
@@ -994,7 +995,13 @@ Known limits, where a wrong date can be shown:
   counts, so text gets a date after "Standup on Monday. Notes:". Only the line with the colon is read, so text
   after "On 3 May we met Bo" and "and agreed:" gets one too, and so does text after a blank line under the list
   of "Standup on 3 May:". A line that ends in a full stop is a sentence and no title, so text gets a date after
-  "3 May." alone on its line and after "Crew log, 3 May." over a line of "=";
+  "3 May." alone on its line and after "Crew log, 3 May." over a line of "=". So it does after a title that
+  ends in "?" or "!" over such a line ("What did we do on 3 May?");
+- some spellings of a day in a title are not seen, so text under them gets a date: "## 20230503",
+  "## 3-5-23", "## May-2023" and "***Crew, 3 May***", and beside the memo's own day "## May 10, 11",
+  "## 9 or 10 May" and "## 10 May 22";
+- a section under a dated title can end too early, so the text after it gets a date: at a list item that is
+  wrapped onto a second line right over a line of "-", and at a heading inside an item ("- # Phase one");
 - some marks are not seen, so items with them can get a date: letters or digits in other forms ("1a.",
   "ii.", "1 -", "#1", "[DONE]", "①"), other signs ("ℹ️", ":+1:"), a number right before a word of one letter
   ("2.I left yesterday"), marks such as "a)" or "->" right before a word, and any mark right before a word in
