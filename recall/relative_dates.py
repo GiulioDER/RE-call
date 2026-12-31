@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+from bisect import bisect
 from calendar import monthrange
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -101,6 +102,23 @@ _SENTENCE_END = re.compile(
     r"(?=\s+(?![\sa-z0-9]))|\n(?=[ \t]*(?:[-*+]|\d+[.)]|#+)\s)"
 )
 _HEADING = re.compile(r"[ \t]*#{1,6}[ \t]")
+#: A line that is not blank and not masked code. A list item is an empty one; or starts with signs and a blank,
+#: where a number or a letter needs a stop, a bracket or a keycap ("-", "\u2022", "->", "1.", "a)", "(1)", "[x]",
+#: "**1.**"), or with a name (":tada:"); or with a sign or a number right before a word ("-Ann", "\u2022Ann",
+#: "1.Ann", but not "*Ann* left" or "3.x").
+_LINE = re.compile(
+    r"^(?P<indent>[^\S\n]*)(?=\S)(?!`+\s*$)(?=(?P<item>(?:[-*+]|\d+[.)])[^\S\n]*$|(?![`#<>|=])"
+    r"(?:(?:[^\w\s]*(?:(?:\d+|[A-Za-z])[.)\]\ufe0f][^\w\s]*)?|:\w+:)[^\S\n]+(?=\S)"
+    r"|(?:[^\w\s!-~]+|-|\*(?![^\n]*\*)|\d+[.)](?!\w\b))(?=[^\W\d_])))?(?P<heading>#+\s)?)\S[^\n]*",
+    re.MULTILINE,
+)
+#: A mark that opens a paragraph as often as an item, also in bold: an emoji, its name, a long dash, or dots. From
+#: U+2600 on every sign counts as an emoji, and below it those of the Unicode list, but not its squares and thin
+#: arrows, which are bullets, nor its letter signs such as "\u00a9".
+_LOOSE = re.compile(
+    r"\**(?:(?P<emoji>[\u203c\u2049\u231a\u231b\u2328\u23cf\u23e9-\u23fa\u25b6\u25c0\u2600-\U0010ffff]|:[a1])"
+    r"|(?P<dash>\u2014)|(?P<dots>\u2026|\.\.))"
+)
 
 #: How much text on each side of a phrase its nearest words are looked for in.
 _LOOK = 64
@@ -194,9 +212,11 @@ def admit_said_at(meta: Mapping[str, object], body: str, source: str) -> dict[st
 def find_relative_dates(text: str, said: date) -> tuple[RelativeDate, ...]:
     """The relative date phrases of `text` that name one date, or one range, when said on `said`."""
     found = []
-    for start, end in _plain_sentences(text):
+    masked = _BLOCK.sub(lambda match: re.sub(r"[^\n]", "`", match.group()), text)
+    dated_lists = _dated_lists(masked)
+    for start, end in _plain_sentences(masked):
         match = _PHRASE.search(text, start, end)
-        if match is None or not _is_plain_phrase(text, match, start, end):
+        if match is None or bisect(dated_lists, match.start()) % 2 or not _is_plain_phrase(text, match, start, end):
             continue
         resolved = _resolve(match, said)
         if resolved is not None:
@@ -295,8 +315,7 @@ def _served_phrase(item: RelativeDate) -> dict[str, object]:
 
 
 def _plain_sentences(text: str) -> Iterator[tuple[int, int]]:
-    """The sentences of the paragraphs of `text` that hold no quotation and no code."""
-    text = _BLOCK.sub(lambda match: re.sub(r"[^\n]", "`", match.group()), text)
+    """The sentences of the paragraphs of `text` that hold no quotation and no code. Its code blocks are masked."""
     start = 0
     quoting = False
     for end, following in [*(match.span() for match in _BLANK_LINE.finditer(text)), (len(text), len(text))]:
@@ -312,6 +331,70 @@ def _plain_sentences(text: str) -> Iterator[tuple[int, int]]:
                 start = match.end()
             yield start, end
         start = following
+
+
+def _dated_lists(text: str) -> list[int]:
+    """Where each list under a line that gives its day starts and stops, by turns."""
+    turns: list[int] = []
+    #: The open list items: where each starts, the columns where its text and its mark start, and its mark.
+    items: list[tuple[int, int, int, str]] = []
+    #: What ends the open list: an item, up to the column its mark has here, or else up to `outer`; and text, whose
+    #: mark is empty.
+    ends: dict[str, int] = {}
+    outer = -1
+    above: re.Match[str] | None = None
+    began = 0
+    began_loose: str | None = None
+    code = title = False
+    for line in _LINE.finditer(text):
+        start, indent, mark = line.start(), _column(line["indent"]), _mark(line)
+        fresh = code or above is None or start > above.end() + 1
+        code = (fresh or title) and indent >= 4 and not mark
+        if code and not _gives_the_day(line[0]):
+            continue
+        if fresh or mark or line["heading"]:
+            # After a blank line a loose mark opens a paragraph, but not in a list that began with one of its kind.
+            opening = _LOOSE.match(mark)
+            loose = opening.lastgroup if opening else None
+            apart = fresh and loose and loose != began_loose
+            if len(turns) % 2 and indent <= (ends[""] if apart else ends.get(mark, outer)):
+                turns.append(start)
+            if above and mark and len(turns) % 2 == 0:
+                left = _column(above["indent"])
+                ends = {other: column for _, _, column, other in items if column < left + bool(above["item"])}
+                ends[""] = items[-1][2] if items else left
+                outer = ends[""] if items and indent > items[-1][2] else -1
+                if indent > ends.get(mark, -1) and _gives_the_day(text[began:above.end()]):
+                    turns.append(start)
+                    began_loose = loose
+            if fresh or items or mark not in ("\u2013", "\u2014"):
+                # A dash can also go on with the sentence of the text above it.
+                began = start
+            while items and (items[-1][2] >= indent if mark else items[-1][1] > indent):
+                items.pop()
+            if mark:
+                items.append((start, _column(line["indent"] + line["item"]), indent, mark))
+        elif items and indent < items[-1][1] and began <= items[-1][0]:
+            began = start
+        above, title = line, bool(line["heading"])
+    return turns
+
+
+def _column(before: str) -> int:
+    return len(before.expandtabs(4))
+
+
+def _mark(line: re.Match[str]) -> str:
+    """The mark of a list item, the same for all its numbers and letters, or nothing."""
+    mark = re.sub(r"\d+", "1", (line["item"] or "").strip())
+    return re.sub("[A-Z]", "A", re.sub("[a-z]", "a", mark))
+
+
+def _gives_the_day(passage: str) -> bool:
+    """Whether `passage` ends in a colon, and its last line or last sentence holds a sign of time."""
+    passage = re.sub(r"[^\S\n]", " ", passage).rstrip(" \n*_#=-")
+    sentence = max((match.end() for match in _SENTENCE_END.finditer(passage)), default=0)
+    return passage.endswith(":") and _TIME.search(passage, min(sentence, passage.rfind("\n") + 1)) is not None
 
 
 def _is_plain_phrase(text: str, match: re.Match[str], first: int, last: int) -> bool:

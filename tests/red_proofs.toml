@@ -23730,9 +23730,9 @@ recorded = "2026-12-29"
 id = "relative-dates-code-block"
 label = "the middle of a code block is dated"
 target = "recall/relative_dates.py"
-symbol = "_plain_sentences"
-find = "    text = _BLOCK.sub(lambda match: re.sub(r\"[^\\n]\", \"`\", match.group()), text)\n"
-replace = ""
+symbol = "find_relative_dates"
+find = "masked = _BLOCK.sub(lambda match: re.sub(r\"[^\\n]\", \"`\", match.group()), text)\n"
+replace = "masked = text\n"
 tests = [
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[shorter-inner-marker]",
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[blank-lines]",
@@ -24056,6 +24056,260 @@ replace = "match.group().lower().startswith(\"last\")"
 tests = [
     "tests/test_relative_dates.py::test_a_capital_last_night_opens_its_sentence[title]",
     "tests/test_relative_dates.py::test_a_capital_last_night_opens_its_sentence[list-item]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-blank-line"
+label = "a long line of blanks is read once for each of its blanks"
+target = "recall/relative_dates.py"
+symbol = "_LINE"
+find = "(?=\\S)(?!`+"
+replace = "(?!`+"
+tests = ["tests/test_relative_dates.py::test_long_lists_take_linear_time"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-code-between"
+label = "indented code between a list and the line that gives its day hides the line"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "if code and not _gives_the_day(line[0]):"
+replace = "if False:"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[indented-code-between]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[indented-code-in-an-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[time-in-the-code]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[code-under-a-heading]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[code-under-a-heading-in-an-item]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-emoji-bold"
+label = "an emoji in bold is not seen as a mark that can open a paragraph"
+target = "recall/relative_dates.py"
+symbol = "_LOOSE"
+find = 'r"\**(?:(?P<emoji>'
+replace = 'r"(?:(?P<emoji>'
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[tick-after-a-bold-item]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[bold-emoji-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[bold-emoji-label-after-a-blank-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-list-emoji-class"
+label = "an emoji below U+2600 or a name such as :100: is not seen as a mark that can open a paragraph"
+target = "recall/relative_dates.py"
+symbol = "_LOOSE"
+find = '[\u203c\u2049\u231a\u231b\u2328\u23cf\u23e9-\u23fa\u25b6\u25c0\u2600-\U0010ffff]|:[a1]'
+replace = '[\u2600-\U0010ffff]|:a'
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[tick-after-an-hourglass]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[emoji-number-name-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[clock-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[play-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[hourglass-label-after-a-blank-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-list-emoji-list"
+label = "the next item of a list of emojis, long dashes or dots is taken for a paragraph after the list"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "apart = fresh and loose and loose != began_loose"
+replace = "apart = fresh and loose"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[emojis-with-a-blank-line-between]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[dashes-with-a-blank-line-between]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[dots-with-a-blank-line-between]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-emoji-text"
+label = "a paragraph after a list that opens with an emoji, a long dash or dots is taken for a part of it"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "apart = fresh and loose and loose != began_loose"
+replace = "apart = False"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[emoji-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[emoji-name-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[dash-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[dots-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[ellipsis-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[dash-text-after-ticks]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[dots-text-after-ticks]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[emoji-label-after-a-blank-line]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-end"
+label = "the text after a list is taken for a part of it"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = " or start > above.end() + 1\n"
+replace = "\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[text-after-blank-lines]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[text-after-a-nested-list]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[second-list]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[break-after]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-indented-line"
+label = "a list left of its indented or wrapped opening line is dated"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "if indent > ends.get(mark, -1) and "
+replace = "if indent >= left + bool(above[\"item\"]) and "
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[indented-line]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[indented-line-bullet-then-number]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[indented-line-after-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[one-blank-after-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[same-indent-as-the-list-before]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-left-of-a-number]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-left-of-two-digits]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-left-of-a-nested-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[wrapped-item-opens-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[wrapped-task-opens-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-under-a-number]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-deeper-than-the-list]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-label"
+label = "a label right under a list is read together with the items above it"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "elif items and indent < items[-1][1] and began <= items[-1][0]:"
+replace = "elif False:"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[label-right-under-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[bold-label-right-under-a-list]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-line"
+label = "a list item is dated although the line above the list gives its day"
+target = "recall/relative_dates.py"
+symbol = "find_relative_dates"
+find = "bisect(dated_lists, match.start()) % 2 or "
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[weekday]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[date]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[blank-line]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[second-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[ticked-box]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[wrapped-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[nested-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[blank-between-items]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-in-an-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[right-under-the-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[code-between]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[item-opens-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[item-opens-a-list-in-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-after-a-nested-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[second-list-in-an-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[right-under-an-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[heading]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[underlined-heading]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[bold]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[fixed-blank-after-the-colon]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[fixed-blank-before-the-line]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[sentence-before-in-the-line]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[wrapped-line]",
+    "tests/test_relative_dates.py::test_the_pieces_of_a_list_under_a_line_that_gives_its_day_give_no_dates",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-marks"
+label = "a list item counts only when it begins with a Markdown mark"
+target = "recall/relative_dates.py"
+symbol = "_LINE"
+find = "(?![`#<>|=])"
+replace = "(?=[-*+]|\\d+[.)])"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[dots]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[dots-without-a-blank]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[tick-after-a-blank-line]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[two-signs]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[number-sign]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[emoji-names]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[box-without-a-bullet]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[letters-in-brackets]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[capital-letters]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[numbers-in-two-brackets]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-next-item"
+label = "an item is read together with the lines right above it"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "if fresh or items or mark not in (\"\\u2013\", \"\\u2014\"):"
+replace = "if fresh:"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[list-under-the-next-dot]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[tick-label-after-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[letter-label-after-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[tick-label-right-under-text]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-siblings"
+label = "an item is taken for the line that opens the list of the next item"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "indent > ends.get(mark, -1) and "
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[sibling-with-a-colon]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[numbered-sibling-with-a-colon]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[wrapped-sibling-with-a-colon]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[sibling-paragraph-with-a-colon]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[numbered-wrapped-sibling]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[sibling-after-an-inner-paragraph]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[sibling-after-a-less-indented-item]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[paragraph-in-a-number]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[paragraph-in-a-nested-item]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-under-a-number"
+label = "an item with another mark right under an item at the same indent is taken for the next one"
+target = "recall/relative_dates.py"
+symbol = "_mark"
+find = "    return re.sub(\"[A-Z]\", \"A\", re.sub(\"[a-z]\", \"a\", mark))"
+replace = "    return mark and \"-\""
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[bullet-under-a-number]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[bullets-under-a-number-blank-lines]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[plus-under-a-number]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[bullet-under-a-tick]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[number-under-a-tick]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[dots-under-a-tick]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[dots-under-a-number]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[number-under-a-bullet]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[bullet-under-a-star]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[letter-under-a-capital]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[bullet-left-of-a-dot]",
 ]
 recorded = "2026-12-30"
 

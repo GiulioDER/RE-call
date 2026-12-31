@@ -864,6 +864,9 @@ leaves a phrase alone when:
 - its sentence holds another sign of time: a weekday, a month, a year, "today", "last", "next", "3:30",
   or a second phrase from the table. "We met yesterday and left last week" gets no date; "We met
   yesterday. We left last week." gets two;
+- it is in a list, and the line right above the list ends in a colon and holds such a sign, itself or in
+  the rest of its sentence, as "Standup on 3 May:" over "- Ann shipped the parser yesterday" does; more
+  below;
 - it is a count, and its sentence holds another number or a word such as "about", "over" or "maybe",
   as in "5 or 6 days ago";
 - it is a count right after the word "or", as in "in the nineties or ten years ago";
@@ -888,13 +891,71 @@ leaves a phrase alone when:
 - the memo was cut into pieces for the index, and the piece alone would show a date that the whole
   memo does not. No date is shown for that piece.
 
+A list under a line that gives its day is left alone as a whole:
+
+- **What belongs to it.** Its nested lists, the paragraphs inside its items, and plain text right under its
+  last item. Blank lines and code blocks between the line and the list do not matter.
+- **What a list item is.** A line that begins with a sign such as "-", "•", "✅" or "->" and a space, with a
+  number or a letter and its sign, such as "1.", "a)", "(1)" or "**1.**", or with the name of an emoji such
+  as ":tada:". After some of them the space can be missing, as in "-Ann", "•Ann" and "1.Ann". A line that
+  begins with "#", ">", "|", "=", "<" or a backtick is no item.
+- **Where it ends.** At a heading and, after a blank line, at plain text, unless an indent makes them a part
+  of an item. Also at the next item of the list that the line itself is in: "✅ Ann shipped it yesterday"
+  gets a date after "✅ Friday:" and "- Bo is out". An item with another mark right under such a line
+  belongs to it, as "- Ann shipped it yesterday" does under "✅ Friday:". After a blank line, a line that
+  begins with an emoji such as "🎉", a long dash or dots, also in bold, is plain text too, unless the list
+  itself began with a mark of that kind.
+
+This also leaves out correct dates:
+
+- in a list under any line with a colon and a sign of time: "Done today:", "Next steps:", "What may
+  break:" ("may" counts as the month), "Release 1.2:", "PR 1976:" (four digits count as a year), and
+  "Fixed:" when "## Release 1.2" or "Date: 3 May" stands right above it, without a blank line between. The
+  end of a wrapped item does the same: "Bo:" right under "1. Cy is out until" and "Friday or later". So
+  does a line that begins with a dash: `– Parser:` right under "We met on Friday";
+- in a section that begins with an emoji, also in bold, after a list with emoji items: "🚀 Launch:" over
+  "✅ Ann shipped it yesterday", after "📅 Friday:" over "✅ Bo is out". Without a blank line between the two
+  sections, this also happens when the items begin with "-";
+- under a label, or in other plain text, right under the list, without a blank line between: "Parser:"
+  over "- Ann shipped it yesterday", or "We met yesterday", after "Friday:" over "- Bo is out". A line of
+  dashes right under the list does not change this;
+- in a second list with another mark and no line of its own: "- Ann shipped it yesterday" after "Friday:"
+  over "1. Bo is out", also after a blank line. A title such as "**1. Parser**" counts as such an item, and
+  "[x]" counts as another mark than "[ ]";
+- in a paragraph that begins like an item, after the list or after a blank line under its first line: "A.
+  Smith left yesterday", or "🎉 We shipped it yesterday" after a list of emoji items. Right after that blank
+  line `— Ann left yesterday` is left out too. A paragraph that begins with an invisible character or with
+  “ is also read as an item, and the list after it as a part of the same list;
+- in a whole memo that the index stores as one piece, when only an indent after a blank line shows that
+  something belongs to such a list: "- Friday:", a blank line, then an indented "- Ann shipped it
+  yesterday". The index drops the indent, so the dates cannot be checked, and "We met yesterday" elsewhere
+  in that memo loses its date too.
+
 So short sentences with one date each, in paragraphs without quotations, are dated best.
 
 Known limits, where a wrong date can be shown:
 
 - a count of months or years gives one whole calendar month or year, which can end before the day that is
-  meant: said on 2023-12-10, "close to a year ago" gets 2022-01-01 to 2022-12-31, although it can mean
-  January 2023;
+  meant, or begin after it: said on 2023-12-10, "close to a year ago" gets 2022-01-01 to 2022-12-31,
+  although it can mean January 2023;
+- a day above a list counts only in the line right above it, or in the rest of that line's sentence, and
+  only when the line ends in a colon. "- Ann shipped it yesterday" gets a date under "Notes from Friday's
+  standup", and also when "Bo took the notes." stands between "Standup on 3 May:" and the list, or
+  between two of its items after a blank line;
+- some lists under a dated line are not seen as its list, so their items get a date: items with the mark
+  and the indent of the line itself ("- Friday:" over "- Ann shipped it yesterday"); a list further left
+  than "- Friday:" when that line is indented by four spaces right under plain text; a list in an item that
+  is wrapped without an indent ("- On 3 May after the", then "standup we agreed:" at the margin); and a
+  list under a line with an emoji or an invisible character after its colon;
+- some marks are not seen, so items with them can get a date: letters or digits in other forms ("1a.",
+  "ii.", "1 -", "#1", "[DONE]", "①"), other signs ("ℹ️", ":+1:"), a number right before a word of one letter
+  ("2.I left yesterday"), and marks such as "a)" or "->" right before a word. So can the items under a lone
+  "•";
+- a paragraph inside an item of the list can get a date when a nested item of an earlier list stands right
+  above the dated line, without a blank line between;
+- an item that begins with an emoji, a long dash or dots after a blank line, in a list that began with
+  another kind of mark, is read as a paragraph after the list: "✅ Ann shipped it yesterday" gets a date
+  after "Standup on 3 May:", "- Bo is out" and a blank line;
 - "last" can also mean final after other words, such as "and" or "to": "our first and last week" and "the
   second to last night" get a date;
 - a word before "last" is not seen when it is in italics, bold or brackets: `the *very* last night` gets a
@@ -902,13 +963,13 @@ Known limits, where a wrong date can be shown:
 - "Last night", "Day after tomorrow" or "Day before yesterday" with a capital letter at the start of a line
   is taken as the start of a sentence, even when the line above ends in "one" or "any" and the sentence
   runs on;
-- a word that is left out is not seen: "[...] day after tomorrow is free" gets a date. Dots, an
-  ellipsis, a question mark, an exclamation mark or the full stop of an abbreviation inside a sentence can
-  also be taken for its end, which hides the words on the other side: "The . . . day after tomorrow is
-  free", "The [ ... ] day after tomorrow is free", "The… [...] day after tomorrow is free", "The first
-  working (?) (day after tomorrow) is free" and "Any etc. (day after tomorrow) is free" get a date.
-  "On Monday at 3 p.m. Anna said that he had left yesterday" gets one too, although "yesterday" there is
-  the day before that Monday;
+- a word that is left out is not seen: "[...] day after tomorrow is free" gets a date;
+- dots, an ellipsis, a question mark, an exclamation mark or the full stop of an abbreviation inside a
+  sentence can be taken for its end, which hides the words on the other side: "The . . . day after tomorrow
+  is free", "The [ ... ] day after tomorrow is free", "The… [...] day after tomorrow is free", "The first
+  working (?) (day after tomorrow) is free" and "Any etc. (day after tomorrow) is free" get a date. Said on
+  Wednesday 2023-05-10, "On Monday at 3 p.m. Anna said that he had left yesterday" gets 2023-05-09, although
+  "yesterday" there is the day before that Monday;
 - beside a count, a word such as "zero" is not seen as a number, and "or" is not seen in capitals or right
   after an underscore before the count, with a mark or another word between it and the count, or after the
   count behind a mark, another word, or a space and an unusual blank: "It broke zero to three days ago",
