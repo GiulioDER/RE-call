@@ -553,7 +553,7 @@ def test_secret_rule_leaves_an_empty_credential_field_alone(text: str) -> None:
              "**token:** ", "`token=`", "__token__=", "_",
              "accessToken=", "x&_authToken=", "Pwd= ", "a__",
              'passwords: "token=" ', '"token=""', '"a, token":', '"a token":', "pwd:** ", "pwd:$", "accessToken2=", 'accesskey="s" ', "proxy_pass: http://a ",
-             "token:=", "token => ", "token ?=\n  ", "token->'", "token :=\n  a", ":= "],
+             "token:=", "token => ", "token ?=\n  ", "token :=\n  a", ":= "],
 )
 def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> None:
     """A chain of labels or empty fields costs one scan, not one per label.
@@ -1382,10 +1382,7 @@ def test_secret_rule_skips_no_text_that_holds_a_name(text: str) -> None:
         pytest.param('password := "hunter pass" next', "[REDACTED:secret] next", id="walrus"),
         pytest.param("DB_PASSWORD := hunterpass next", "[REDACTED:secret] next", id="walrus-unquoted"),
         pytest.param("DB_PASSWORD ?= hunterpass next", "[REDACTED:secret] next", id="conditional"),
-        pytest.param('password <- "hunterpass" next', "[REDACTED:secret] next", id="left-arrow"),
         pytest.param("'password' => 'hunterpass', 'user' => 'bob'", "'[REDACTED:secret], 'user' => 'bob'", id="hash-rocket"),
-        pytest.param(f"password -> {_KEY} next", "[REDACTED:secret] next", id="arrow"),
-        pytest.param(f"password \u2192 {_KEY} next", "[REDACTED:secret] next", id="arrow-sign"),
         pytest.param("**password** := hunterpass next", "**[REDACTED:secret] next", id="marked-label"),
         pytest.param('-password := "hunter pass" next', '-[REDACTED:secret] next', id='dash-before-name-walrus'),
         pytest.param('-DB_PASSWORD ?= hunterpass next', '-[REDACTED:secret] next', id='dash-before-name-conditional'),
@@ -1399,13 +1396,11 @@ def test_secret_rule_skips_no_text_that_holds_a_name(text: str) -> None:
         pytest.param("password :=\n'hunter pass'", '[REDACTED:secret]', id='walrus-next-line-single-quoted'),
         pytest.param('password :=\n  hunter== next', '[REDACTED:secret] next', id='walrus-next-line-padded'),
         pytest.param('password :=\n  aHVudGVyMjI0Mjg=\nuser', '[REDACTED:secret]\nuser', id='next-line-ends-in-padding'),
-        pytest.param('password -> `hunter2242` next', '[REDACTED:secret] next', id='arrow-and-code-value'),
         pytest.param('password := `hunterpass` next', '[REDACTED:secret] next', id='walrus-and-code-value'),
-        pytest.param('password->"hunterpass" next', '[REDACTED:secret] next', id='arrow-and-quote'),
         pytest.param('sep := " "; password := "$hunter pass" next', 'sep := " "; [REDACTED:secret] next', id='closed-string-before'),
-        pytest.param('dsn("host=", h); password -> "/hunter+pass" next', 'dsn("host=", h); [REDACTED:secret] next', id='closed-setting-before'),
+        pytest.param('dsn("host=", h); password := "/hunter+pass" next', 'dsn("host=", h); [REDACTED:secret] next', id='closed-setting-before'),
         pytest.param("don't set password := '#hunter pass' next", "don't set [REDACTED:secret] next", id='apostrophe-before'),
-        pytest.param('"password" -> "$hunter pass" next', '"[REDACTED:secret] next', id='quoted-name-and-value'),
+        pytest.param('"password" := "$hunter pass" next', '"[REDACTED:secret] next', id='quoted-name-and-value'),
         pytest.param('"set password := "!hunter pass" next', '"set [REDACTED:secret] next', id='open-quote-before'),
         pytest.param('password :=\n  aHVudGVyMjI0Mjg=', '[REDACTED:secret]', id='text-ends-in-padding'),
         pytest.param('password :=\n  aHVudGVyMjI0Mjg= \t\nuser', '[REDACTED:secret] \t\nuser', id='padding-then-blanks'),
@@ -1423,20 +1418,20 @@ def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str)
 @pytest.mark.parametrize(
     "text",
     [
-        pytest.param("token -> user, then token \u2192 session", id="arrow-in-prose"),
         pytest.param('TOKEN ?=\nREGISTRY ?= ghcr.io/acme', id='empty-conditional'),
         pytest.param('token += 1; token += ch', id='append'),
-        pytest.param('token -> user\nfor token in tokens: token += line[0]', id='append-beside-an-arrow'),
         pytest.param('tokens.map((token) => normalizeToken2(token))', id='arrow-function'),
-        pytest.param('The "token ->" operator and the "x" form.', id='sign-in-quotes'),
-        pytest.param('log("set password -> " + name + " changed")', id='sign-at-the-end-of-a-string'),
-        pytest.param("s.startswith('token ->') or s.endswith('x')", id='sign-in-single-quotes'),
-        pytest.param('print(f"token -> " + name + " changed")', id='sign-in-a-prefixed-string'),
-        pytest.param('log(user + " token -> " + name + " changed")', id='sign-between-blanks'),
-        pytest.param('echo $x."token -> ".$name." changed";', id='sign-before-a-joined-name'),
-        pytest.param("[f('token ->', a), 'x']; {'token ->': 'x'}; ['token ->'] + ['x']; {'token ->'} | {'x'}", id='sign-before-each-closing-mark'),
-        pytest.param('say "token ->"; then "token ->".', id='sign-before-punctuation'),
-        pytest.param('token <- user', id='left-arrow-in-prose'),
+        pytest.param('TOKEN ?=\nlog("token -> "+fmt(name, 3)+" sent")', id='arrow-in-a-joined-string'),
+        pytest.param("TOKEN ?=\nSELECT u.token->'claims' AS c FROM users u", id='arrow-of-a-json-column'),
+        pytest.param('TOKEN ?=\ntoken -> "user" in the map, token <- user, token \u2192 session', id='arrow-in-prose'),
+        pytest.param('The "token ?=" operator and the "x" form.', id='sign-in-quotes'),
+        pytest.param('log("set password ?= " + name + " changed")', id='sign-at-the-end-of-a-string'),
+        pytest.param("s.startswith('token ?=') or s.endswith('x')", id='sign-in-single-quotes'),
+        pytest.param('print(f"token ?= " + name + " changed")', id='sign-in-a-prefixed-string'),
+        pytest.param('log(user + " token ?= " + name + " changed")', id='sign-between-blanks'),
+        pytest.param('echo $x."token ?= ".$name." changed";', id='sign-before-a-joined-name'),
+        pytest.param("[f('token ?=', a), 'x']; {'token ?=': 'x'}; ['token ?='] + ['x']; {'token ?='} | {'x'}", id='sign-before-each-closing-mark'),
+        pytest.param('say "token ?="; then "token ?=".', id='sign-before-punctuation'),
         pytest.param('ifdef X\n  TOKEN ?=\n  REGISTRY ?= ghcr.io/acme\nendif', id='empty-indented-conditional'),
         pytest.param('  TOKEN ?=\n  app.name := x', id='empty-conditional-then-dotted'),
         pytest.param('  TOKEN ?=\n  app-name += x', id='empty-conditional-then-hyphen'),
@@ -1445,19 +1440,14 @@ def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str)
         pytest.param('  TOKEN ?=\n  APP:=x', id='empty-conditional-then-walrus'),
         pytest.param('  TOKEN ?=\n  APP?=x', id='empty-conditional-then-conditional'),
         pytest.param('  TOKEN ?=\n  APP+=x', id='empty-conditional-then-append'),
-        pytest.param('$this->token->getAuthorizationHeader()', id='member-of-an-object'),
-        pytest.param('token->length=5;', id='member-that-is-set'),
         pytest.param('an empty `TOKEN ?=`, the line; (`token ?=`) `token ?=`: `token ?=`. Then `token ?=`', id='signs-in-code-marks'),
-        pytest.param('Rename `token` -> `session_id` in the API.', id='renamed-code-names'),
-        pytest.param('the token \u2192 `credentials` field moved', id='arrow-to-a-code-name'),
     ],
 )
 def test_secret_rule_takes_no_prose_for_a_separator(text: str) -> None:
     """A redaction cannot be undone, so text that names a credential and holds no value stays.
 
-    Proofs: red_proofs.toml#policy-arrow-needs-a-token-shaped-value, #policy-arrow-to-a-code-name,
-    #policy-empty-assignment-keeps-the-next-line, #policy-empty-assignment-keeps-an-indented-setting,
-    #policy-arrow-of-a-member-is-no-separator, #policy-closing-quote-is-no-value.
+    Proofs: red_proofs.toml#policy-arrow-is-no-separator, #policy-closing-quote-is-no-value,
+    #policy-empty-assignment-keeps-the-next-line, #policy-empty-assignment-keeps-an-indented-setting.
     """
     assert _redact("secret", text) == text
 
@@ -1465,8 +1455,8 @@ def test_secret_rule_takes_no_prose_for_a_separator(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        pytest.param('token -> user; if token == "@": return', id='comparison'),
-        pytest.param("token -> user; const ok = token === 'if'", id='strict-comparison'),
+        pytest.param('if token == "@": return', id='comparison'),
+        pytest.param("const ok = token === 'if'", id='strict-comparison'),
         pytest.param('tokens.map(token => normalizeToken2(token))', id='function'),
         pytest.param("token => typeof token === 'string'", id='function-with-a-comparison'),
     ],

@@ -21935,44 +21935,16 @@ tests = ["tests/test_validity_instants.py::test_a_supersession_between_ticks_nev
 recorded = "2026-12-05"
 
 [[proof]]
-id = "policy-arrow-needs-a-token-shaped-value"
-label = "an arrow after a name in prose starts a value"
+id = "policy-arrow-is-no-separator"
+label = "an arrow before a quote is read as an assignment"
 target = "recall/security_policy.py"
 symbol = "_OTHER_SEPARATOR"
-find = "(?=[ \\t]*(?:[\\\"']|\" + _CERTAIN_WORD + r\"))"
-replace = "(?=[ \\t]*\\S)"
+find = "r\"|=>(?="
+replace = "r\"|[-=]>(?="
 tests = [
-    "tests/test_security_policy.py::test_secret_rule_reads_no_more_after_a_comparison_or_a_function[comparison]",
-    "tests/test_security_policy.py::test_secret_rule_reads_no_more_after_a_comparison_or_a_function[strict-comparison]",
-    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[append-beside-an-arrow]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-in-a-joined-string]",
     "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-in-prose]",
-    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-to-a-code-name]",
-    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[left-arrow-in-prose]",
-]
-recorded = "2026-12-31"
-
-[[proof]]
-id = "policy-arrow-of-a-member-is-no-separator"
-label = "the member of an object is the value of its name"
-target = "recall/security_policy.py"
-symbol = "_OTHER_SEPARATOR"
-find = "->(?=[ \\t\\\"'])"
-replace = "->"
-tests = [
-    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[member-of-an-object]",
-    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[member-that-is-set]",
-]
-recorded = "2026-12-31"
-
-[[proof]]
-id = "policy-arrow-to-a-code-name"
-label = "a word in code marks after an arrow is a value"
-target = "recall/security_policy.py"
-symbol = "_OTHER_SEPARATOR"
-find = "(?=[ \\t]*(?:[\\\"']|\" + _CERTAIN_WORD"
-replace = "(?=[ \\t]*(?:[\\\"'`]|\" + _CERTAIN_WORD"
-tests = [
-    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-to-a-code-name]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-of-a-json-column]",
 ]
 recorded = "2026-12-31"
 
@@ -22177,7 +22149,6 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_no_more_after_a_comparison_or_a_function[comparison]",
     "tests/test_security_policy.py::test_secret_rule_reads_no_more_after_a_comparison_or_a_function[function-with-a-comparison]",
     "tests/test_security_policy.py::test_secret_rule_reads_no_more_after_a_comparison_or_a_function[strict-comparison]",
-    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[append-beside-an-arrow]",
     "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[append]",
 ]
 recorded = "2026-12-31"
@@ -22699,6 +22670,9 @@ symbol = "_OTHER_SEPARATOR"
 find = "_ASSIGNMENT_SIGN + _VALUE_FOLLOWS\n"
 replace = "_ASSIGNMENT_SIGN\n"
 tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-in-a-joined-string]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-in-prose]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-of-a-json-column]",
     "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-append]",
     "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-conditional]",
     "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-dotted]",
@@ -23887,10 +23861,6 @@ find = "        return _OTHER_SEPARATOR.sub(plain, text)\n"
 replace = "        return text\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[apostrophe-before]",
-    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[arrow-and-code-value]",
-    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[arrow-and-quote]",
-    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[arrow-sign]",
-    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[arrow]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[closed-setting-before]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[closed-string-before]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[conditional]",
@@ -23898,6 +23868,10 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[dash-before-name-rocket]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[dash-before-name-walrus]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[hash-rocket]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[leading-underscore]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[marked-label]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[next-line-ends-in-padding]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[open-quote-before]",
 ]
 recorded = "2026-12-31"
 

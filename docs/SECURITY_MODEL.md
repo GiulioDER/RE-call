@@ -129,9 +129,11 @@ also when common Markdown or HTML marks open and close around the name on its li
 opens the paragraph, quoted or token shaped: 8 characters or more with a digit or `=`, or 24 or
 more; not every spelling is recognized),
 under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`, `Pwd`),
-after another separator (`:=` or `?=`; `->`, `<-` or an arrow sign before a quoted or token shaped
-value; `=>` before a quoted value; after these, a quote followed by a blank or closing punctuation
-opens no value; comparisons, `+=`, command flags, YAML blocks and full-width signs are not read), the
+after another separator (`:=` or `?=`, before a value on the same line, or an indented or quoted one on
+the next; `=>` before a quoted value on the same line; after these, a quote followed by a blank or
+closing punctuation opens no value, and a string that ends in the sign and is joined without a blank,
+as in `"token ?= "+name`, can lose the text after it, as after a plain `=`; arrows such as `->`,
+comparisons, `+=`, command flags, YAML blocks and full-width signs are not read), the
 credential of an `Authorization` header of any scheme, and the userinfo of a URI.
 
 `secret` also hides a token with no label beside it when its vendor's shape identifies it: AWS key ids,

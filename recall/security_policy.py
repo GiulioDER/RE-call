@@ -439,19 +439,17 @@ _VALUE_FOLLOWS = (
 #: How far before a separator the credential word of a name ends at most: no name goes on longer.
 _NAME_REACH = 96
 _ASSIGNMENT_SIGN = r"[:?]="
-#: A sign other than `:` or `=` between a credential name and its value. An arrow is also prose and
-#: code about a name, so its value must be quoted or token shaped, and a word in code marks is another
-#: name. After `=>` only a quoted value counts, since `token => token.trim()` is a function, and
-#: `token->name` is a member. A quote or code mark with a blank or closing punctuation after it closes a
-#: string that holds the name (`"token ->"`), so it opens no value.
+#: A sign other than `:` or `=` between a credential name and its value. After `=>` only a quoted value
+#: counts, since `token => token.trim()` is a function. A quote or code mark with a blank or closing
+#: punctuation after it closes a string that holds the name (`"token ?="`), so it opens no value.
 _OTHER_SEPARATOR = re.compile(
     r"(?i)" + _NAME_AT_WORD + r"[\"']?[ \t]*(?P<sign>"
     + _ASSIGNMENT_SIGN + _VALUE_FOLLOWS
-    + r"|=>(?=[ \t]*[\"'])|(?:->(?=[ \t\"'])|<-|\u2192)(?=[ \t]*(?:[\"']|" + _CERTAIN_WORD + r")))"
+    + r"|=>(?=[ \t]*[\"']))"
     r"(?![ \t]*[\"'`](?:[\s,;:.)\]}]|\Z))"
 )
 #: Every sign `_OTHER_SEPARATOR` reads, with the blanks before it.
-_OTHER_SIGN = re.compile(r"(?<![ \t])[ \t]*(?:" + _ASSIGNMENT_SIGN + r"|=>|->|<-|\u2192)")
+_OTHER_SIGN = re.compile(r"(?<![ \t])[ \t]*(?:" + _ASSIGNMENT_SIGN + r"|=>)")
 
 
 def _follows_a_credential_word(text: str, at: int) -> bool:
