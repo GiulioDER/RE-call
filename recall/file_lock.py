@@ -72,11 +72,22 @@ else:
 
 
 @contextmanager
-def wait_for_lock(fh: IO[bytes], timeout_s: float = DEFAULT_LOCK_WAIT_S) -> Iterator[bool]:
-    """Wait for the exclusive lock, yield whether it was acquired, and release it on exit."""
+def wait_for_lock(
+    fh: IO[bytes], timeout_s: float = DEFAULT_LOCK_WAIT_S, *, absolute_deadline: float | None = None,
+) -> Iterator[bool]:
+    """Wait for the exclusive lock and release it on exit.
+
+    An absolute deadline caps both the initial probe and polling. Without one, even a zero
+    timeout allows the initial nonblocking probe.
+    """
     deadline = time.monotonic() + timeout_s
+    if absolute_deadline is not None:
+        deadline = min(deadline, absolute_deadline)
     delay = _FIRST_POLL_S
-    held = try_lock(fh)
+    held = (absolute_deadline is None or time.monotonic() < absolute_deadline) and try_lock(fh)
+    if held and absolute_deadline is not None and time.monotonic() >= absolute_deadline:
+        unlock(fh)
+        held = False
     while not held:
         remaining = deadline - time.monotonic()
         if remaining <= 0:

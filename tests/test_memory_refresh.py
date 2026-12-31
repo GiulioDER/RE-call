@@ -221,6 +221,7 @@ def test_codex_session_end_launches_index_within_client_budget(
     Red proof on 78b37b76c: the snapshot and taskkill waits take 4.9 s, or the relay
     request or lock wait takes 4 s.
     Advance a logical clock instead of waiting or terminating real processes.
+    The receipt shape is proved by red_proofs.toml#relay-retirement-loses-known-pid.
     """
     from recall.codex import SESSION_END_TIMEOUT_SECONDS
     from recall_hooks import codex, mcp_cleanup, relay
@@ -311,7 +312,7 @@ def test_codex_session_end_launches_index_within_client_budget(
         assert not path.exists()
         # A repeated stop must preserve the signal until the original helper observes it.
         relay.stop("ending-session", deadline=time.monotonic() + 1.0)
-        assert relay._read(relay._stop_marker_path(path)) == {"token": "ending-token"}
+        assert relay._read(relay._stop_marker_path(path)) == {"token": "ending-token", "pid": 42}
     assert relay._read(peer)["token"] == "peer-token"
 
 

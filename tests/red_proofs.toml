@@ -23767,11 +23767,23 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "policy-rules-version-covers-bare-tokens"
+label = "the bare token reading ships under the old rules version"
+target = "recall/security_policy.py"
+symbol = "_REDACTION_RULES_VERSION"
+find = "_REDACTION_RULES_VERSION = 6"
+replace = "_REDACTION_RULES_VERSION = 5"
+tests = [
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[bare-token]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-rules-version-covers-label-markup"
 label = "the label markup reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 5"
+find = "_REDACTION_RULES_VERSION = 6"
 replace = "_REDACTION_RULES_VERSION = 3"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[marked-label]",
@@ -23783,7 +23795,7 @@ id = "policy-rules-version-covers-the-wider-names"
 label = "the wider names ship under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 5"
+find = "_REDACTION_RULES_VERSION = 6"
 replace = "_REDACTION_RULES_VERSION = 4"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[camel-case-name]",
@@ -23795,7 +23807,7 @@ id = "policy-rules-version-covers-the-wider-secret-rule"
 label = "the wider secret rule ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 5"
+find = "_REDACTION_RULES_VERSION = 6"
 replace = "_REDACTION_RULES_VERSION = 2"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
@@ -23829,6 +23841,38 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[secret_key_base]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-secret-rule-reads-bare-tokens"
+label = "the secret rule reads labelled credentials only"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "    yield from token_spans(text)\n"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a GitHub fine-grained token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a GitHub token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Google API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a PyPI API token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Slack token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Stripe secret key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Voyage API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a signed token (JWT)]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an AWS access key id]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an Anthropic API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an OpenAI API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an npm access token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_long_name_after_a_key_prefix[file-name]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_long_name_after_a_key_prefix[prefix-after-a-hyphen-in-a-web-address]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[pem]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted]",
+    "tests/test_security_policy.py::test_a_token_that_holds_a_phone_is_hidden_whole[order0]",
+    "tests/test_security_policy.py::test_a_token_that_holds_a_phone_is_hidden_whole[order1]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "policy-secret-rule-reads-passwd"
@@ -28890,6 +28934,89 @@ tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_client_b
 recorded = "2026-12-10"
 
 [[proof]]
+id = "relay-child-exits-before-confirming-started-pid"
+label = "a canceled child exits without making its PID available for uninstall retry"
+target = "recall_hooks/relay.py"
+symbol = "_record_startup_pid"
+find = "            _atomic_write(path, published)"
+replace = "            pass"
+tests = ["tests/test_write_time_relay.py::test_started_child_records_pid_before_its_removed_config_is_loaded"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-config-lock-restarts-the-startup-deadline"
+label = "a contended configuration lock restarts the relay's deadline after setup"
+target = "recall_hooks/relay.py"
+symbol = "_reserve_relay"
+find = '''
+    with config_write_lock(config_path(), timeout_s=LOCK_TIMEOUT_SECONDS, deadline=deadline) as acquired:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+'''
+replace = '''
+    timeout = LOCK_TIMEOUT_SECONDS
+    if deadline is not None:
+        timeout = min(timeout, max(0.0, deadline - time.monotonic()))
+    with config_write_lock(config_path(), timeout_s=timeout) as acquired:
+'''
+tests = [
+    "tests/test_write_time_relay.py::test_cold_relay_config_lock_obeys_the_original_deadline[held]",
+    "tests/test_write_time_relay.py::test_cold_relay_config_lock_obeys_the_original_deadline[released]",
+    "tests/test_write_time_relay.py::test_cold_relay_config_lock_obeys_the_original_deadline[first-probe]",
+    "tests/test_write_time_relay.py::test_cold_relay_config_lock_obeys_the_original_deadline[handoff]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-expired-start-leaves-unlaunched-reservation"
+label = "an expired relay startup leaves its unlaunched reservation on disk"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = '''
+    if deadline is not None and time.monotonic() >= deadline:
+        path.unlink(missing_ok=True)
+        raise RelayUnavailable("relay startup budget exhausted")
+'''
+replace = '''
+    if deadline is not None and time.monotonic() >= deadline:
+        raise RelayUnavailable("relay startup budget exhausted")
+'''
+tests = ["tests/test_write_time_relay.py::test_expired_relay_start_releases_its_unlaunched_reservation"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-finalization-skips-exited-receipts"
+label = "detached relay exit leaves confirmed exit records from prior sessions"
+target = "recall_hooks/relay.py"
+symbol = "main"
+find = '''
+        finally:
+            _reap_exit_receipts(path)
+'''
+replace = '''
+        finally:
+            pass
+'''
+tests = ["tests/test_write_time_relay.py::test_detached_relay_reaps_exited_receipts_only"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-inaccessible-posix-process"
+label = "permission to probe a relay is denied and the process is treated as exited"
+target = "recall_hooks/relay.py"
+symbol = "_pid_alive"
+find = '''
+    except OSError:
+        return True
+'''
+replace = '''
+    except OSError:
+        return False
+'''
+tests = ["tests/test_pr538_relay_safety.py::test_posix_process_probe_requires_positive_evidence_of_exit"]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "relay-lock-being-deleted-escapes"
 label = "a lock file that Windows is still deleting raises instead of counting as held"
 target = "recall_hooks/relay.py"
@@ -28929,6 +29056,16 @@ replace = 'if False:'
 tests = ["tests/test_write_time_relay.py::test_a_lock_refused_on_posix_is_an_error_at_once"]
 expect = "did-not-raise"
 recorded = "2026-12-29"
+
+[[proof]]
+id = "relay-null-pid-breaks-ready-relay-recovery"
+label = "a null PID prevents replacement of a ready relay with invalid state"
+target = "recall_hooks/relay.py"
+symbol = "_ensure"
+find = 'started = state.get("version") == _STARTUP_STATE_VERSION and type(pid) is int and pid > 0'
+replace = 'started = state.get("version") == _STARTUP_STATE_VERSION and pid > 0'
+tests = ["tests/test_write_time_relay.py::test_ensure_replaces_a_ready_relay_with_a_null_pid"]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "relay-refused-state-deadline-ignored"
@@ -28979,6 +29116,145 @@ find = "waited >= STATE_REFUSED_SECONDS"
 replace = "deadline is not None and deadline - time.monotonic() <= SEARCH_BUDGET_SECONDS - STATE_REFUSED_SECONDS"
 tests = ["tests/test_write_time_relay.py::test_refusals_with_a_successful_read_between_them_are_not_one_run"]
 recorded = "2026-12-29"
+
+[[proof]]
+id = "relay-reservation-write-races-config-closure"
+label = "uninstall can close admission while a launch reservation is still being published"
+target = "recall_hooks/relay.py"
+symbol = "_reserve_relay"
+find = '''
+    with config_write_lock(config_path(), timeout_s=LOCK_TIMEOUT_SECONDS, deadline=deadline) as acquired:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+        if not acquired or not load_config().get("dsn"):
+'''
+replace = '''
+    if True:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+        if not load_config().get("dsn"):
+'''
+tests = ["tests/test_claude_code.py::test_uninstall_cannot_confirm_exit_during_an_admitted_reservation_write"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-retirement-drops-claim-on-marker-write-error"
+label = "retirement discards the active relay claim after failing to save its process ID"
+target = "recall_hooks/relay.py"
+symbol = "_write_retirement_marker"
+find = '''
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, receipt)
+    except OSError:
+        return False
+    return True
+'''
+replace = '''
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, receipt)
+    except OSError:
+        return True
+    return True
+'''
+tests = ["tests/test_write_time_relay.py::test_deadline_stop_keeps_claim_if_retirement_marker_write_fails"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-retirement-legacy-cleanup-loses-exit-receipt"
+label = "retirement has no independent process record when an older helper removes its stop signal"
+target = "recall_hooks/relay.py"
+symbol = "_write_retirement_marker"
+find = '''
+            if present is None:
+                _atomic_write(saved, receipt)
+'''
+replace = '''
+            if present is None:
+                pass
+'''
+tests = ["tests/test_write_time_relay.py::test_uninstall_rechecks_retired_receipts_after_legacy_helper_removes_signal"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-retirement-loses-known-pid"
+label = "retirement saves the relay token without its known process ID"
+target = "recall_hooks/relay.py"
+symbol = "_write_retirement_marker"
+find = '''
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, receipt)
+    except OSError:
+        return False
+    return True
+'''
+replace = '''
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, {"token": receipt["token"]})
+    except OSError:
+        return False
+    return True
+'''
+tests = ["tests/test_write_time_relay.py::test_deadline_stop_preserves_known_relay_exit[starting]", "tests/test_write_time_relay.py::test_deadline_stop_preserves_known_relay_exit[ready]", "tests/test_memory_refresh.py::test_codex_session_end_launches_index_within_client_budget[windows-mcp]", "tests/test_memory_refresh.py::test_codex_session_end_launches_index_within_client_budget[relay]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-retirement-overwrites-other-generation"
+label = "retirement overwrites another generation's unconfirmed exit record"
+target = "recall_hooks/relay.py"
+symbol = "_write_retirement_marker"
+find = '''
+        elif (
+            not isinstance(pending_token, str) or not pending_token
+            or pending_pid is None or _pid_alive(pending_pid)
+        ):
+            return False
+'''
+replace = '''
+        elif False:
+            return False
+'''
+tests = ["tests/test_write_time_relay.py::test_deadline_stop_preserves_other_generation_marker[live]", "tests/test_write_time_relay.py::test_deadline_stop_preserves_other_generation_marker[unknown]"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "relay-secret-compared-as-text"
@@ -29107,6 +29383,59 @@ tests = ["tests/test_write_time_relay_serve_characterisation.py::test_an_unauthe
 recorded = "2026-12-10"
 
 [[proof]]
+id = "relay-spawn-ambiguous-error-confirms-unlaunched"
+label = "a launch error with unknown child status erases the unconfirmed relay"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = "if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (\n            errno.EMFILE, errno.ENFILE, errno.EAGAIN, errno.ENOMEM,\n        ):"
+replace = "if True:"
+tests = ["tests/test_write_time_relay.py::test_ambiguous_process_creation_error_keeps_relay_shutdown_unconfirmed"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-spawn-discards-the-child-pid"
+label = "an unpublished relay is considered unlaunched after Popen returns"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = '_atomic_write(path, {**active, "pid": child.pid})'
+replace = '_atomic_write(path, {**active, "pid": 0})'
+tests = ["tests/test_write_time_relay.py::test_uninstall_waits_for_a_relay_before_endpoint_publication"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-spawn-error-keeps-an-unstarted-reservation"
+label = "descriptor exhaustion leaves a reservation indistinguishable from an unresolved launch"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = "errno.EMFILE, errno.ENFILE, errno.EAGAIN, errno.ENOMEM,"
+replace = "errno.EAGAIN, errno.ENOMEM,"
+tests = ["tests/test_write_time_relay.py::test_failed_process_creation_releases_its_relay_reservation"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-spawn-ignores-cancelled-reservation"
+label = "a canceled startup reservation is recreated at launch"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = "if initialize and current is None:"
+replace = "if current is None:"
+tests = ["tests/test_write_time_relay.py::test_uninstall_cancels_an_unlaunched_relay_claim"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-spawn-resource-refusal-keeps-reservation"
+label = "process slot or memory exhaustion leaves an unresolved claim that blocks a later launch"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = "errno.EMFILE, errno.ENFILE, errno.EAGAIN, errno.ENOMEM,"
+replace = "errno.EMFILE, errno.ENFILE,"
+tests = [
+    "tests/test_write_time_relay.py::test_refused_process_creation_allows_same_session_to_launch_again[EAGAIN]",
+    "tests/test_write_time_relay.py::test_refused_process_creation_allows_same_session_to_launch_again[ENOMEM]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "relay-starter-lock-timeout-escapes"
 label = "a lock timeout while the starter polls escapes, and the detached child is never told to stop"
 target = "recall_hooks/relay.py"
@@ -29127,6 +29456,104 @@ tests = ["tests/test_write_time_relay.py::test_a_hook_starting_the_helper_reads_
 recorded = "2026-12-29"
 
 [[proof]]
+id = "relay-stats-refresh-bypasses-config-closure"
+label = "stats refresh can recreate configuration while uninstall closes relay admission"
+target = "recall_hooks/config.py"
+symbol = "_save_count"
+find = '''
+        with config_write_lock(config_path()) as acquired:
+            if not acquired:
+                return count
+'''
+replace = '''
+        if True:
+            pass
+'''
+tests = ["tests/test_claude_code.py::test_stats_refresh_does_not_write_while_uninstall_owns_relay_admission"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-timeout-keeps-an-already-exited-child"
+label = "a startup timeout keeps an exit record after the child has already stopped"
+target = "recall_hooks/relay.py"
+symbol = "_spawn"
+find = "if child is not None and child.poll() is not None:"
+replace = "if False:"
+tests = ["tests/test_write_time_relay.py::test_start_timeout_discards_an_already_exited_child"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-timeout-loses-a-started-child"
+label = "a startup timeout discards the PID of a child whose exit is unconfirmed"
+target = "recall_hooks/relay.py"
+symbol = "_spawn"
+find = '''
+                    stopping: RelayState = {"token": token}
+                    if child is not None:
+                        stopping["pid"] = child.pid
+                    elif (pid := _exit_pid(current.get("pid"))) is not None:
+                        stopping["pid"] = pid
+'''
+replace = '''
+                    stopping: RelayState = {"token": token}
+'''
+tests = ["tests/test_write_time_relay.py::test_start_timeout_leaves_abort_marker_for_a_detached_child"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-timeout-overwrites-other-generation"
+label = "startup timeout overwrites an unconfirmed exit record from another generation"
+target = "recall_hooks/relay.py"
+symbol = "_spawn"
+find = '''
+                    if not _write_retirement_marker(path, stopping):
+                        raise RelayUnavailable("previous relay shutdown is unconfirmed")
+'''
+replace = '''
+                    _atomic_write(marker_path, stopping)
+'''
+tests = ["tests/test_write_time_relay.py::test_start_timeout_preserves_other_generation_marker"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-uninstall-skips-older-exit-after-reservation-cancel"
+label = "uninstall requires a retry after canceling a reservation even when the older relay has exited"
+target = "recall_hooks/relay.py"
+symbol = "_stop_state"
+find = '''
+            if older is None:
+                return True
+        elif _exit_pid(pid) is None:
+'''
+replace = '''
+            return older is None
+        elif _exit_pid(pid) is None:
+'''
+tests = ["tests/test_write_time_relay.py::test_uninstall_confirms_an_older_exit_after_canceling_a_reservation"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relay-uninstall-stops-overlapping-generations"
+label = "an older stop marker prevents shutdown of a current relay"
+target = "recall_hooks/relay.py"
+symbol = "_stop_state"
+find = '''
+        if pending is not None and pending.get("token") != token:
+            if not token.isascii():
+'''
+replace = '''
+        if pending is not None and pending.get("token") != token:
+            if _pid_alive(pending.get("pid")):
+                return False
+            if not token.isascii():
+'''
+tests = [
+    "tests/test_write_time_relay.py::test_uninstall_signals_the_current_relay_and_keeps_both_exit_records",
+    "tests/test_write_time_relay.py::test_uninstall_keeps_the_current_claim_when_its_exit_record_cannot_be_written",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "relay-unreadable-state-read-as-absent"
 label = "a relay state that cannot be read counts as no state, and a second helper starts"
 target = "recall_hooks/relay.py"
@@ -29135,6 +29562,16 @@ find = "state = _read_claim(path)"
 replace = "state = _read(path)"
 tests = ["tests/test_write_time_relay.py::test_an_unreadable_state_never_starts_a_second_helper"]
 recorded = "2026-12-29"
+
+[[proof]]
+id = "relay-unresolved-startup-is-treated-as-unlaunched"
+label = "a failed PID publication leaves a started process indistinguishable from an unlaunched reservation"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = '_atomic_write(path, {**current, "pid": _UNRESOLVED_STARTUP_PID})'
+replace = '_atomic_write(path, {**current, "pid": 0})'
+tests = ["tests/test_write_time_relay.py::test_uninstall_refuses_a_relay_whose_started_pid_could_not_be_saved"]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "relay-waiter-polls-without-the-lock"
@@ -31187,6 +31624,30 @@ symbol = "review_query"
 find = 'contains_token(query) or _CREDENTIAL.search(query):'
 replace = '_CREDENTIAL.search(query):'
 tests = [
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a GitHub fine-grained token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a GitHub token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Google API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a PyPI API token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Slack token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Stripe secret key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Voyage API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a private key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a signed token (JWT)]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an AWS access key id]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an Anthropic API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an OpenAI API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an npm access token]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "review-query-withholds-what-the-shared-rules-read"
+label = "the shared rules take every token without a placeholder for an example"
+target = "recall_rules/__init__.py"
+symbol = "_is_placeholder"
+find = "    return any(marker in matched for marker in PLACEHOLDERS)\n"
+replace = "    return not any(marker in matched for marker in PLACEHOLDERS)\n"
+tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a Google API key]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a PyPI API token]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a Stripe secret key]",
@@ -31194,7 +31655,7 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a signed token (JWT)]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[an npm access token]",
 ]
-recorded = "2026-12-19"
+recorded = "2026-12-31"
 
 [[proof]]
 id = "rewrite-apply-preview-ignores-a-rejection"
@@ -38564,6 +39025,288 @@ tests = ["tests/test_timing.py::test_timed_embedder_keeps_the_inner_embedders_fi
 recorded = "2026-12-09"
 
 [[proof]]
+id = "token-span-covers-a-cut-key-of-16-a-line"
+label = "the lines of a key that lost its end line need 17 characters"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "[A-Za-z0-9+/=]{16,}+"
+replace = "[A-Za-z0-9+/=]{17,}+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[16-a-line-with-no-end-line]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[long-word-after-a-cut-key-goes-too]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-covers-a-jwt-signature"
+label = "a JWT's span stops before its signature"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "                end = signature.end()\n"
+replace = "                end = match.end()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a signed token (JWT)]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-covers-a-key-to-its-end-line"
+label = "a private key's end line is not looked for"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "    if edge is not None and edge[\"edge\"] == \"END\":\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[log-prefix]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[table-row]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[indented-removed-lines-of-a-diff]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[pem]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-covers-a-key-with-no-end-line"
+label = "a private key that lost its end line has no span"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "    return lines.end()\n"
+replace = "    return start\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[long-word-after-a-cut-key-goes-too]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[path-after-a-lone-first-line-goes-too]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-finds-an-end-line-past-other-dashes"
+label = "the end line is looked for at the first five dashes only"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "_KEY_EDGE.search(reading, start)"
+replace = "_KEY_EDGE.match(reading, max(start, reading.find(\"-----\", start)))"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[removed-lines-of-a-diff]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[dashes-around-the-body]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[removed-lines-of-a-diff]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-keeps-a-word-after-a-lone-first-line"
+label = "a word of 15 letters after a key's first line counts as a key"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "[A-Za-z0-9+/=]{16,}+"
+replace = "[A-Za-z0-9+/=]{15,}+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[word-after-a-lone-first-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-keeps-a-word-between-both-lines"
+label = "a word of 15 letters between the two edge lines counts as a key body"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_RUN"
+find = "[A-Za-z0-9+/=]{16}\")"
+replace = "[A-Za-z0-9+/=]{15}\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[word-between-both-lines]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-needs-a-key-body"
+label = "the two edge lines of a key in prose count as a key"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "        return edge.end() if _KEY_RUN.search(reading, start, edge.start()) else start\n"
+replace = "        return edge.end()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[both-lines-in-prose]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-a-quoted-key"
+label = "a quote mark ends a key that lost its end line"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "(?:[\\s>]|"
+replace = "(?:[\\s]|"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted-with-no-end-line]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-reads-every-base64-character-of-a-key-with-no-end-line"
+label = "the lines of a key that lost its end line hold letters and digits only"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "[A-Za-z0-9+/=]{16,}+"
+replace = "[A-Za-z0-9]{16,}+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line-with-plus-slash-and-padding]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-every-character-of-a-jwt-signature"
+label = "a JWT's signature holds letters only"
+target = "recall_rules/__init__.py"
+symbol = "_JWT_SIGNATURE"
+find = "[A-Za-z0-9_\\-]*\")"
+replace = "[A-Za-z]*\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_signature_of_every_base64url_character",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-only-the-token-for-a-placeholder"
+label = "a placeholder word before a JWT makes it an example"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "            if _is_placeholder(match.group(token)):\n"
+replace = "            if _is_placeholder(match.group(0)):\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_signed_token_after_a_placeholder_word",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-plus-and-slash-in-a-key-body"
+label = "the run that shows a key body holds letters, digits and padding only"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_RUN"
+find = "[A-Za-z0-9+/=]{16}\")"
+replace = "[A-Za-z0-9=]{16}\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[plus-and-slash-in-the-body]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-the-end-line-where-it-read-the-first"
+label = "the end line is looked for in another reading than the first line"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "_KEY_EDGE.search(reading, start)"
+replace = "_KEY_EDGE.search(text, start)"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[underscores-for-a-label]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-through-underscores"
+label = "a token in Markdown underscores is not read"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "{text, plain, outer}"
+replace = "{text}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics[_]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics[__]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-underscores-beside-a-hyphen-as-marks"
+label = "an underscore with a hyphen on its outer side never counts as a mark around the token"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "{text, plain, outer}"
+replace = "{text, outer}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[italics-after-a-hyphen]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-underscores-beside-a-hyphen-as-text"
+label = "an underscore with a hyphen on its outer side always counts as a mark around the token"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "{text, plain, outer}"
+replace = "{text, plain}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[hyphen-at-the-end]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[hyphen-then-underscore-in-a-fixed-length]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[hyphen-then-underscore]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[underscore-then-hyphen-in-bold]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[words-joined-by-a-hyphen-go-too]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-written-breaks-in-a-key-with-no-end-line"
+label = "a written line break ends a key that lost its end line"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "(?:[\\s>]|\\\\[nr])*+"
+replace = "[\\s>]*+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks-with-no-end-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-skips-a-lone-first-line"
+label = "a key's first line in prose counts as a key"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "                if end == first_line:\n"
+replace = "                if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[begin-line-in-prose]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[both-lines-in-prose]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-skips-placeholders"
+label = "a documented example counts as a token"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "            if _is_placeholder(match.group(token)):\n"
+replace = "            if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[documented-example]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-starts-at-the-token"
+label = "the span of a JWT starts at the word before it"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "            start, end = match.span(token)\n"
+replace = "            start, end = match.span()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_signed_token_after_a_placeholder_word",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-stops-at-the-next-first-line"
+label = "a key that lost its end line takes the end line of the next key"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_EDGE"
+find = "(?P<edge>BEGIN|END)"
+replace = "(?P<edge>END)"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "touch-files-bumps-supersession-revision"
 label = "touch_files rewrites first_indexed_at and indexed_at without advancing the tenant's supersession revision"
 target = "recall/store_mutation.py"
@@ -39526,6 +40269,104 @@ tests = [
     "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[next]",
 ]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "uninstaller-config-published-during-relay-drain"
+label = "a concurrent install can write new hook configuration during relay shutdown"
+target = "recall/claude_code.py"
+symbol = "_write_hook_config"
+find = "with _hook_lifecycle_lock(path), config_write_lock(path, timeout_s=DEFAULT_LOCK_WAIT_S) as acquired:"
+replace = "with config_write_lock(path, timeout_s=DEFAULT_LOCK_WAIT_S) as acquired:"
+tests = ["tests/test_claude_code.py::test_install_cannot_publish_hook_config_while_uninstall_drains"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-drains-with-relay-launches-open"
+label = "uninstall waits for existing relays while a running hook still admits replacements"
+target = "recall_hooks/relay.py"
+symbol = "close_launch_admission"
+find = '''
+        if acquired:
+            path.unlink(missing_ok=True)
+'''
+replace = '''
+        if acquired:
+            pass
+'''
+tests = ["tests/test_claude_code.py::test_uninstall_closes_relay_launches_before_waiting_for_exit"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-empty-legacy-hooks-block-relay-recheck"
+label = "an empty legacy hooks value blocks uninstall before relay shutdown is checked"
+target = "recall/claude_code.py"
+symbol = "uninstall"
+find = '''
+        for event in list(hooks):
+            groups = hooks.get(event, [])
+'''
+replace = '''
+        for event, groups in list(hooks.items()):
+'''
+tests = [
+    "tests/test_claude_code.py::test_uninstall_rechecks_relays_with_legacy_empty_hooks[empty-array]",
+    "tests/test_claude_code.py::test_uninstall_rechecks_relays_with_legacy_empty_hooks[empty-string]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-relay-shutdown-retry"
+label = "a second uninstall ignores a relay whose first shutdown timed out"
+target = "recall_hooks/relay.py"
+symbol = "stop_all"
+find = '''
+    paths.update(path.with_suffix("") for path in entries if path.match(f"{STATE_PREFIX}*.json.stop"))
+'''
+replace = ""
+tests = ["tests/test_claude_code.py::test_uninstall_retries_unconfirmed_relay_shutdown"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-restarts-polling-for-each-retained-relay"
+label = "uninstall retry gives each retained relay a new exit polling window"
+target = "recall_hooks/relay.py"
+symbol = "_stop_state"
+find = '''
+    stopped = _wait_for_exit(pid) if wait_deadline is None else _wait_for_exit(pid, deadline=wait_deadline)
+'''
+replace = '''
+    stopped = _wait_for_exit(pid)
+'''
+tests = ["tests/test_write_time_relay.py::test_uninstall_retry_shares_relay_exit_polling_window"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-retry-rewrites-unchanged-settings"
+label = "a relay shutdown retry backs up and rewrites already clean settings"
+target = "recall/claude_code.py"
+symbol = "uninstall"
+find = "        if hooks_changed:"
+replace = "        if target.exists():"
+tests = ["tests/test_claude_code.py::test_uninstall_retry_preserves_settings_without_recall_hooks"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-unconfirmed-relay-shutdown"
+label = "the hook uninstaller reports success without confirming relay shutdown"
+target = "recall/claude_code.py"
+symbol = "uninstall"
+find = '''
+    if not relays_stopped:
+        raise SystemExit("recall: could not confirm all write-time relays stopped. Retry uninstall to check again.")
+'''
+replace = ""
+tests = [
+    "tests/test_claude_code.py::test_uninstall_reports_unconfirmed_relay_shutdown[timeout]",
+    "tests/test_claude_code.py::test_uninstall_reports_unconfirmed_relay_shutdown[locked]",
+    "tests/test_claude_code.py::test_uninstall_reports_unconfirmed_relay_shutdown[unreadable-state]",
+    "tests/test_claude_code.py::test_uninstall_reports_unconfirmed_relay_shutdown[unreadable-directory]",
+]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "unknown-term-clock-time-begins-inside-a-number"

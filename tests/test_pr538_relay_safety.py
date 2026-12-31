@@ -21,6 +21,18 @@ import pytest
 from recall_hooks import relay, write_time
 
 
+def test_posix_process_probe_requires_positive_evidence_of_exit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#relay-inaccessible-posix-process"""
+    monkeypatch.setattr(relay, "sys", SimpleNamespace(platform="linux"))
+
+    def inaccessible(_pid: int, _signal: int) -> None:
+        raise PermissionError("synthetic process access denial")
+
+    monkeypatch.setattr(relay.os, "kill", inaccessible)
+    monkeypatch.setattr(relay, "STOP_WAIT_SECONDS", 0.0)
+    assert relay._wait_for_exit(42) is False
+
+
 @pytest.mark.parametrize("changed", ["dsn", "tenant", "project_root"])
 def test_child_refuses_a_different_configuration(tmp_path, monkeypatch, changed):
     """SEC-001 red: baseline opens a socket for B under A's fingerprint."""

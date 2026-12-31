@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 595
-Cross package edges: 441
+Cross package edges: 443
 
 ## Highest fan in modules
 
@@ -109,6 +109,7 @@ They are observations, not automatic failures.
 | Importer | Imported module |
 |---|---|
 | `recall.claude_code` | `recall_hooks` |
+| `recall.claude_code` | `recall_hooks.config` |
 | `recall.claude_code` | `recall_hooks.relay` |
 | `recall.codex` | `recall_hooks.config` |
 | `recall.security_policy` | `recall_rules` |
@@ -145,6 +146,7 @@ They are observations, not automatic failures.
 | `recall_hooks.codex` | `recall.codex` |
 | `recall_hooks.codex` | `recall.confinement` |
 | `recall_hooks.config` | `recall.confinement` |
+| `recall_hooks.config` | `recall.file_lock` |
 | `recall_hooks.hosted` | `recall.confinement` |
 | `recall_hooks.knowledge_failure` | `recall.security_policy` |
 | `recall_hooks.memory_refresh` | `recall` |
@@ -621,7 +623,7 @@ They are observations, not automatic failures.
 | `recall.check` | 5 | 157 |
 | `recall.chunk_records` | 0 | 0 |
 | `recall.chunking` | 2 | 5 |
-| `recall.claude_code` | 7 | 277 |
+| `recall.claude_code` | 10 | 277 |
 | `recall.cli` | 8 | 131 |
 | `recall.cli_commands` | 0 | 0 |
 | `recall.cli_commands._input` | 0 | 0 |
@@ -1079,14 +1081,14 @@ They are observations, not automatic failures.
 | `recall_consistency.stale_probe` | 5 | 168 |
 | `recall_hooks` | 12 | 261 |
 | `recall_hooks.__main__` | 1 | 262 |
-| `recall_hooks.auditor_brief` | 8 | 60 |
+| `recall_hooks.auditor_brief` | 8 | 61 |
 | `recall_hooks.auditor_brief_anchors` | 1 | 1 |
 | `recall_hooks.auditor_brief_paths` | 0 | 0 |
 | `recall_hooks.auditor_brief_render` | 2 | 50 |
 | `recall_hooks.auditor_diff` | 1 | 1 |
 | `recall_hooks.codex` | 5 | 279 |
-| `recall_hooks.command_parsing` | 2 | 4 |
-| `recall_hooks.config` | 2 | 2 |
+| `recall_hooks.command_parsing` | 2 | 5 |
+| `recall_hooks.config` | 3 | 3 |
 | `recall_hooks.config_paths` | 0 | 0 |
 | `recall_hooks.credentials` | 2 | 207 |
 | `recall_hooks.general_knowledge` | 4 | 206 |
@@ -1095,14 +1097,14 @@ They are observations, not automatic failures.
 | `recall_hooks.invocation` | 0 | 0 |
 | `recall_hooks.knowledge_failure` | 4 | 205 |
 | `recall_hooks.knowledge_records` | 0 | 0 |
-| `recall_hooks.legacy_search` | 1 | 3 |
+| `recall_hooks.legacy_search` | 1 | 4 |
 | `recall_hooks.mcp_cleanup` | 0 | 0 |
 | `recall_hooks.memory_refresh` | 4 | 217 |
 | `recall_hooks.note_text` | 0 | 0 |
 | `recall_hooks.prompt_time` | 7 | 202 |
-| `recall_hooks.relay` | 3 | 5 |
+| `recall_hooks.relay` | 3 | 6 |
 | `recall_hooks.screening` | 1 | 1 |
-| `recall_hooks.write_time` | 4 | 7 |
+| `recall_hooks.write_time` | 4 | 8 |
 | `recall_interop` | 1 | 197 |
 | `recall_interop.memory_benchmarks` | 7 | 196 |
 | `recall_mcp` | 0 | 0 |
