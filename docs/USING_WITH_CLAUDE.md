@@ -377,6 +377,10 @@ The uninstaller confirms relay exit using saved process IDs. These limitations a
 - An interrupted launch or an ambiguous launch error can leave a claim without a confirmed process ID.
   A legacy startup claim without a process ID or a damaged state file can also leave the process
   identity unknown. These records can keep uninstall returning status 1 on every retry.
+  Uninstall has already removed the hook entries at that point, so nothing starts a new relay after
+  a restart. To clear the records, restart the computer, delete the files matching `relay-*.json*` in
+  the `recall-hook-relays` folder of your Claude configuration directory (`~/.claude` by default)
+  before you install the hooks again, then run uninstall once more.
 
 ## 5. Configure your project's memory files
 
