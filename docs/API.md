@@ -873,10 +873,10 @@ leaves a phrase alone when:
 - it is a count right after the word "or", as in "in the nineties or ten years ago";
 - its paragraph holds a quotation mark of any kind, a backtick, an apostrophe outside a word
   ("my parents' house"), a line that starts with `>`, or a code block, or it follows a quotation that
-  was not closed. A line indented by four spaces or a tab counts as code at the start of a paragraph,
-  after a `|` in its paragraph, and under a heading, a line of digits, or a line with `<` or `>`. So
-  does text with a wide gap, such as five spaces, after its list marker. Some indented prose is left
-  out too, because it looks like code;
+  was not closed, which a lone mark such as the one in `27"` also looks like. A line indented by four
+  spaces or a tab counts as code at the start of a paragraph, after a `|` in its paragraph, and under a
+  heading, a line of digits, or a line with `<` or `>`. So does text with a wide gap, such as five
+  spaces, after its list marker. Some indented prose is left out too, because it looks like code;
 - people read it two ways: "next Friday", "this week", "a few days ago", "last week" said on a Sunday,
   and "last Monday" said after that week's Monday;
 - a word such as "the", "my", "one", "a" or "very" stands right before "last", where "last" can mean
@@ -968,6 +968,10 @@ Known limits, where a wrong date can be shown:
 - a count of months or years gives one whole calendar month or year, which can end before the day that is
   meant, or begin after it: said on 2023-12-10, "close to a year ago" gets 2022-01-01 to 2022-12-31,
   although it can mean January 2023;
+- a quotation of several paragraphs, such as a letter copied into a memo, is followed only from one straight
+  (`"`) or curly (`“`) double mark to the next. A paragraph inside it that holds no mark itself gets a date when
+  the quotation stands between other marks: single ones (`'Dear Bo`), `« »` or `„ “`. So it does between double
+  marks when the text holds one more of them, as in `27"`, or when each paragraph repeats the mark;
 - where no title names another day, a day above a list counts only in the line right above it, or in the rest
   of that line's sentence, and only when the line ends in a colon. "- Ann shipped it yesterday" gets a date
   under "Notes from Friday's standup", and also when "Bo took the notes." stands after a blank line between
