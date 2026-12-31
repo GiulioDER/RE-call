@@ -35,12 +35,25 @@ python -m pytest -q tests/test_ci_preflight.py tests/test_contract_commands.py t
 
 The walk's report lists each block it ran with its exit code, and prints a failing block's command and the tail of its output. Keep that report, or the output of the block run by hand, with the claim.
 
+Install Grimp with `python -m pip install -e ".[analysis]"` before comparing local commits.
 Run `python tools/architecture_map.py --compare BASE HEAD` on local commits to see the
 runtime import changes relative to the merge base. With `--direct` the base is the first
-ref itself. The command writes Markdown to stdout. Exit zero means the report completed,
+ref itself. The command writes UTF-8 Markdown to stdout. Exit zero means the report completed,
 including when it finds a violation. Run `--check` to enforce the policy on the current
-checkout. An unavailable revision or missing policy or feature map produces a diagnostic
-without a report.
+checkout. Comparison uses the maintained package roots present in each revision. Each revision
+must contain the policy, the feature map, and at least one maintained Python package. An
+unavailable revision or missing architecture input produces a diagnostic without a report.
+The error identifies the unavailable base or head ref. A shallow clone may hide the common
+ancestor, so deepen the local history if you need the merge base. Use `--direct` to compare
+two available revisions when the merge base is unavailable.
+Comparison disables Git transports and reads local objects in both complete and partial clones.
+Obtain any missing Git objects separately before comparing again.
+Portable snapshots require distinct source names under case folding and canonical Unicode
+normalization. A collision stops the comparison and identifies the revision and both paths.
+If a runtime lazy facade import refers to a maintained module missing from the scanned
+revision graph, the comparison reports the revision, target and location of the import.
+If the graph omits tracked Python sources under a maintained package root, the comparison
+stops and identifies the revision and the missing source paths.
 
 Run the lazy facade regression with:
 

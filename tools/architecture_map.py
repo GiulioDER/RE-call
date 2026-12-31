@@ -10,6 +10,7 @@ from collections.abc import Iterable, Set
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from importlib.util import resolve_name
+from io import TextIOWrapper
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -289,38 +290,56 @@ def build_map(packages: tuple[str, ...] = ROOT_PACKAGES) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main() -> int:
+def _argument_parser(*, include_comparison: bool) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group()
+    mode = parser.add_mutually_exclusive_group() if include_comparison else parser
     mode.add_argument(
         "--check",
         action="store_true",
         help="Verify the committed map is current without modifying it.",
     )
-    mode.add_argument(
-        "--compare", nargs=2, metavar=("BASE", "HEAD"),
-        help="Print a read-only architecture report from the merge base to HEAD.",
-    )
-    parser.add_argument(
-        "--direct", action="store_true",
-        help="With --compare, compare the two commits directly.",
-    )
+    if include_comparison:
+        mode.add_argument(
+            "--compare", nargs=2, metavar=("BASE", "HEAD"),
+            help="Print a read-only architecture report from the merge base to HEAD.",
+        )
+        parser.add_argument(
+            "--direct", action="store_true",
+            help="With --compare, compare the two commits directly.",
+        )
     parser.add_argument(
         "--output",
         type=Path,
         help="Output Markdown path.",
     )
+    return parser
+
+
+def main() -> int:
+    parser = _argument_parser(include_comparison=True)
     args = parser.parse_args()
     if args.compare:
         if args.output is not None:
             parser.error("--compare writes to stdout and cannot be used with --output")
         sys.dont_write_bytecode = True
-        from architecture_compare import ComparisonError, compare
+        try:
+            from architecture_compare import ComparisonError, compare
+        except ModuleNotFoundError as exc:
+            if exc.name != "grimp":
+                raise
+            print(
+                'Architecture comparison requires Grimp. Run python -m pip install -e ".[analysis]"',
+                file=sys.stderr,
+            )
+            return 2
 
         try:
-            print(compare(REPOSITORY_ROOT, *args.compare, direct=args.direct))
+            report = compare(REPOSITORY_ROOT, *args.compare, direct=args.direct)
         except ComparisonError as exc:
             parser.error(str(exc))
+        if isinstance(sys.stdout, TextIOWrapper):
+            sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+        print(report)
         return 0
     if args.direct:
         parser.error("--direct requires --compare")
@@ -345,7 +364,7 @@ def main() -> int:
             with args.output.open("r", encoding="utf-8", newline="") as handle:
                 committed = handle.read()
         except FileNotFoundError:
-            parser.error(f"architecture map does not exist: {args.output}")
+            _argument_parser(include_comparison=False).error(f"architecture map does not exist: {args.output}")
         if committed != rendered:
             print(
                 f"Architecture map is stale; fix: run scripts/check, which rewrites {args.output.as_posix()}",
