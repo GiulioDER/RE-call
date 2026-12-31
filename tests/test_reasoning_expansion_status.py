@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from recall import reasoning_expansion
+from recall.model_http import CallRateGate
 from recall.security_policy import SOURCE_POLICY_ENV
 from tests.test_reasoning_egress import EGRESS, NO_EGRESS, POLICY, _ask, _configure_expansion
 
@@ -30,7 +32,13 @@ def test_expansion_reports_when_policy_withholds_the_model(monkeypatch: pytest.M
     monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=client, DefaultHttpxClient=dict))
     _configure_expansion(monkeypatch, "https://expansion.example/v1")
     monkeypatch.setenv("RECALL_REASONING_EXPANSION_TIMEOUT", "30")
-    monkeypatch.setenv("RECALL_REASONING_EXPANSION_MAX_CALLS_PER_MIN", "1")
+    rate_gate = CallRateGate(
+        reasoning_expansion._EXPANSION_RATE_GATE.variable,
+        "reasoning expansion",
+        reasoning_expansion.ExpansionRateLimited,
+    )
+    monkeypatch.setattr(reasoning_expansion, "_EXPANSION_RATE_GATE", rate_gate)
+    monkeypatch.setenv(rate_gate.variable, "1")
 
     unused = _ask(monkeypatch, POLICY, NO_EGRESS)
     assert unused.diagnostics.retrieval_expansion is None
