@@ -23599,11 +23599,23 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "policy-rules-version-covers-bare-tokens"
+label = "the bare token reading ships under the old rules version"
+target = "recall/security_policy.py"
+symbol = "_REDACTION_RULES_VERSION"
+find = "_REDACTION_RULES_VERSION = 6"
+replace = "_REDACTION_RULES_VERSION = 5"
+tests = [
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[bare-token]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-rules-version-covers-label-markup"
 label = "the label markup reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 5"
+find = "_REDACTION_RULES_VERSION = 6"
 replace = "_REDACTION_RULES_VERSION = 3"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[marked-label]",
@@ -23615,7 +23627,7 @@ id = "policy-rules-version-covers-the-wider-names"
 label = "the wider names ship under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 5"
+find = "_REDACTION_RULES_VERSION = 6"
 replace = "_REDACTION_RULES_VERSION = 4"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[camel-case-name]",
@@ -23627,7 +23639,7 @@ id = "policy-rules-version-covers-the-wider-secret-rule"
 label = "the wider secret rule ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 5"
+find = "_REDACTION_RULES_VERSION = 6"
 replace = "_REDACTION_RULES_VERSION = 2"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
@@ -23661,6 +23673,38 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[secret_key_base]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-secret-rule-reads-bare-tokens"
+label = "the secret rule reads labelled credentials only"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "    yield from token_spans(text)\n"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a GitHub fine-grained token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a GitHub token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Google API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a PyPI API token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Slack token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Stripe secret key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Voyage API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a signed token (JWT)]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an AWS access key id]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an Anthropic API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an OpenAI API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an npm access token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_long_name_after_a_key_prefix[file-name]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_long_name_after_a_key_prefix[prefix-after-a-hyphen-in-a-web-address]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[pem]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted]",
+    "tests/test_security_policy.py::test_a_token_that_holds_a_phone_is_hidden_whole[order0]",
+    "tests/test_security_policy.py::test_a_token_that_holds_a_phone_is_hidden_whole[order1]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "policy-secret-rule-reads-passwd"
@@ -31412,6 +31456,30 @@ symbol = "review_query"
 find = 'contains_token(query) or _CREDENTIAL.search(query):'
 replace = '_CREDENTIAL.search(query):'
 tests = [
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a GitHub fine-grained token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a GitHub token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Google API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a PyPI API token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Slack token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Stripe secret key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Voyage API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a private key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a signed token (JWT)]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an AWS access key id]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an Anthropic API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an OpenAI API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an npm access token]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "review-query-withholds-what-the-shared-rules-read"
+label = "the shared rules take every token without a placeholder for an example"
+target = "recall_rules/__init__.py"
+symbol = "_is_placeholder"
+find = "    return any(marker in matched for marker in PLACEHOLDERS)\n"
+replace = "    return not any(marker in matched for marker in PLACEHOLDERS)\n"
+tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a Google API key]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a PyPI API token]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a Stripe secret key]",
@@ -31419,7 +31487,7 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a signed token (JWT)]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[an npm access token]",
 ]
-recorded = "2026-12-19"
+recorded = "2026-12-31"
 
 [[proof]]
 id = "rewrite-apply-preview-ignores-a-rejection"
@@ -38787,6 +38855,288 @@ find = "        return observed if isinstance(observed, str) else None"
 replace = "        return None"
 tests = ["tests/test_timing.py::test_timed_embedder_keeps_the_inner_embedders_fingerprint"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "token-span-covers-a-cut-key-of-16-a-line"
+label = "the lines of a key that lost its end line need 17 characters"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "[A-Za-z0-9+/=]{16,}+"
+replace = "[A-Za-z0-9+/=]{17,}+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[16-a-line-with-no-end-line]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[long-word-after-a-cut-key-goes-too]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-covers-a-jwt-signature"
+label = "a JWT's span stops before its signature"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "                end = signature.end()\n"
+replace = "                end = match.end()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a signed token (JWT)]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-covers-a-key-to-its-end-line"
+label = "a private key's end line is not looked for"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "    if edge is not None and edge[\"edge\"] == \"END\":\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[log-prefix]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[table-row]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[indented-removed-lines-of-a-diff]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[pem]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-covers-a-key-with-no-end-line"
+label = "a private key that lost its end line has no span"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "    return lines.end()\n"
+replace = "    return start\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[long-word-after-a-cut-key-goes-too]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[path-after-a-lone-first-line-goes-too]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-finds-an-end-line-past-other-dashes"
+label = "the end line is looked for at the first five dashes only"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "_KEY_EDGE.search(reading, start)"
+replace = "_KEY_EDGE.match(reading, max(start, reading.find(\"-----\", start)))"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[removed-lines-of-a-diff]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[dashes-around-the-body]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[removed-lines-of-a-diff]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-keeps-a-word-after-a-lone-first-line"
+label = "a word of 15 letters after a key's first line counts as a key"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "[A-Za-z0-9+/=]{16,}+"
+replace = "[A-Za-z0-9+/=]{15,}+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[word-after-a-lone-first-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-keeps-a-word-between-both-lines"
+label = "a word of 15 letters between the two edge lines counts as a key body"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_RUN"
+find = "[A-Za-z0-9+/=]{16}\")"
+replace = "[A-Za-z0-9+/=]{15}\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[word-between-both-lines]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-needs-a-key-body"
+label = "the two edge lines of a key in prose count as a key"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "        return edge.end() if _KEY_RUN.search(reading, start, edge.start()) else start\n"
+replace = "        return edge.end()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[both-lines-in-prose]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-a-quoted-key"
+label = "a quote mark ends a key that lost its end line"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "(?:[\\s>]|"
+replace = "(?:[\\s]|"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted-with-no-end-line]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-reads-every-base64-character-of-a-key-with-no-end-line"
+label = "the lines of a key that lost its end line hold letters and digits only"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "[A-Za-z0-9+/=]{16,}+"
+replace = "[A-Za-z0-9]{16,}+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line-with-plus-slash-and-padding]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-every-character-of-a-jwt-signature"
+label = "a JWT's signature holds letters only"
+target = "recall_rules/__init__.py"
+symbol = "_JWT_SIGNATURE"
+find = "[A-Za-z0-9_\\-]*\")"
+replace = "[A-Za-z]*\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_signature_of_every_base64url_character",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-only-the-token-for-a-placeholder"
+label = "a placeholder word before a JWT makes it an example"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "            if _is_placeholder(match.group(token)):\n"
+replace = "            if _is_placeholder(match.group(0)):\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_signed_token_after_a_placeholder_word",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-plus-and-slash-in-a-key-body"
+label = "the run that shows a key body holds letters, digits and padding only"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_RUN"
+find = "[A-Za-z0-9+/=]{16}\")"
+replace = "[A-Za-z0-9=]{16}\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[plus-and-slash-in-the-body]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-the-end-line-where-it-read-the-first"
+label = "the end line is looked for in another reading than the first line"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "_KEY_EDGE.search(reading, start)"
+replace = "_KEY_EDGE.search(text, start)"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[underscores-for-a-label]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-through-underscores"
+label = "a token in Markdown underscores is not read"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "{text, plain, outer}"
+replace = "{text}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics[_]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics[__]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-underscores-beside-a-hyphen-as-marks"
+label = "an underscore with a hyphen on its outer side never counts as a mark around the token"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "{text, plain, outer}"
+replace = "{text, outer}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[italics-after-a-hyphen]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-underscores-beside-a-hyphen-as-text"
+label = "an underscore with a hyphen on its outer side always counts as a mark around the token"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "{text, plain, outer}"
+replace = "{text, plain}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[hyphen-at-the-end]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[hyphen-then-underscore-in-a-fixed-length]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[hyphen-then-underscore]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[underscore-then-hyphen-in-bold]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[words-joined-by-a-hyphen-go-too]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-written-breaks-in-a-key-with-no-end-line"
+label = "a written line break ends a key that lost its end line"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "(?:[\\s>]|\\\\[nr])*+"
+replace = "[\\s>]*+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks-with-no-end-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-skips-a-lone-first-line"
+label = "a key's first line in prose counts as a key"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "                if end == first_line:\n"
+replace = "                if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[begin-line-in-prose]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[both-lines-in-prose]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-skips-placeholders"
+label = "a documented example counts as a token"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "            if _is_placeholder(match.group(token)):\n"
+replace = "            if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[documented-example]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-starts-at-the-token"
+label = "the span of a JWT starts at the word before it"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "            start, end = match.span(token)\n"
+replace = "            start, end = match.span()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_signed_token_after_a_placeholder_word",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-stops-at-the-next-first-line"
+label = "a key that lost its end line takes the end line of the next key"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_EDGE"
+find = "(?P<edge>BEGIN|END)"
+replace = "(?P<edge>END)"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "touch-files-bumps-supersession-revision"

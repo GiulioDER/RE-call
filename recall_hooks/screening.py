@@ -19,7 +19,7 @@ import-linter contract `shared-rules-import-no-other-package` and
 
 The credential rules it screens with, and the `normalise` step that makes it screen the text
 the server will store, live in `recall_rules`, which the decision ledger's review
-mode reads too.
+mode and the source policy's `secret` rule read too.
 """
 
 from __future__ import annotations
