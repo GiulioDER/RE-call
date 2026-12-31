@@ -40,8 +40,10 @@ in the task record. Check it against the current change before applying it.
 ```
 
 Name the supported routes and relevant failure or retry cases in the checks. Before the first PR,
-review the target diff and update the scope, paths and checks to cover the candidate. Keep the
-observed results in `evidence` and add `head` with the full Git SHA of the committed candidate.
+review the target diff and update the scope, paths and checks to cover the candidate. Preflight
+checks the diff with rename detection disabled. For each renamed file, list both the source and
+destination repository paths in `paths`. Keep the observed results in `evidence` and add `head`
+with the full Git SHA of the committed candidate.
 Run this from its clean checkout, substituting the path to the saved brief. Use `--base` if the PR
 targets another branch.
 
