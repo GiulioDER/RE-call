@@ -360,10 +360,17 @@ asked to stop share one waiting period on retry.
 A relay launch that the OS refuses with `EAGAIN` or `ENOMEM` releases its startup claim. The
 session can attempt another launch on a later write-time search.
 
+A background stop writes a separate exit record with the known relay process ID, then tells the
+relay to stop before removing its active state. If it cannot save the record or send the stop request,
+it leaves the active state for the next shutdown check. After a detached relay closes, it briefly
+checks saved records and removes those for confirmed exits. The newest relay's own record can
+remain until a later detached relay closes or uninstall checks it.
+
 The uninstaller confirms relay exit using saved process IDs. These limitations apply:
 
-- In rare timing cases, such as a search timing out while its relay is still busy, that ID is lost.
-  The uninstaller can then succeed while the relay is still closing. The relay normally closes by itself.
+- An older hook may already have discarded a relay's process ID. A helper finishing on its own
+  can also remove its state shortly before exiting. In those cases uninstall can succeed while
+  the helper finishes closing.
 - If the relay has exited and the system has given its ID to another program, uninstall keeps exiting
   with status 1 until that program ends. The uninstaller can still request shutdown of a current
   relay for the same session, and keeps each record until it can confirm that relay's exit.

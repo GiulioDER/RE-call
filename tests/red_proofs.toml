@@ -28438,6 +28438,22 @@ tests = ["tests/test_write_time_relay.py::test_expired_relay_start_releases_its_
 recorded = "2026-12-28"
 
 [[proof]]
+id = "relay-finalization-skips-exited-receipts"
+label = "detached relay exit leaves confirmed exit records from prior sessions"
+target = "recall_hooks/relay.py"
+symbol = "main"
+find = '''
+        finally:
+            _reap_exit_receipts(path)
+'''
+replace = '''
+        finally:
+            pass
+'''
+tests = ["tests/test_write_time_relay.py::test_detached_relay_reaps_exited_receipts_only"]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "relay-inaccessible-posix-process"
 label = "permission to probe a relay is denied and the process is treated as exited"
 target = "recall_hooks/relay.py"
@@ -28573,6 +28589,125 @@ replace = '''
 '''
 tests = ["tests/test_claude_code.py::test_uninstall_cannot_confirm_exit_during_an_admitted_reservation_write"]
 recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-retirement-drops-claim-on-marker-write-error"
+label = "retirement discards the active relay claim after failing to save its process ID"
+target = "recall_hooks/relay.py"
+symbol = "_write_retirement_marker"
+find = '''
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, receipt)
+    except OSError:
+        return False
+    return True
+'''
+replace = '''
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, receipt)
+    except OSError:
+        return True
+    return True
+'''
+tests = ["tests/test_write_time_relay.py::test_deadline_stop_keeps_claim_if_retirement_marker_write_fails"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-retirement-legacy-cleanup-loses-exit-receipt"
+label = "retirement has no independent process record when an older helper removes its stop signal"
+target = "recall_hooks/relay.py"
+symbol = "_write_retirement_marker"
+find = '''
+            if present is None:
+                _atomic_write(saved, receipt)
+'''
+replace = '''
+            if present is None:
+                pass
+'''
+tests = ["tests/test_write_time_relay.py::test_uninstall_rechecks_retired_receipts_after_legacy_helper_removes_signal"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-retirement-loses-known-pid"
+label = "retirement saves the relay token without its known process ID"
+target = "recall_hooks/relay.py"
+symbol = "_write_retirement_marker"
+find = '''
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, receipt)
+    except OSError:
+        return False
+    return True
+'''
+replace = '''
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, {"token": receipt["token"]})
+    except OSError:
+        return False
+    return True
+'''
+tests = ["tests/test_write_time_relay.py::test_deadline_stop_preserves_known_relay_exit[starting]", "tests/test_write_time_relay.py::test_deadline_stop_preserves_known_relay_exit[ready]", "tests/test_memory_refresh.py::test_codex_session_end_launches_index_within_client_budget[windows-mcp]", "tests/test_memory_refresh.py::test_codex_session_end_launches_index_within_client_budget[relay]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-retirement-overwrites-other-generation"
+label = "retirement overwrites another generation's unconfirmed exit record"
+target = "recall_hooks/relay.py"
+symbol = "_write_retirement_marker"
+find = '''
+        elif (
+            not isinstance(pending_token, str) or not pending_token
+            or pending_pid is None or _pid_alive(pending_pid)
+        ):
+            return False
+'''
+replace = '''
+        elif False:
+            return False
+'''
+tests = ["tests/test_write_time_relay.py::test_deadline_stop_preserves_other_generation_marker[live]", "tests/test_write_time_relay.py::test_deadline_stop_preserves_other_generation_marker[unknown]"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "relay-secret-compared-as-text"
@@ -28805,10 +28940,33 @@ id = "relay-timeout-loses-a-started-child"
 label = "a startup timeout discards the PID of a child whose exit is unconfirmed"
 target = "recall_hooks/relay.py"
 symbol = "_spawn"
-find = "                    if child is not None:\n                        stopping[\"pid\"] = child.pid"
-replace = "                    if False:\n                        stopping[\"pid\"] = child.pid"
+find = '''
+                    stopping: RelayState = {"token": token}
+                    if child is not None:
+                        stopping["pid"] = child.pid
+                    elif (pid := _exit_pid(current.get("pid"))) is not None:
+                        stopping["pid"] = pid
+'''
+replace = '''
+                    stopping: RelayState = {"token": token}
+'''
 tests = ["tests/test_write_time_relay.py::test_start_timeout_leaves_abort_marker_for_a_detached_child"]
 recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-timeout-overwrites-other-generation"
+label = "startup timeout overwrites an unconfirmed exit record from another generation"
+target = "recall_hooks/relay.py"
+symbol = "_spawn"
+find = '''
+                    if not _write_retirement_marker(path, stopping):
+                        raise RelayUnavailable("previous relay shutdown is unconfirmed")
+'''
+replace = '''
+                    _atomic_write(marker_path, stopping)
+'''
+tests = ["tests/test_write_time_relay.py::test_start_timeout_preserves_other_generation_marker"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "relay-uninstall-skips-older-exit-after-reservation-cancel"

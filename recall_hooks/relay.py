@@ -57,6 +57,8 @@ LOCK_TIMEOUT_SECONDS = START_TIMEOUT_SECONDS
 LOCK_STALE_SECONDS = START_TIMEOUT_SECONDS * 3.0
 LOCK_REFUSED_SECONDS = 0.5
 STATE_REFUSED_SECONDS = 0.5
+EXIT_REAP_SECONDS = 0.05
+EXIT_REAP_LIMIT = 8
 
 
 class RelayState(TypedDict, total=False):
@@ -120,7 +122,7 @@ def _stop_marker_path(path: Path) -> Path:
 
 
 @contextmanager
-def _state_lock(path: Path, deadline: float | None = None) -> Iterator[None]:
+def _state_lock(path: Path, deadline: float | None = None, *, blocking: bool = True) -> Iterator[None]:
     """Serialize state inspection and helper startup across concurrent hook processes."""
 
     lock = _lock_path(path)
@@ -134,6 +136,8 @@ def _state_lock(path: Path, deadline: float | None = None) -> Iterator[None]:
         try:
             fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except (FileExistsError, PermissionError) as exc:
+            if not blocking:
+                raise RelayUnavailable("relay state lock busy") from exc
             # Windows refuses the name while the last holder's file is still being deleted.
             if isinstance(exc, PermissionError) and sys.platform != "win32":
                 raise
@@ -375,7 +379,7 @@ def _exit_pid(pid: object) -> int | None:
 
 
 def _wait_for_stop_receipt(
-    path: Path, marker: Path, receipt: RelayState | None, deadline: float,
+    path: Path, marker: Path, receipt: RelayState | None, deadline: float, *, blocking: bool = True,
 ) -> bool:
     if receipt is None:
         return True
@@ -387,21 +391,60 @@ def _wait_for_stop_receipt(
         not token.isascii() or marker != _exit_receipt_path(path, token)
     ):
         return False
-    if not _wait_for_exit(pid, deadline=deadline):
+    if blocking:
+        if not _wait_for_exit(pid, deadline=deadline):
+            return False
+    elif _pid_alive(pid):
         return False
-    with _state_lock(path):
+    lock = _state_lock(path) if blocking else _state_lock(path, blocking=False)
+    with lock:
         present = _read(marker, strict=True)
         if present is not None and (_exit_pid(present.get("pid")) != pid or present != receipt):
             return False
+        legacy = _stop_marker_path(path)
+        if marker != legacy and _read(legacy, strict=True) == receipt:
+            legacy.unlink(missing_ok=True)
         marker.unlink(missing_ok=True)
     return True
 
 
-def _request_startup_stop(path: Path, token: str) -> None:
+def _write_retirement_marker(path: Path, receipt: RelayState) -> bool:
+    """Preserve the exit record independently of the stop signal old helpers remove."""
+
+    token = receipt["token"]
+    pid = _exit_pid(receipt.get("pid"))
+    if "pid" in receipt and pid is None:
+        return False
     marker = _stop_marker_path(path)
     pending = _read(marker, strict=True)
-    if not pending or "pid" not in pending:
-        _atomic_write(marker, {"token": token})
+    if pending is not None:
+        pending_token = pending.get("token")
+        pending_pid = _exit_pid(pending.get("pid"))
+        if pending_token == token:
+            if pending_pid is not None:
+                if pid is not None and pid != pending_pid:
+                    return False
+                receipt, pid = pending, pending_pid
+        elif (
+            not isinstance(pending_token, str) or not pending_token
+            or pending_pid is None or _pid_alive(pending_pid)
+        ):
+            return False
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, receipt)
+    except OSError:
+        return False
+    return True
 
 
 def _retire_state_locked(path: Path, state: RelayState | None = None) -> bool:
@@ -409,25 +452,22 @@ def _retire_state_locked(path: Path, state: RelayState | None = None) -> bool:
 
     state = state or _read(path)
     if not state:
-        path.unlink(missing_ok=True)
-        _stop_marker_path(path).unlink(missing_ok=True)
         return True
-    token = str(state.get("token", ""))
-    pid = state.get("pid")
-    if (
-        token and state.get("version") == _STARTUP_STATE_VERSION and not state.get("port")
-        and (pid == _UNRESOLVED_STARTUP_PID or _pid_alive(pid))
-    ):
-        _request_startup_stop(path, token)
+    token = state.get("token")
+    pid = _exit_pid(state.get("pid"))
+    starting = state.get("version") == _STARTUP_STATE_VERSION and not state.get("port")
+    if pid is not None and _pid_alive(pid):
+        if not isinstance(token, str) or not token:
+            return False
+        if not _write_retirement_marker(path, {"token": token, "pid": pid}):
+            return False
+        if starting:
+            return False
+    elif starting and state.get("pid") == _UNRESOLVED_STARTUP_PID:
+        if isinstance(token, str) and token:
+            _write_retirement_marker(path, {"token": token})
         return False
-    if token:
-        try:
-            _atomic_write(_stop_marker_path(path), {"token": token})
-        except OSError:
-            pass
     path.unlink(missing_ok=True)
-    if not _pid_alive(pid):
-        _stop_marker_path(path).unlink(missing_ok=True)
     return True
 
 def _retire_state(
@@ -439,10 +479,9 @@ def _retire_state(
         with _state_lock(path, deadline):
             current = _read(path)
             expected_token = str((state or {}).get("token", ""))
-            current_token = str((current or {}).get("token", ""))
-            if expected_token and current and current_token != expected_token:
+            if current is None or (expected_token and current.get("token") != expected_token):
                 return
-            _retire_state_locked(path, current or state)
+            _retire_state_locked(path, current)
     except RelayUnavailable:
         # Cleanup is best effort and must not consume the query's remaining budget.
         return
@@ -480,7 +519,7 @@ def _stop_state(
             if wait_deadline is None:
                 wait_deadline = time.monotonic() + STOP_WAIT_SECONDS
         if pid == _UNRESOLVED_STARTUP_PID and state.get("version") == _STARTUP_STATE_VERSION:
-            _request_startup_stop(path, token)
+            _write_retirement_marker(path, {"token": token})
             return False
         receipt: RelayState = state if state is pending else {"token": token, "pid": pid}
         if pid == 0:
@@ -669,7 +708,10 @@ def _spawn(
                     stopping: RelayState = {"token": token}
                     if child is not None:
                         stopping["pid"] = child.pid
-                    _atomic_write(marker_path, stopping)
+                    elif (pid := _exit_pid(current.get("pid"))) is not None:
+                        stopping["pid"] = pid
+                    if not _write_retirement_marker(path, stopping):
+                        raise RelayUnavailable("previous relay shutdown is unconfirmed")
                 path.unlink(missing_ok=True)
     except (OSError, RelayUnavailable):
         pass
@@ -689,7 +731,7 @@ def _reserve_relay(
         if deadline is not None and time.monotonic() >= deadline:
             raise RelayUnavailable("relay startup budget exhausted")
         if state and not _retire_state_locked(path, state):
-            raise RelayUnavailable("previous relay startup is stopping")
+            raise RelayUnavailable("previous relay shutdown is unconfirmed")
         token = secrets.token_urlsafe(32)
         _atomic_write(path, _initial_state(token, fingerprint, options))
         return token
@@ -850,7 +892,13 @@ def stop_all() -> bool:
                 confirmed = False
         except Exception:  # BROAD-CATCH: error-translation
             confirmed = False
-    for marker in sorted(path for path in entries if path.match(f"{STATE_PREFIX}*.json.*.exit")):
+    try:
+        receipts = sorted(path for path in directory.iterdir() if path.match(f"{STATE_PREFIX}*.json.*.exit"))
+    except FileNotFoundError:
+        return confirmed
+    except OSError:
+        return False
+    for marker in receipts:
         path = marker.with_name(marker.name.rsplit(".", 2)[0])
         try:
             receipt = _read(marker, strict=True)
@@ -1219,6 +1267,32 @@ def _serve(state_path_value: Path, expected_token_digest: str | None = None) -> 
     return 0
 
 
+def _reap_exit_receipts(path: Path) -> None:
+    if path.parent != claude_config_home() / STATE_DIR_NAME:
+        return
+    deadline = time.monotonic() + EXIT_REAP_SECONDS
+    removed = 0
+    try:
+        with os.scandir(path.parent) as entries:
+            for entry in entries:
+                if removed >= EXIT_REAP_LIMIT or time.monotonic() >= deadline:
+                    break
+                marker = Path(entry.path)
+                if not marker.match(f"{STATE_PREFIX}*.json.*.exit"):
+                    continue
+                owner = marker.with_name(marker.name.rsplit(".", 2)[0])
+                try:
+                    receipt = _read(marker, strict=True)
+                    if receipt is not None and _wait_for_stop_receipt(
+                        owner, marker, receipt, deadline, blocking=False,
+                    ):
+                        removed += 1
+                except (OSError, RelayUnavailable):
+                    continue
+    except OSError:
+        return
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the detached relay child for the state file supplied by ``--state``.
 
@@ -1234,7 +1308,10 @@ def main(argv: list[str] | None = None) -> int:
         digest = (
             args[args.index("--token-digest") + 1] if "--token-digest" in args else None
         )
-        return _serve(path, digest)
+        try:
+            return _serve(path, digest)
+        finally:
+            _reap_exit_receipts(path)
     except Exception:  # BROAD-CATCH: fail-open
         return 0
 
