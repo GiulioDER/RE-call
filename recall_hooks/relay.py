@@ -365,6 +365,38 @@ def _wait_for_exit(pid: Any, *, deadline: float | None = None) -> bool:
     return not _pid_alive(pid)
 
 
+def _exit_receipt_path(path: Path, token: str) -> Path:
+    return path.with_name(f"{path.name}.{_token_digest(token)}.exit")
+
+
+def _exit_pid(pid: object) -> int | None:
+    limit = 0xFFFFFFFF if sys.platform == "win32" else 0x7FFFFFFF
+    return pid if type(pid) is int and 0 < pid <= limit else None
+
+
+def _wait_for_stop_receipt(
+    path: Path, marker: Path, receipt: RelayState | None, deadline: float,
+) -> bool:
+    if receipt is None:
+        return True
+    token = receipt.get("token")
+    pid = _exit_pid(receipt.get("pid"))
+    if not isinstance(token, str) or not token or pid is None:
+        return False
+    if marker != _stop_marker_path(path) and (
+        not token.isascii() or marker != _exit_receipt_path(path, token)
+    ):
+        return False
+    if not _wait_for_exit(pid, deadline=deadline):
+        return False
+    with _state_lock(path):
+        present = _read(marker, strict=True)
+        if present is not None and (_exit_pid(present.get("pid")) != pid or present != receipt):
+            return False
+        marker.unlink(missing_ok=True)
+    return True
+
+
 def _request_startup_stop(path: Path, token: str) -> None:
     marker = _stop_marker_path(path)
     pending = _read(marker, strict=True)
@@ -421,7 +453,8 @@ def _stop_state(
 ) -> bool:
     """Request shutdown and keep the helper's PID until its exit is confirmed."""
 
-    marker = _stop_marker_path(path)
+    legacy_marker = marker = _stop_marker_path(path)
+    older = None
     with _state_lock(path):
         current = _read(path, strict=True)
         if state and current and current.get("token") != state.get("token"):
@@ -430,33 +463,43 @@ def _stop_state(
         pending = _read(marker, strict=True)
         wait_deadline = None
         if state is None:
-            if not pending or "pid" not in pending:
+            if pending is None:
                 return True
             state = pending
             wait_deadline = retry_deadline
-        elif pending and pending.get("token") != state.get("token") and _pid_alive(pending.get("pid")):
-            # Keep the older stop record if a replacement started before its helper exited.
-            return False
         pid = state.get("pid")
         token = state.get("token")
         if not isinstance(token, str) or not token or type(pid) is not int:
             return False
+        if pending is not None and pending.get("token") != token:
+            if not token.isascii():
+                return False
+            older = pending
+            marker = _exit_receipt_path(path, token)
+            wait_deadline = retry_deadline
+            if wait_deadline is None:
+                wait_deadline = time.monotonic() + STOP_WAIT_SECONDS
         if pid == _UNRESOLVED_STARTUP_PID and state.get("version") == _STARTUP_STATE_VERSION:
             _request_startup_stop(path, token)
             return False
-        if pid < 0:
-            return False
+        receipt: RelayState = state if state is pending else {"token": token, "pid": pid}
         if pid == 0:
             if state is not current or state.get("version") != _STARTUP_STATE_VERSION or state.get("port"):
                 return False
             path.unlink(missing_ok=True)
-            return True
-        try:
-            _atomic_write(marker, {"token": token, "pid": pid})
-            path.unlink(missing_ok=True)
-        except OSError:
-            # Preserve the state for a retry if the stop record cannot be saved.
-            pass
+            if older is None:
+                return True
+        elif _exit_pid(pid) is None:
+            return False
+        elif state is not pending:
+            try:
+                _atomic_write(marker, receipt)
+                path.unlink(missing_ok=True)
+            except OSError:
+                return False
+    if pid == 0:
+        assert older is not None and wait_deadline is not None
+        return _wait_for_stop_receipt(path, legacy_marker, older, wait_deadline)
     if state.get("port"):
         try:
             _endpoint_request(state, {"op": "shutdown", "token": token})
@@ -467,14 +510,22 @@ def _stop_state(
         try:
             with _state_lock(path):
                 current = _read(path, strict=True)
-                if current and current.get("token") == token:
+                if current and current.get("token") == token and _exit_pid(current.get("pid")) == pid:
                     path.unlink(missing_ok=True)
                 current_marker = _read(marker)
-                if isinstance(current_marker, dict) and current_marker.get("token") == token:
+                if (
+                    current_marker is not None
+                    and _exit_pid(current_marker.get("pid")) == pid
+                    and current_marker == receipt
+                ):
                     marker.unlink(missing_ok=True)
         except RelayUnavailable:
             pass
-    return stopped
+    if older is None:
+        return stopped
+    assert wait_deadline is not None
+    older_stopped = _wait_for_stop_receipt(path, legacy_marker, older, wait_deadline)
+    return stopped and older_stopped
 
 
 def _initial_state(
@@ -798,6 +849,14 @@ def stop_all() -> bool:
             if not _stop_state(path, retry_deadline=retry_deadline):
                 confirmed = False
         except Exception:  # BROAD-CATCH: error-translation
+            confirmed = False
+    for marker in sorted(path for path in entries if path.match(f"{STATE_PREFIX}*.json.*.exit")):
+        path = marker.with_name(marker.name.rsplit(".", 2)[0])
+        try:
+            receipt = _read(marker, strict=True)
+            if not _wait_for_stop_receipt(path, marker, receipt, retry_deadline):
+                confirmed = False
+        except (OSError, RelayUnavailable):
             confirmed = False
     return confirmed
 

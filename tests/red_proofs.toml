@@ -28811,6 +28811,44 @@ tests = ["tests/test_write_time_relay.py::test_start_timeout_leaves_abort_marker
 recorded = "2026-12-28"
 
 [[proof]]
+id = "relay-uninstall-skips-older-exit-after-reservation-cancel"
+label = "uninstall requires a retry after canceling a reservation even when the older relay has exited"
+target = "recall_hooks/relay.py"
+symbol = "_stop_state"
+find = '''
+            if older is None:
+                return True
+        elif _exit_pid(pid) is None:
+'''
+replace = '''
+            return older is None
+        elif _exit_pid(pid) is None:
+'''
+tests = ["tests/test_write_time_relay.py::test_uninstall_confirms_an_older_exit_after_canceling_a_reservation"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relay-uninstall-stops-overlapping-generations"
+label = "an older stop marker prevents shutdown of a current relay"
+target = "recall_hooks/relay.py"
+symbol = "_stop_state"
+find = '''
+        if pending is not None and pending.get("token") != token:
+            if not token.isascii():
+'''
+replace = '''
+        if pending is not None and pending.get("token") != token:
+            if _pid_alive(pending.get("pid")):
+                return False
+            if not token.isascii():
+'''
+tests = [
+    "tests/test_write_time_relay.py::test_uninstall_signals_the_current_relay_and_keeps_both_exit_records",
+    "tests/test_write_time_relay.py::test_uninstall_keeps_the_current_claim_when_its_exit_record_cannot_be_written",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "relay-unreadable-state-read-as-absent"
 label = "a relay state that cannot be read counts as no state, and a second helper starts"
 target = "recall_hooks/relay.py"

@@ -365,8 +365,8 @@ The uninstaller confirms relay exit using saved process IDs. These limitations a
 - In rare timing cases, such as a search timing out while its relay is still busy, that ID is lost.
   The uninstaller can then succeed while the relay is still closing. The relay normally closes by itself.
 - If the relay has exited and the system has given its ID to another program, uninstall keeps exiting
-  with status 1 until that program ends. An older unresolved stop record for the same session also
-  delays the request to stop the current relay.
+  with status 1 until that program ends. The uninstaller can still request shutdown of a current
+  relay for the same session, and keeps each record until it can confirm that relay's exit.
 - An interrupted launch or an ambiguous launch error can leave a claim without a confirmed process ID.
   A legacy startup claim without a process ID or a damaged state file can also leave the process
   identity unknown. These records can keep uninstall returning status 1 on every retry.

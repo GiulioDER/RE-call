@@ -88,6 +88,81 @@ def test_uninstall_retry_shares_relay_exit_polling_window(monkeypatch, tmp_path)
     assert not relay._stop_marker_path(fresh).exists()
 
 
+def test_uninstall_signals_the_current_relay_and_keeps_both_exit_records(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-uninstall-stops-overlapping-generations"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    path = relay.state_path("overlapping")
+    marker = relay._stop_marker_path(path)
+    older = {"pid": 101, "token": "older"}
+    current = {"host": "127.0.0.1", "port": 1234, "pid": 102, "token": "current"}
+    relay._atomic_write(marker, older)
+    relay._atomic_write(path, current)
+    live = {101, 102}
+    stopped = []
+    checked = []
+
+    def request_shutdown(state, request):
+        assert json.loads(marker.read_text(encoding="utf-8")) == older
+        stopped.append((state["pid"], request))
+
+    def wait_for_exit(pid, *, deadline=None):
+        checked.append((pid, deadline))
+        return pid not in live
+
+    monkeypatch.setattr(relay, "_pid_alive", live.__contains__)
+    monkeypatch.setattr(relay, "_endpoint_request", request_shutdown)
+    monkeypatch.setattr(relay, "_wait_for_exit", wait_for_exit)
+
+    assert relay._should_stop(path, older, "older")
+    assert relay.stop_all() is False
+    assert stopped == [(102, {"op": "shutdown", "token": "current"})]
+    assert {pid for pid, _ in checked} == {101, 102}
+    assert {deadline for _, deadline in checked} == {checked[0][1]}
+    assert checked[0][1] is not None
+    assert not path.exists()
+    assert json.loads(marker.read_text(encoding="utf-8")) == older
+
+    live.remove(101)
+    assert relay.stop_all() is False
+    assert not marker.exists()
+    assert not path.exists()
+    assert len(stopped) == 1
+
+    live.remove(102)
+    assert relay.stop_all() is True
+    assert not list(path.parent.iterdir())
+
+
+def test_uninstall_keeps_the_current_claim_when_its_exit_record_cannot_be_written(
+    monkeypatch, tmp_path,
+):
+    """red_proofs.toml#relay-uninstall-stops-overlapping-generations"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    path = relay.state_path("overlapping")
+    marker = relay._stop_marker_path(path)
+    older = {"pid": 101, "token": "older"}
+    current = {"host": "127.0.0.1", "port": 1234, "pid": 102, "token": "current"}
+    relay._atomic_write(marker, older)
+    relay._atomic_write(path, current)
+    attempts = []
+    requests = []
+
+    def deny_write(_path, state):
+        attempts.append(state["pid"])
+        raise OSError("cannot write exit record")
+
+    monkeypatch.setattr(relay, "_pid_alive", lambda _pid: True)
+    monkeypatch.setattr(relay, "_wait_for_exit", lambda _pid, **_kwargs: False)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *args: requests.append(args))
+    monkeypatch.setattr(relay, "_atomic_write", deny_write)
+
+    assert relay.stop_all() is False
+    assert attempts == [102]
+    assert requests == []
+    assert json.loads(path.read_text(encoding="utf-8")) == current
+    assert json.loads(marker.read_text(encoding="utf-8")) == older
+
+
 def test_uninstall_cancels_an_unlaunched_relay_claim(monkeypatch, tmp_path):
     """red_proofs.toml#relay-spawn-ignores-cancelled-reservation"""
     monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
@@ -107,6 +182,29 @@ def test_uninstall_cancels_an_unlaunched_relay_claim(monkeypatch, tmp_path):
         relay._spawn(path, "token", "fingerprint", initialize=False)
 
     assert launches == []
+
+
+def test_uninstall_confirms_an_older_exit_after_canceling_a_reservation(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-uninstall-skips-older-exit-after-reservation-cancel"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    path = relay.state_path("overlapping")
+    marker = relay._stop_marker_path(path)
+    relay._atomic_write(marker, {"pid": 101, "token": "older"})
+    relay._atomic_write(path, relay._initial_state("unlaunched", "fingerprint"))
+    checked = []
+
+    def wait_for_exit(pid, *, deadline=None):
+        assert not relay._lock_path(path).exists()
+        checked.append(pid)
+        return pid == 101
+
+    monkeypatch.setattr(relay, "_pid_alive", lambda _pid: False)
+    monkeypatch.setattr(relay, "_wait_for_exit", wait_for_exit)
+
+    assert relay.stop_all() is True
+    assert checked == [101]
+    assert not path.exists()
+    assert not marker.exists()
 
 
 def test_uninstall_waits_for_a_relay_before_endpoint_publication(monkeypatch, tmp_path):
