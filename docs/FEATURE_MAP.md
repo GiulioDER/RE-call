@@ -582,7 +582,7 @@ One fact per memo, remembered and forgotten by memo id, for an assistant on a li
 
 - **Kind:** tool
 - **Entry points:** `recall_remember`, `recall_forget_memo`
-- **Files:** `recall_mcp/assistant.py`, `recall_mcp/server_assistant.py`, `recall/lite/assistant_memos.py`
+- **Files:** `recall_mcp/assistant.py`, `recall_mcp/server_assistant.py`, `recall/lite/assistant_memos.py`, `recall/memo_journal_records.py`
 - **Tests:** `tests/test_assistant*.py`, `tests/test_release_root_supersession.py`
 - **Docs:** `docs/LITE.md`
 - **Verify:** [`docs/verify/assistant.md`](../docs/verify/assistant.md)

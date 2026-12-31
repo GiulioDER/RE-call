@@ -13715,8 +13715,8 @@ id = "forget-journals-memos-after-the-delete"
 label = "assistant memos are journaled after their rows go, so a failed delete leaves no record a re-run can use"
 target = "recall/memory_lifecycle.py"
 symbol = "_forget_memory_unlocked"
-find = "        _record_memo_journals(store, targets.to_delete, shadow_store)\n    chunks_removed = _delete_chunks(\n        store, shadow_store, targets.to_delete, withdraw=withdraw, erased=erased, roots=roots\n    )"
-replace = "        pass\n    chunks_removed = _delete_chunks(\n        store, shadow_store, targets.to_delete, withdraw=withdraw, erased=erased, roots=roots\n    )\n    if erase_memo_requests:\n        _record_memo_journals(store, targets.to_delete, shadow_store)"
+find = "        record_memo_journals(store, targets.to_delete, shadow_store)\n    chunks_removed = _delete_chunks(\n        store, shadow_store, targets.to_delete, withdraw=withdraw, erased=erased, roots=roots\n    )"
+replace = "        pass\n    chunks_removed = _delete_chunks(\n        store, shadow_store, targets.to_delete, withdraw=withdraw, erased=erased, roots=roots\n    )\n    if erase_memo_requests:\n        record_memo_journals(store, targets.to_delete, shadow_store)"
 tests = ["tests/test_forget_erasure_steps.py::test_assistant_memos_are_journaled_before_the_delete_and_their_requests_erased_after"]
 recorded = "2026-12-08"
 

@@ -566,6 +566,7 @@ belongs here."""
     "recall.lite.assistant_memos",
     "recall.lite.refresh",
     "recall.memory_index",
+    "recall.memo_journal_records",
     "recall.memory_inspection",
     "recall.memory_lifecycle",
     "recall.memory_lifecycle_results",

@@ -619,7 +619,10 @@ summary = "One fact per memo, remembered and forgotten by memo id, for an assist
 kind = "tool"
 verify = "docs/verify/assistant.md"
 mcp = ["recall_remember", "recall_forget_memo"]
-modules = ["recall_mcp/assistant.py", "recall_mcp/server_assistant.py", "recall/lite/assistant_memos.py"]
+modules = [
+    "recall_mcp/assistant.py", "recall_mcp/server_assistant.py", "recall/lite/assistant_memos.py",
+    "recall/memo_journal_records.py",
+]
 tests = ["tests/test_assistant*.py", "tests/test_release_root_supersession.py"]
 docs = ["docs/LITE.md"]
 change = ["docs/LITE.md", "docs/verify/assistant.md"]

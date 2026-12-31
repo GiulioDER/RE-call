@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
@@ -21,6 +19,7 @@ from recall.fact_retraction import (
     forgotten_under_allowed_names, memos_recorded_under, prepare_fact_erasure, recorded_names, stored_subject_rows,
 )
 from recall.lineage import canonical_sha256
+from recall.memo_journal_records import record_memo_journals, recorded_memo_journals
 from recall.observability import get_logger
 from recall.provenance_controller import erasure_lock_for
 from recall.security_policy import (
@@ -459,63 +458,6 @@ def _restate_after_withdrawal(store: PgVectorStore, message: str) -> str:
 def _with_stated_note(stated: StatedFactsReport, message: str) -> str:
     """`message`, saying what a stated reconcile recorded when it recorded a fact or failed."""
     return f"{message} Stated facts: {stated.summary()}." if stated.enabled and stated.facts_stated else message
-
-
-#: The audit event a forget writes, just before deleting them, for the assistant memos it removes.
-MEMO_JOURNAL_EVENT = "forget_memo_journal"
-
-
-def _record_memo_journals(
-    store: PgVectorStore, sources: list[str], shadow_store: PgVectorStore | None = None
-) -> None:
-    """Record assistant memo sources and verified indexing roots before their rows go.
-
-    A store with no audit ledger records nothing, and its re-run then erases only what it deletes.
-    An append that fails raises before any row is deleted.
-    """
-    from pathlib import Path
-
-    from recall.lite.assistant_memos import is_assistant_memo
-    from recall.source_identity import nfc, source_identity
-    from recall.uploads import source_location
-
-    append = getattr(store, "append_audit_event", None)
-    if not callable(append):
-        return
-    memos = sorted(source for source in set(sources) if is_assistant_memo(source))
-    if not memos:
-        return
-    roots: dict[str, set[str]] = {}
-    for target in (store, shadow_store):
-        subjects = getattr(target, "erasure_subjects", None)
-        if not callable(subjects):
-            continue
-        for source, files in subjects(memos, recorded=True).items():
-            if source not in memos:
-                continue
-            for file in files:
-                identity = source_identity(source, file)
-                if (
-                    not identity.root or not Path(identity.root).is_absolute() or Path(identity.file).is_absolute()
-                    or Path(identity.root) == Path(nfc(source_location(source)))
-                ):
-                    continue
-                if Path(identity.root) / identity.file != Path(nfc(source_location(source))):
-                    continue
-                roots.setdefault(source, set()).add(str(Path(identity.root)))
-    for source in memos:
-        index_roots = sorted(roots.get(source, ()))
-        event_identity = json.dumps([getattr(store, "tenant", None), source, index_roots], ensure_ascii=False)
-        append(
-            MEMO_JOURNAL_EVENT, {"index_roots": index_roots}, source_uri=source,
-            event_id="forget_memo_journal_" + hashlib.sha256(event_identity.encode()).hexdigest(),
-        )
-
-
-def _recorded_memo_journals(store: PgVectorStore, names: list[str]) -> set[str]:
-    """The `names` this store recorded deleting as assistant memos (`_record_memo_journals`)."""
-    recorded = getattr(store, "recorded_memo_journals", None)
-    return set(recorded(names)) if callable(recorded) and names else set()
 
 
 def _denied_by_a_recorded_name(
@@ -1127,7 +1069,7 @@ def _erase_memo_requests(store: PgVectorStore, requested: list[str], to_delete: 
     try:
         # Only memos this store held: what it deleted now, and requested names it recorded
         # deleting earlier (a re-run after a failure here finds no rows left).
-        journal_sources = sorted({*to_delete, *_recorded_memo_journals(store, requested)})
+        journal_sources = sorted({*to_delete, *recorded_memo_journals(store, requested)})
         recorded_roots = getattr(store, "recorded_memo_journal_roots", None)
         index_roots = recorded_roots(journal_sources) if callable(recorded_roots) else {}
         return forget_memo_requests(journal_sources, index_roots=index_roots)
@@ -1221,7 +1163,7 @@ def _forget_memory_unlocked(
     if erase_memo_requests:
         # Before the rows go, for the same reason: the record is how a re-run, which finds no
         # rows, may still name these memos to the journal erasure below.
-        _record_memo_journals(store, targets.to_delete, shadow_store)
+        record_memo_journals(store, targets.to_delete, shadow_store)
     chunks_removed = _delete_chunks(
         store, shadow_store, targets.to_delete, withdraw=withdraw, erased=erased, roots=roots
     )
