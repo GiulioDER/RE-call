@@ -531,6 +531,8 @@ def test_a_time_in_another_sentence_does_not_matter(text: str) -> None:
         pytest.param("Release 1.2:\n\u2022 Bo is out.\n\u2022 Ann shipped the parser yesterday.", id="dots"),
         pytest.param("Release 1.2:\n\u2022Bo is out.\n\u2022Ann shipped the parser yesterday.", id="dots-without-a-blank"),
         pytest.param("Release 1.2:\n\n\u2705 Ann shipped the parser yesterday", id="tick-after-a-blank-line"),
+        pytest.param("- Friday:\n  - Bo is out\n\n  \U0001f389 Ann shipped it yesterday", id="emoji-paragraph-of-the-item"),
+        pytest.param("Release 1.2:\n- Bo is out\n\n\u2013 Ann shipped it yesterday", id="short-dash-after-a-blank-line"),
         pytest.param("Friday:\n\u2705 Bo is out\n\n\U0001f41b Ann shipped it yesterday", id="emojis-with-a-blank-line-between"),
         pytest.param("Friday:\n\u2014 Bo is out\n\n\u2014 Ann shipped it yesterday", id="dashes-with-a-blank-line-between"),
         pytest.param("Friday:\n... Bo is out\n\n\u2026 Ann shipped it yesterday", id="dots-with-a-blank-line-between"),
@@ -587,7 +589,8 @@ def test_a_list_under_a_line_that_gives_its_day_is_left_alone(text: str) -> None
     """`red_proofs.toml#relative-dates-list-line`, `red_proofs.toml#relative-dates-list-indented-line`,
     `red_proofs.toml#relative-dates-list-under-a-number`, `red_proofs.toml#relative-dates-list-code-between`,
     `red_proofs.toml#relative-dates-list-marks`, `red_proofs.toml#relative-dates-list-emoji-list`,
-    `red_proofs.toml#relative-dates-list-emoji-bold`, `red_proofs.toml#relative-dates-list-emoji-class`."""
+    `red_proofs.toml#relative-dates-list-emoji-bold`, `red_proofs.toml#relative-dates-list-emoji-class`,
+    `red_proofs.toml#relative-dates-list-en-dash`, `red_proofs.toml#relative-dates-list-item-paragraph`."""
     assert _found(text) == []
     assert _found(text.replace("\n", "\r\n")) == []
 
@@ -1228,6 +1231,16 @@ def test_the_pieces_of_a_list_under_a_line_that_gives_its_day_give_no_dates() ->
     metas = said_at_by_piece({SAID_AT_KEY: "2023-05-10"}, body, chunk_text(body))
     assert len(metas) > 2
     assert not any(SAID_AT_KEY in meta for meta in metas[1:])
+
+
+def test_a_date_that_the_memo_rules_out_is_not_taken_for_another_one() -> None:
+    """`red_proofs.toml#relative-dates-cut-piece-block`. The piece lost the indents of the memo, so the phrase under
+    "Friday:" stands as far behind an earlier block as "yesterday" of the item before it stands in the memo."""
+    nested = "".join(f"        - {word}\n\n" for word in ("docs", "tests", "build", "wiki", "site"))
+    body = f"- Crew\n\n{nested}- We met yesterday\n\n- Friday:\n\n  - Anna shipped it yesterday"
+    pieces = chunk_text(body)
+    assert [len(find_relative_dates(text, SAID)) for text in (body, *pieces)] == [1, 2]
+    assert said_at_by_piece({SAID_AT_KEY: "2023-05-10"}, body, pieces) == [{}]
 
 
 def test_a_piece_keeps_the_dates_that_the_whole_memo_gives() -> None:

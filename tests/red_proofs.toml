@@ -23843,6 +23843,18 @@ tests = [
 recorded = "2026-12-29"
 
 [[proof]]
+id = "relative-dates-cut-piece-block"
+label = "a phrase of a piece is compared with the memo from an earlier block, too"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = 'if offset <= start < offset + len(block) and'
+replace = 'if offset <= start and'
+tests = [
+    "tests/test_relative_dates.py::test_a_date_that_the_memo_rules_out_is_not_taken_for_another_one",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "relative-dates-cut-piece-generation"
 label = "a generation stores said_at on a piece whose dates the memo rules out"
 target = "recall/generation_source_build.py"
@@ -24149,6 +24161,18 @@ tests = [
 recorded = "2026-12-30"
 
 [[proof]]
+id = "relative-dates-list-en-dash"
+label = "an item with a short dash after a blank line is taken for a paragraph"
+target = "recall/relative_dates.py"
+symbol = "_LOOSE"
+find = '(?P<dash>\u2014)'
+replace = '(?P<dash>[\u2013\u2014])'
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[short-dash-after-a-blank-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "relative-dates-list-end"
 label = "the text after a list is taken for a part of it"
 target = "recall/relative_dates.py"
@@ -24186,6 +24210,18 @@ tests = [
     "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-deeper-than-the-list]",
 ]
 recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-item-paragraph"
+label = "a paragraph inside an item that opens with an emoji ends the dated list of the item"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = 'indent <= (ends[""] if apart else ends.get(mark, outer))'
+replace = '(apart or indent <= ends.get(mark, outer))'
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[emoji-paragraph-of-the-item]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "relative-dates-list-label"

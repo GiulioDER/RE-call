@@ -261,7 +261,10 @@ def said_at_by_piece(meta: dict[str, object], body: str, pieces: Sequence[str]) 
             if position < 0:
                 # The chunker rewrote the text, so the dates of its pieces cannot be checked.
                 return result + [undated] * (len(pieces) - len(result))
-            unproven -= {start for start in unproven if start - offset + position in whole and start >= offset}
+            unproven -= {
+                start for start in unproven
+                if offset <= start < offset + len(block) and start - offset + position in whole
+            }
             offset += len(block) + 2
             cursor = position + len(block)
         result.append(undated if unproven else meta)
