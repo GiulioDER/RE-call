@@ -24251,8 +24251,8 @@ id = "relative-dates-letter-ends-a-sentence"
 label = "a full stop after a single small letter does not end a sentence"
 target = "recall/relative_dates.py"
 symbol = "_LETTERS_STOP"
-find = "(?<=\\b[A-Za-z]\\.[a-z])\\."
-replace = "(?<=\\b[a-z])\\."
+find = "(?<=(?<![A-Za-z])[A-Za-z]\\.[a-z])\\."
+replace = "(?<=(?<![A-Za-z])[a-z])\\."
 tests = [
     "tests/test_relative_dates.py::test_a_single_letter_can_end_a_sentence[letter]",
 ]
@@ -24269,6 +24269,34 @@ tests = [
     "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[afternoon]",
     "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[that-is]",
     "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[capital]",
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[no-blank]",
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[after-a-fraction]",
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[in-italics]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-letters-with-stops-after-a-number"
+label = "the last stop of p.m. right after a number ends a sentence"
+target = "recall/relative_dates.py"
+symbol = "_LETTERS_STOP"
+find = "(?<=(?<![A-Za-z])[A-Za-z]\\.[a-z])\\."
+replace = "(?<=(?<![^\\W_])[A-Za-z]\\.[a-z])\\."
+tests = [
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[no-blank]",
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[after-a-fraction]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-letters-with-stops-after-an-underscore"
+label = "the last stop of i.e. right after an underscore ends a sentence"
+target = "recall/relative_dates.py"
+symbol = "_LETTERS_STOP"
+find = "(?<=(?<![A-Za-z])[A-Za-z]\\.[a-z])\\."
+replace = "(?<=(?<![A-Za-z_])[A-Za-z]\\.[a-z])\\."
+tests = [
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[in-italics]",
 ]
 recorded = "2026-12-31"
 
@@ -24277,8 +24305,8 @@ id = "relative-dates-letters-with-stops-capital"
 label = "the last stop of P.m. with a capital ends a sentence"
 target = "recall/relative_dates.py"
 symbol = "_LETTERS_STOP"
-find = "(?<=\\b[A-Za-z]\\.[a-z])\\."
-replace = "(?<=\\b[a-z]\\.[a-z])\\."
+find = "(?<=(?<![A-Za-z])[A-Za-z]\\.[a-z])\\."
+replace = "(?<=(?<![A-Za-z])[a-z]\\.[a-z])\\."
 tests = [
     "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[capital]",
 ]
@@ -24289,7 +24317,7 @@ id = "relative-dates-letters-with-stops-in-a-name"
 label = "the stop after a file name such as main.c does not end a sentence"
 target = "recall/relative_dates.py"
 symbol = "_LETTERS_STOP"
-find = "(?<=\\b[A-Za-z]\\.[a-z])\\."
+find = "(?<=(?<![A-Za-z])[A-Za-z]\\.[a-z])\\."
 replace = "(?<=\\.[a-z])\\."
 tests = [
     "tests/test_relative_dates.py::test_a_single_letter_can_end_a_sentence[file-name]",

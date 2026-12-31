@@ -353,11 +353,16 @@ def test_a_sentence_with_another_time_in_it_is_left_alone(text: str) -> None:
         pytest.param("On Monday at 3 p.m. Anna said that he had left yesterday.", id="afternoon"),
         pytest.param("On Monday the owner, i.e. Bo, said that he had left yesterday.", id="that-is"),
         pytest.param("On Monday at 3 P.m. Anna said that he had left yesterday.", id="capital"),
+        pytest.param("On Monday at 3p.m. Anna said that he had left yesterday.", id="no-blank"),
+        pytest.param("On Monday at 3\u00bdp.m. Anna said that he had left yesterday.", id="after-a-fraction"),
+        pytest.param("On Monday the owner, _i.e._ Bo, said that he had left yesterday.", id="in-italics"),
     ],
 )
 def test_letters_with_stops_do_not_end_a_sentence(text: str) -> None:
     """`red_proofs.toml#relative-dates-letters-with-stops`,
-    `red_proofs.toml#relative-dates-letters-with-stops-capital`, for "capital"."""
+    `red_proofs.toml#relative-dates-letters-with-stops-capital`, for "capital",
+    `red_proofs.toml#relative-dates-letters-with-stops-after-a-number`, for "no-blank" and "after-a-fraction",
+    `red_proofs.toml#relative-dates-letters-with-stops-after-an-underscore`, for "in-italics"."""
     assert _found(text) == []
 
 

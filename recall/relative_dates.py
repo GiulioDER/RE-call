@@ -104,7 +104,7 @@ _SENTENCE_END = re.compile(
 )
 #: The last stop of letters with stops ("p.m."). It ends no sentence, but a title is still cut there: read whole, a
 #: line that only mentions the memo's own day before "p.m." would end the section of another day.
-_LETTERS_STOP = re.compile(r"(?<=\b[A-Za-z]\.[a-z])\.")
+_LETTERS_STOP = re.compile(r"(?<=(?<![A-Za-z])[A-Za-z]\.[a-z])\.")
 _HEADING = re.compile(r"[ \t]*#{1,6}[ \t]")
 #: A line that is not blank and not masked code. A list item is an empty one; or starts with signs and a blank,
 #: where a number or a letter needs a stop, a bracket or a keycap ("-", "\u2022", "->", "1.", "a)", "(1)", "[x]",
