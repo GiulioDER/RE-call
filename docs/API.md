@@ -944,9 +944,10 @@ Known limits, where a wrong date can be shown:
   between two of its items after a blank line;
 - some lists under a dated line are not seen as its list, so their items get a date: items with the mark
   and the indent of the line itself ("- Friday:" over "- Ann shipped it yesterday"); a list further left
-  than "- Friday:" when that line is indented by four spaces right under plain text; a list in an item that
-  is wrapped without an indent ("- On 3 May after the", then "standup we agreed:" at the margin); and a
-  list under a line with an emoji or an invisible character after its colon;
+  than "- Friday:" when that line is indented by four spaces right under plain text; a list under an item
+  whose day stands above the first wrapped line that is indented by less than the item's text, or not at all
+  ("1. On 3 May we met Bo", then "and agreed:" indented by two spaces; "1️⃣" counts as three characters);
+  and a list under a line with an emoji or an invisible character after its colon;
 - some marks are not seen, so items with them can get a date: letters or digits in other forms ("1a.",
   "ii.", "1 -", "#1", "[DONE]", "①"), other signs ("ℹ️", ":+1:"), a number right before a word of one letter
   ("2.I left yesterday"), and marks such as "a)" or "->" right before a word. So can the items under a lone
