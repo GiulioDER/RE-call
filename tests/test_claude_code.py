@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -26,6 +27,8 @@ from recall.claude_code import (
     merge_hooks,
     uninstall,
 )
+from recall.file_lock import try_lock
+from recall_hooks import config as hook_settings, relay, write_time
 
 PYTHON = "C:/Program Files/Python311/python.exe"
 
@@ -51,6 +54,7 @@ def never_touch_the_real_client_config(tmp_path, monkeypatch):
     guard has the same limit.
     """
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "client-config"))
+    monkeypatch.delenv("RECALL_HOOK_CONFIG_HOME", raising=False)
 
 
 def _user_settings() -> dict[str, Any]:
@@ -454,6 +458,329 @@ def test_uninstall_leaves_no_empty_hooks_key_behind(tmp_path: Path, monkeypatch:
     uninstall(path=settings, print_fn=lambda *a, **k: None)
 
     assert json.loads(settings.read_text(encoding="utf-8")) == {}
+
+
+def _uninstall_exit(path: Path, *, project_root: Path | None = None) -> tuple[int, str]:
+    try:
+        uninstall(path=path, project_root=project_root)
+    except SystemExit as exc:
+        if exc.code is None or isinstance(exc.code, int):
+            return exc.code or 0, ""
+        return 1, str(exc.code)
+    return 0, ""
+
+
+def _publish_test_endpoint(path, token):
+    state = relay._read(path)
+    assert state is not None and state["token"] == token
+    relay._atomic_write(path, {**state, "port": 1234, "pid": 42})
+    return SimpleNamespace(pid=42, poll=lambda: None)
+
+
+def test_uninstall_closes_relay_launches_before_waiting_for_exit(tmp_path, monkeypatch):
+    """red_proofs.toml#uninstaller-drains-with-relay-launches-open"""
+    config = {
+        "dsn": "postgresql://127.0.0.1:1/db",
+        "project_root": str(tmp_path),
+        "write_time": {"enabled": True, "connection_mode": "relay", "min_chars": 1},
+    }
+    hook_config = claude_code.hook_config_path()
+    relay._atomic_write(hook_config, config)
+    old = relay.state_path("ending-session")
+    newer = relay.state_path("new-session")
+    admitted = relay.state_path("admitted-session")
+    relay._atomic_write(old, {"pid": 41, "port": 1234, "token": "old"})
+    relay._atomic_write(admitted, {**relay._initial_state("admitted", "fingerprint"), "pid": 43})
+    monkeypatch.setattr(write_time, "load_config", lambda: config)
+    monkeypatch.setattr(write_time, "_in_cooldown", lambda: False)
+    monkeypatch.setattr(write_time, "_start_cooldown", lambda _seconds: None)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok", "hits": []})
+    launches = []
+    waited = []
+
+    def launch(path, token):
+        launches.append(path)
+        return _publish_test_endpoint(path, token)
+
+    def hook_event(session_id):
+        return write_time.context_for({
+            "session_id": session_id, "cwd": str(tmp_path), "tool_name": "Write",
+            "tool_input": {"file_path": str(tmp_path / "sample.txt"), "content": "Ordinary synthetic edit."},
+        })
+
+    def waiting_for_exit(pid):
+        waited.append(pid)
+        if pid == 41:
+            assert hook_event("ending-session") is None
+            assert hook_event("new-session") is None
+        return True
+
+    monkeypatch.setattr(relay, "_launch_process", launch)
+    monkeypatch.setattr(relay, "_wait_for_exit", waiting_for_exit)
+    assert _uninstall_exit(tmp_path / "settings.json", project_root=tmp_path) == (0, "")
+    assert sorted(waited) == [41, 43]
+    assert launches == []
+    assert hook_event("new-session") is None
+    assert launches == []
+    assert not old.exists()
+    assert not newer.exists()
+    assert not admitted.exists()
+    assert not hook_config.exists()
+
+
+def test_uninstall_cannot_confirm_exit_during_an_admitted_reservation_write(tmp_path, monkeypatch):
+    """red_proofs.toml#relay-reservation-write-races-config-closure"""
+    config = {"dsn": "postgresql://127.0.0.1:1/db"}
+    options = write_time.settings(config)
+    hook_config = claude_code.hook_config_path()
+    relay._atomic_write(hook_config, config)
+    state_path = relay.state_path("admitted")
+    settings_path = tmp_path / "settings.json"
+    original_write = relay._atomic_write
+    early_status = []
+
+    def write(path, document):
+        if path == state_path and document.get("pid") == 0:
+            with monkeypatch.context() as one_attempt:
+                one_attempt.setattr(relay, "LOCK_TIMEOUT_SECONDS", 0.0)
+                early_status.append(_uninstall_exit(settings_path)[0])
+        original_write(path, document)
+
+    monkeypatch.setattr(relay, "_atomic_write", write)
+    monkeypatch.setattr(relay, "_launch_process", _publish_test_endpoint)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok", "hits": []})
+    monkeypatch.setattr(relay, "_wait_for_exit", lambda pid: pid == 42)
+
+    assert relay.search("admitted", "ordinary test query", config, options) == []
+    assert early_status == [1]
+    assert state_path.exists()
+    assert hook_config.exists()
+    assert _uninstall_exit(settings_path) == (0, "")
+    assert not hook_config.exists()
+    assert not state_path.exists()
+
+
+def test_install_cannot_publish_hook_config_while_uninstall_drains(tmp_path, monkeypatch):
+    """red_proofs.toml#uninstaller-config-published-during-relay-drain"""
+    from recall.wizard import config_lock
+
+    dsn = "postgresql://127.0.0.1:1/db"
+    hook_config = claude_code.hook_config_path()
+    relay._atomic_write(hook_config, {"dsn": dsn})
+    relay._atomic_write(relay.state_path("session"), {"pid": 42, "port": 1234, "token": "old"})
+    monkeypatch.setattr(claude_code, "refresh_stats", lambda _config: 0)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok"})
+    now = 0.0
+    outcomes = []
+
+    def sleep(_seconds):
+        nonlocal now
+        now = 31.0
+
+    def install_config():
+        claude_code._write_hook_config(dsn=dsn, tenant="synthetic", embedder="fastembed")
+
+    def waiting_for_exit(pid):
+        assert pid == 42
+        try:
+            install_config()
+        except OSError as exc:
+            outcomes.append(str(exc))
+        else:
+            outcomes.append("configuration published")
+        return True
+
+    monkeypatch.setattr(config_lock, "time", SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(relay, "_wait_for_exit", waiting_for_exit)
+    assert _uninstall_exit(tmp_path / "settings.json") == (0, "")
+    assert outcomes and "configuration is busy" in outcomes[0]
+    assert not hook_config.exists()
+
+    install_config()
+    assert hook_settings.load_config()["dsn"] == dsn
+
+
+def test_stats_refresh_does_not_write_while_uninstall_owns_relay_admission(tmp_path, monkeypatch):
+    """red_proofs.toml#relay-stats-refresh-bypasses-config-closure"""
+    config = {"dsn": "postgresql://127.0.0.1:1/db", "tenant": "synthetic", "table": "chunks"}
+    hook_config = hook_settings.config_path()
+    relay._atomic_write(hook_config, config)
+    original_save = hook_settings._save_config
+    attempted = []
+
+    def overlapping_write(document):
+        attempted.append(document["chunks"])
+        hook_config.unlink()
+        original_save(document)
+
+    def unexpectedly_waited(_seconds):
+        pytest.fail("a count cache write must decline a busy config lock without waiting")
+
+    monkeypatch.setattr(hook_settings, "_save_config", overlapping_write)
+    monkeypatch.setattr(relay.time, "sleep", unexpectedly_waited)
+    lock_path = hook_config.with_name(f".{hook_config.name}.relay-launch.lock")
+    with lock_path.open("a+b") as lock:
+        assert try_lock(lock)
+        assert hook_settings._save_count(config, 17) == 17
+        assert attempted == []
+        assert hook_settings.load_config() == config
+        hook_config.unlink()
+    assert not hook_config.exists()
+
+
+@pytest.mark.parametrize("failure", ["timeout", "locked", "unreadable-state", "unreadable-directory"])
+def test_uninstall_reports_unconfirmed_relay_shutdown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str,
+) -> None:
+    """red_proofs.toml#uninstaller-unconfirmed-relay-shutdown"""
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps(merge_hooks(_user_settings(), hook_entries(PYTHON))), encoding="utf-8")
+    path = relay.state_path("pending")
+    other = relay.state_path("finished")
+    relay._atomic_write(path, {"pid": 101, "port": 0, "token": "pending"})
+    relay._atomic_write(other, {"pid": 102, "port": 0, "token": "finished"})
+    hook_config = claude_code.hook_config_path()
+    hook_config.write_text("{}", encoding="utf-8")
+    client_config = claude_code.client_config_path()
+    client_config.write_text(
+        json.dumps({"projects": {str(tmp_path): {"mcpServers": {"recall": {}, "mine": {}}}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(relay, "_wait_for_exit", lambda pid: pid == 102)
+    if failure == "locked":
+        lock_state = relay._state_lock
+
+        def lock(candidate: Path):
+            if candidate == path:
+                raise relay.RelayUnavailable("synthetic relay lock timeout")
+            return lock_state(candidate)
+
+        monkeypatch.setattr(relay, "_state_lock", lock)
+    if failure == "unreadable-state":
+        path.write_text("{invalid JSON", encoding="utf-8")
+    if failure == "unreadable-directory":
+        iterdir = type(path).iterdir
+
+        def list_directory(candidate: Path):
+            if candidate == path.parent:
+                raise PermissionError("synthetic relay directory error")
+            return iterdir(candidate)
+
+        monkeypatch.setattr(type(path), "iterdir", list_directory)
+
+    status, diagnostic = _uninstall_exit(settings, project_root=tmp_path)
+    assert status == 1
+    assert "could not confirm all write-time relays stopped" in diagnostic
+
+    assert json.loads(settings.read_text(encoding="utf-8")) == _user_settings()
+    assert not hook_config.exists()
+    assert json.loads(client_config.read_text(encoding="utf-8"))["projects"][str(tmp_path)]["mcpServers"] == {
+        "mine": {},
+    }
+    if failure != "unreadable-directory":
+        assert not other.exists()
+    if failure in {"locked", "unreadable-state"}:
+        assert path.exists()
+
+
+def test_uninstall_retries_unconfirmed_relay_shutdown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#uninstaller-relay-shutdown-retry"""
+    path = relay.state_path("pending")
+    relay._atomic_write(path, {"pid": 101, "port": 0, "token": "pending"})
+    settings = tmp_path / "settings.json"
+    waits: list[int] = []
+
+    def wait_for_exit(pid: int, *, deadline: float | None = None) -> bool:
+        waits.append(pid)
+        return len(waits) == 3
+
+    monkeypatch.setattr(relay, "_wait_for_exit", wait_for_exit)
+    status, diagnostic = _uninstall_exit(settings)
+    assert status == 1
+    assert "could not confirm all write-time relays stopped" in diagnostic
+    relay._cleanup_owned_state(path, "pending")
+    status, diagnostic = _uninstall_exit(settings)
+    assert status == 1
+    assert "could not confirm all write-time relays stopped" in diagnostic
+
+    assert _uninstall_exit(settings) == (0, "")
+    assert waits == [101, 101, 101]
+    assert not path.exists()
+    assert not relay._stop_marker_path(path).exists()
+
+
+def test_uninstall_retry_preserves_settings_without_recall_hooks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#uninstaller-retry-rewrites-unchanged-settings"""
+    settings = tmp_path / "settings.json"
+    original = json.dumps(merge_hooks(_user_settings(), hook_entries(PYTHON))).encode("utf-8")
+    settings.write_bytes(original)
+    outcomes = iter((False, True))
+    checks: list[bool] = []
+    messages: list[str] = []
+
+    def stop_all() -> bool:
+        confirmed = next(outcomes)
+        checks.append(confirmed)
+        return confirmed
+
+    monkeypatch.setattr(relay, "stop_all", stop_all)
+    with pytest.raises(SystemExit, match="Retry uninstall"):
+        uninstall(path=settings, print_fn=messages.append)
+    assert json.loads(settings.read_bytes()) == _user_settings()
+    backups = list(tmp_path.glob("settings.json.recall-backup-*"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+
+    clean = _user_settings()
+    clean["hooks"]["SessionStart"].append({"matcher": "empty", "hooks": []})
+    clean["hooks"]["PreToolUse"] = []
+    clean_bytes = (json.dumps(clean, indent=4) + "\n").encode("utf-8")
+    settings.write_bytes(clean_bytes)
+    messages.clear()
+
+    uninstall(path=settings, print_fn=messages.append)
+
+    assert checks == [False, True]
+    assert settings.read_bytes() == clean_bytes
+    assert list(tmp_path.glob("settings.json.recall-backup-*")) == backups
+    assert messages == []
+
+
+@pytest.mark.parametrize("hooks", [[], ""], ids=["empty-array", "empty-string"])
+def test_uninstall_rechecks_relays_with_legacy_empty_hooks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hooks: list[Any] | str,
+) -> None:
+    """red_proofs.toml#uninstaller-empty-legacy-hooks-block-relay-recheck"""
+    settings = tmp_path / "settings.json"
+    original = json.dumps({"hooks": hooks}, indent=4).encode("utf-8")
+    settings.write_bytes(original)
+    client_config = claude_code.client_config_path()
+    client_config.parent.mkdir(parents=True, exist_ok=True)
+    client_config.write_text(
+        json.dumps({"projects": {str(tmp_path): {"mcpServers": {"recall": {}, "mine": {}}}}}),
+        encoding="utf-8",
+    )
+    checks: list[bool] = []
+
+    def stop_all() -> bool:
+        checks.append(True)
+        return True
+
+    monkeypatch.setattr(relay, "stop_all", stop_all)
+    outcome: tuple[int, str] | str
+    try:
+        outcome = _uninstall_exit(settings, project_root=tmp_path)
+    except AttributeError as exc:
+        outcome = str(exc)
+
+    assert outcome == (0, ""), "an empty legacy hooks value must allow the relay recheck"
+    assert checks == [True]
+    assert settings.read_bytes() == original
+    assert not list(tmp_path.glob("settings.json.recall-backup-*"))
+    document = json.loads(client_config.read_bytes())
+    assert document["projects"][str(tmp_path)]["mcpServers"] == {"mine": {}}
 
 
 def test_install_backs_up_before_editing(tmp_path: Path, monkeypatch: Any) -> None:

@@ -7,9 +7,11 @@ restart behavior of the local process boundary.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -50,14 +52,501 @@ def test_stop_state_waits_for_the_owned_helper_before_removing_state(monkeypatch
     assert not relay._stop_marker_path(path).exists()
 
 
+
+@pytest.mark.parametrize("port", [0, 1234], ids=["starting", "ready"])
+def test_deadline_stop_preserves_known_relay_exit(monkeypatch, tmp_path, port):
+    """red_proofs.toml#relay-retirement-loses-known-pid"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    path = relay.state_path("session")
+    state = {**relay._initial_state("token", "fingerprint"), "pid": 42, "port": port}
+    relay._atomic_write(path, state)
+    live = {42}
+    monkeypatch.setattr(relay, "_pid_alive", live.__contains__)
+    monkeypatch.setattr(relay, "_wait_for_exit", lambda pid, **_kwargs: pid not in live)
+
+    relay.stop("session", deadline=time.monotonic() + 1)
+
+    marker = relay._stop_marker_path(path)
+    assert relay._read(marker) == {"token": "token", "pid": 42}
+    assert relay._should_stop(path, state, "token")
+    relay._cleanup_owned_state(path, "token")
+    if port:
+        assert relay.stop_all() is False
+        live.clear()
+        assert relay.stop_all() is True
+        assert not marker.exists()
+
+
+def test_deadline_stop_keeps_claim_if_retirement_marker_write_fails(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-retirement-drops-claim-on-marker-write-error"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    path = relay.state_path("session")
+    state = {"token": "token", "pid": 42, "port": 1234}
+    relay._atomic_write(path, state)
+
+    def deny_write(_path, _state):
+        raise OSError("cannot write exit record")
+
+    monkeypatch.setattr(relay, "_pid_alive", lambda pid: pid == 42)
+    monkeypatch.setattr(relay, "_atomic_write", deny_write)
+    relay.stop("session", deadline=time.monotonic() + 1)
+
+    assert relay._read(path) == state
+
+
+@pytest.mark.parametrize("older_pid", [101, None], ids=["live", "unknown"])
+def test_deadline_stop_preserves_other_generation_marker(monkeypatch, tmp_path, older_pid):
+    """red_proofs.toml#relay-retirement-overwrites-other-generation"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    path = relay.state_path("session")
+    marker = relay._stop_marker_path(path)
+    older = {"token": "older", "pid": older_pid} if older_pid is not None else {"token": "older"}
+    current = {"token": "current", "pid": 102, "port": 1234}
+    relay._atomic_write(path, current)
+    relay._atomic_write(marker, older)
+    live = {101, 102}
+    monkeypatch.setattr(relay, "_pid_alive", live.__contains__)
+
+    relay.stop("session", deadline=time.monotonic() + 1)
+
+    assert relay._read(marker) == older
+    assert relay._read(path) == current
+    if older_pid is not None:
+        live.remove(older_pid)
+        relay.stop("session", deadline=time.monotonic() + 1)
+        assert not path.exists()
+        assert relay._read(marker) == {"token": "current", "pid": 102}
+
+
+def test_start_timeout_preserves_other_generation_marker(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-timeout-overwrites-other-generation"""
+    path = tmp_path / "relay.json"
+    marker = relay._stop_marker_path(path)
+    older = {"pid": 101, "token": "older"}
+    current = {**relay._initial_state("current", "fingerprint"), "pid": 102}
+    relay._atomic_write(marker, older)
+    relay._atomic_write(path, current)
+    monkeypatch.setattr(relay, "_pid_alive", lambda pid: pid in {101, 102})
+    child = SimpleNamespace(pid=102, poll=lambda: None)
+
+    with pytest.raises(relay.RelayUnavailable, match="did not become ready"):
+        relay._spawn(path, "current", "fingerprint", deadline=time.monotonic(), child=child)
+
+    assert relay._read(marker) == older
+    assert relay._read(path) == current
+
+
+
+def test_uninstall_rechecks_retired_receipts_after_legacy_helper_removes_signal(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-retirement-legacy-cleanup-loses-exit-receipt"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    path = relay.state_path("retiring")
+    marker = relay._stop_marker_path(path)
+    relay._atomic_write(path, {"token": "token", "pid": 42, "port": 1234})
+    live = {42}
+    monkeypatch.setattr(relay, "_pid_alive", live.__contains__)
+    monkeypatch.setattr(relay, "_wait_for_exit", lambda pid, **_kwargs: pid not in live)
+    stop_state = relay._stop_state
+
+    def retire_before_read(target, **kwargs):
+        relay.stop("retiring", deadline=time.monotonic() + 1)
+        marker.unlink(missing_ok=True)
+        return stop_state(target, **kwargs)
+
+    def unexpected_endpoint(*_args, **_kwargs):
+        pytest.fail("the synthetic stop must not open a socket")
+
+    monkeypatch.setattr(relay, "_stop_state", retire_before_read)
+    monkeypatch.setattr(relay, "_endpoint_request", unexpected_endpoint)
+
+    assert relay.stop_all() is False
+
+    live.clear()
+    assert relay.stop_all() is True
+    assert not list(path.parent.iterdir())
+
+
+def test_detached_relay_reaps_exited_receipts_only(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-finalization-skips-exited-receipts"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    current = relay.state_path("finalizing")
+
+    def saved_exit(session, pid):
+        path = relay.state_path(session)
+        marker = relay._exit_receipt_path(path, session)
+        relay._atomic_write(marker, {"token": session, "pid": pid})
+        return path, marker
+
+    busy_path, busy = saved_exit("busy", 101)
+    _, live = saved_exit("live", 102)
+    _, unknown = saved_exit("unknown", None)
+    discarded_path, discarded = saved_exit("discarded", 103)
+    legacy = relay._stop_marker_path(discarded_path)
+    relay._atomic_write(legacy, {"token": "discarded", "pid": 103})
+    relay._lock_path(busy_path).write_text("101", encoding="ascii")
+
+    def serve(_path, _digest):
+        assert discarded.exists()
+        assert legacy.exists()
+        return 0
+
+    def unexpected_wait(_seconds):
+        pytest.fail("receipt housekeeping must never wait for another session")
+
+    monkeypatch.setattr(relay, "_serve", serve)
+    monkeypatch.setattr(relay, "_pid_alive", lambda pid: pid == 102)
+    monkeypatch.setattr(relay.time, "sleep", unexpected_wait)
+
+    assert relay.main(["--state", str(current)]) == 0
+    assert not discarded.exists()
+    assert not legacy.exists()
+    assert all(marker.exists() for marker in (busy, live, unknown))
+
+
+def test_uninstall_retry_shares_relay_exit_polling_window(monkeypatch, tmp_path):
+    """red_proofs.toml#uninstaller-restarts-polling-for-each-retained-relay"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    directory = tmp_path / relay.STATE_DIR_NAME
+    markers = tuple(relay._stop_marker_path(directory / f"relay-{pid}.json") for pid in (101, 102, 103))
+    for pid, marker in zip((101, 102, 103), markers, strict=True):
+        relay._atomic_write(marker, {"pid": pid, "token": f"pending-{pid}"})
+    fresh = directory / "relay-104.json"
+    relay._atomic_write(fresh, {"pid": 104, "token": "fresh"})
+
+    now = 0.0
+    first_probes: dict[int, float] = {}
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    def pid_alive(pid):
+        first_probes.setdefault(pid, now)
+        if pid == 104:
+            return now < 1.5 * relay.STOP_WAIT_SECONDS
+        return pid in {101, 102}
+
+    monkeypatch.setattr(relay, "time", SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(relay, "_pid_alive", pid_alive)
+
+    assert relay.stop_all() is False
+
+    assert first_probes.keys() == {101, 102, 103, 104}
+    assert [first_probes[pid] for pid in (102, 103, 104)] == pytest.approx([relay.STOP_WAIT_SECONDS] * 3)
+    assert all(marker.exists() for marker in markers[:2])
+    assert not markers[2].exists()
+    assert not fresh.exists()
+    assert not relay._stop_marker_path(fresh).exists()
+
+
+def test_uninstall_signals_the_current_relay_and_keeps_both_exit_records(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-uninstall-stops-overlapping-generations"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    path = relay.state_path("overlapping")
+    marker = relay._stop_marker_path(path)
+    older = {"pid": 101, "token": "older"}
+    current = {"host": "127.0.0.1", "port": 1234, "pid": 102, "token": "current"}
+    relay._atomic_write(marker, older)
+    relay._atomic_write(path, current)
+    live = {101, 102}
+    stopped = []
+    checked = []
+
+    def request_shutdown(state, request):
+        assert json.loads(marker.read_text(encoding="utf-8")) == older
+        stopped.append((state["pid"], request))
+
+    def wait_for_exit(pid, *, deadline=None):
+        checked.append((pid, deadline))
+        return pid not in live
+
+    monkeypatch.setattr(relay, "_pid_alive", live.__contains__)
+    monkeypatch.setattr(relay, "_endpoint_request", request_shutdown)
+    monkeypatch.setattr(relay, "_wait_for_exit", wait_for_exit)
+
+    assert relay._should_stop(path, older, "older")
+    assert relay.stop_all() is False
+    assert stopped == [(102, {"op": "shutdown", "token": "current"})]
+    assert {pid for pid, _ in checked} == {101, 102}
+    assert {deadline for _, deadline in checked} == {checked[0][1]}
+    assert checked[0][1] is not None
+    assert not path.exists()
+    assert json.loads(marker.read_text(encoding="utf-8")) == older
+
+    live.remove(101)
+    assert relay.stop_all() is False
+    assert not marker.exists()
+    assert not path.exists()
+    assert len(stopped) == 1
+
+    live.remove(102)
+    assert relay.stop_all() is True
+    assert not list(path.parent.iterdir())
+
+
+def test_uninstall_keeps_the_current_claim_when_its_exit_record_cannot_be_written(
+    monkeypatch, tmp_path,
+):
+    """red_proofs.toml#relay-uninstall-stops-overlapping-generations"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    path = relay.state_path("overlapping")
+    marker = relay._stop_marker_path(path)
+    older = {"pid": 101, "token": "older"}
+    current = {"host": "127.0.0.1", "port": 1234, "pid": 102, "token": "current"}
+    relay._atomic_write(marker, older)
+    relay._atomic_write(path, current)
+    attempts = []
+    requests = []
+
+    def deny_write(_path, state):
+        attempts.append(state["pid"])
+        raise OSError("cannot write exit record")
+
+    monkeypatch.setattr(relay, "_pid_alive", lambda _pid: True)
+    monkeypatch.setattr(relay, "_wait_for_exit", lambda _pid, **_kwargs: False)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *args: requests.append(args))
+    monkeypatch.setattr(relay, "_atomic_write", deny_write)
+
+    assert relay.stop_all() is False
+    assert attempts == [102]
+    assert requests == []
+    assert json.loads(path.read_text(encoding="utf-8")) == current
+    assert json.loads(marker.read_text(encoding="utf-8")) == older
+
+
+def test_uninstall_cancels_an_unlaunched_relay_claim(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-spawn-ignores-cancelled-reservation"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.0)
+    launches = []
+
+    def launch(*args, **_kwargs):
+        launches.append(args)
+        return SimpleNamespace(pid=42, poll=lambda: None)
+
+    monkeypatch.setattr(relay.subprocess, "Popen", launch)
+    path = relay.state_path("session")
+    relay._atomic_write(path, relay._initial_state("token", "fingerprint"))
+
+    assert relay.stop_all() is True
+    with pytest.raises(relay.RelayUnavailable):
+        relay._spawn(path, "token", "fingerprint", initialize=False)
+
+    assert launches == []
+
+
+def test_uninstall_confirms_an_older_exit_after_canceling_a_reservation(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-uninstall-skips-older-exit-after-reservation-cancel"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    path = relay.state_path("overlapping")
+    marker = relay._stop_marker_path(path)
+    relay._atomic_write(marker, {"pid": 101, "token": "older"})
+    relay._atomic_write(path, relay._initial_state("unlaunched", "fingerprint"))
+    checked = []
+
+    def wait_for_exit(pid, *, deadline=None):
+        assert not relay._lock_path(path).exists()
+        checked.append(pid)
+        return pid == 101
+
+    monkeypatch.setattr(relay, "_pid_alive", lambda _pid: False)
+    monkeypatch.setattr(relay, "_wait_for_exit", wait_for_exit)
+
+    assert relay.stop_all() is True
+    assert checked == [101]
+    assert not path.exists()
+    assert not marker.exists()
+
+
+def test_uninstall_waits_for_a_relay_before_endpoint_publication(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-spawn-discards-the-child-pid"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: SimpleNamespace(pid=42, poll=lambda: None))
+    now = 10.0
+    live = {42}
+    stops = []
+    waited = []
+
+    def wait_for_exit(pid, *, deadline=None):
+        waited.append(pid)
+        return pid not in live
+
+    def between_launch_and_endpoint(_seconds):
+        nonlocal now
+        stops.append(relay.stop_all())
+        now += 1.0
+
+    monkeypatch.setattr(relay.time, "monotonic", lambda: now)
+    monkeypatch.setattr(relay.time, "sleep", between_launch_and_endpoint)
+    monkeypatch.setattr(relay, "_wait_for_exit", wait_for_exit)
+    path = relay.state_path("session")
+
+    with pytest.raises(relay.RelayUnavailable):
+        relay._spawn(path, "token", "fingerprint")
+
+    assert stops == [False]
+    assert waited == [42]
+    live.clear()
+    assert relay.stop_all() is True
+    assert waited == [42, 42]
+
+
+def test_failed_process_creation_releases_its_relay_reservation(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-spawn-error-keeps-an-unstarted-reservation"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.0)
+    launches = 0
+
+    def launch(*_args, **_kwargs):
+        nonlocal launches
+        launches += 1
+        if launches == 1:
+            raise OSError(errno.EMFILE, "synthetic descriptor exhaustion")
+        return SimpleNamespace(pid=42, poll=lambda: 0)
+
+    monkeypatch.setattr(relay.subprocess, "Popen", launch)
+    path = relay.state_path("session")
+    with pytest.raises(OSError, match="synthetic descriptor exhaustion"):
+        relay._spawn(path, "token", "fingerprint")
+
+    assert not path.exists()
+    assert relay.stop_all() is True
+    with pytest.raises(relay.RelayUnavailable, match="did not become ready"):
+        relay._spawn(path, "retry", "fingerprint")
+    assert launches == 2
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "error_number",
+    [pytest.param(errno.EAGAIN, id="EAGAIN"), pytest.param(errno.ENOMEM, id="ENOMEM")],
+)
+def test_refused_process_creation_allows_same_session_to_launch_again(monkeypatch, tmp_path, error_number):
+    """red_proofs.toml#relay-spawn-resource-refusal-keeps-reservation"""
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.0)
+    config = {"dsn": "postgresql://127.0.0.1:1/db"}
+    options = {"k": 5, "connect_timeout": 2.0}
+    relay._atomic_write(relay.config_path(), config)
+    launches = 0
+
+    def launch(*_args, **_kwargs):
+        nonlocal launches
+        launches += 1
+        if launches == 1:
+            raise OSError(error_number, "synthetic process creation refusal")
+        return SimpleNamespace(pid=42, poll=lambda: 0)
+
+    monkeypatch.setattr(relay.subprocess, "Popen", launch)
+    with pytest.raises(OSError, match="synthetic process creation refusal"):
+        relay._ensure("session", config, options)
+
+    with pytest.raises(relay.RelayUnavailable):
+        relay._ensure("session", config, options)
+
+    assert launches == 2
+    assert not relay.state_path("session").exists()
+
+
+def test_ambiguous_process_creation_error_keeps_relay_shutdown_unconfirmed(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-spawn-ambiguous-error-confirms-unlaunched"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+
+    def launch(*_args, **_kwargs):
+        raise OSError(errno.EIO, "synthetic exec-reporting I/O error")
+
+    monkeypatch.setattr(relay.subprocess, "Popen", launch)
+    path = relay.state_path("session")
+    with pytest.raises(OSError, match="synthetic exec-reporting I/O error"):
+        relay._spawn(path, "token", "fingerprint")
+
+    assert relay.stop_all() is False
+    assert path.exists()
+
+
+def test_uninstall_refuses_a_relay_whose_started_pid_could_not_be_saved(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-unresolved-startup-is-treated-as-unlaunched"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.0)
+    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: SimpleNamespace(pid=42, poll=lambda: None))
+    original_write = relay._atomic_write
+
+    def write(path, document):
+        if document.get("pid") == 42:
+            raise PermissionError("synthetic PID publication failure")
+        original_write(path, document)
+
+    monkeypatch.setattr(relay, "_atomic_write", write)
+    path = relay.state_path("session")
+    with pytest.raises((OSError, relay.RelayUnavailable)):
+        relay._spawn(path, "token", "fingerprint")
+
+    assert relay.stop_all() is False
+    assert path.exists()
+
+
+def test_started_child_records_pid_before_its_removed_config_is_loaded(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-child-exits-before-confirming-started-pid"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    monkeypatch.setattr(relay, "os", SimpleNamespace(**(vars(relay.os) | {"getpid": lambda: 42})))
+    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: SimpleNamespace(pid=42, poll=lambda: None))
+    original_write = relay._atomic_write
+    parent_write_failed = False
+    waited = []
+
+    def write(path, document):
+        nonlocal parent_write_failed
+        if document.get("pid") == 42 and not parent_write_failed:
+            parent_write_failed = True
+            raise PermissionError("transient launcher PID write failure")
+        original_write(path, document)
+
+    def wait_for_exit(pid):
+        waited.append(pid)
+        return pid == 42
+
+    monkeypatch.setattr(relay, "_atomic_write", write)
+    monkeypatch.setattr(relay, "_wait_for_exit", wait_for_exit)
+    path = relay.state_path("session")
+    with pytest.raises(PermissionError, match="transient launcher PID write failure"):
+        relay._spawn(path, "token", "fingerprint")
+
+    assert relay.stop_all() is False
+    assert waited == []
+    monkeypatch.setattr(relay, "load_config", lambda: {})
+    assert relay._serve(path, relay._token_digest("other-token")) == 0
+    assert relay._read(path)["pid"] != 42
+    assert relay._serve(path, relay._token_digest("token")) == 0
+
+    assert relay.stop_all() is True
+    assert waited == [42]
+    assert not path.exists()
+    assert not relay._stop_marker_path(path).exists()
+
+
+def test_start_timeout_discards_an_already_exited_child(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-timeout-keeps-an-already-exited-child"""
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.0)
+    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: SimpleNamespace(pid=42, poll=lambda: 0))
+    path = tmp_path / "relay.json"
+
+    with pytest.raises(relay.RelayUnavailable, match="did not become ready"):
+        relay._spawn(path, "token", "fingerprint")
+
+    assert not path.exists()
+    assert not relay._stop_marker_path(path).exists()
+
+
 def test_start_timeout_leaves_abort_marker_for_a_detached_child(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-timeout-loses-a-started-child"""
     path = tmp_path / "relay.json"
     popen_args = {}
     monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.01)
 
     def fake_popen(*args, **_kwargs):
         popen_args["args"] = args
-        return object()
+        return SimpleNamespace(pid=42, poll=lambda: None)
 
     monkeypatch.setattr(relay.subprocess, "Popen", fake_popen)
     with pytest.raises(relay.RelayUnavailable, match="did not become ready"):
@@ -66,18 +555,19 @@ def test_start_timeout_leaves_abort_marker_for_a_detached_child(monkeypatch, tmp
     assert "token" not in popen_args["args"][0][:-1]
     assert not path.exists()
     marker = relay._read(relay._stop_marker_path(path))
-    assert marker == {"token": "token"}
+    assert marker == {"token": "token", "pid": 42}
 
 
 def test_start_timeout_does_not_remove_replacement_state(monkeypatch, tmp_path):
     path = tmp_path / "relay.json"
     replacement = {"token": "replacement", "fingerprint": "new", "port": 1234}
     monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0)
-    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: SimpleNamespace(pid=42, poll=lambda: None))
 
     class TakeoverLock:
         def __enter__(self):
-            relay._atomic_write(path, replacement)
+            if path.exists():
+                relay._atomic_write(path, replacement)
             return None
 
         def __exit__(self, *_args):
@@ -242,7 +732,144 @@ def test_transport_eof_during_query_restarts_the_relay(monkeypatch, tmp_path):
     assert stopped == [tmp_path / "relay.json"]
 
 
+def _publish_test_endpoint(path, token):
+    state = relay._read(path)
+    assert state is not None and state["token"] == token
+    relay._atomic_write(path, {**state, "port": 1234, "pid": 42})
+    return SimpleNamespace(pid=42, poll=lambda: None)
+
+
+@pytest.mark.parametrize("contention", ["held", "released", "first-probe", "handoff"])
+def test_cold_relay_config_lock_obeys_the_original_deadline(monkeypatch, tmp_path, contention):
+    """red_proofs.toml#relay-config-lock-restarts-the-startup-deadline"""
+    from contextlib import contextmanager
+
+    from recall import file_lock
+
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    config = {"dsn": "postgresql://127.0.0.1:1/db"}
+    options = {"k": 5, "connect_timeout": 2.0}
+    path = relay.config_path()
+    lock_path = path.with_name(f".{path.name}.relay-launch.lock")
+    relay._atomic_write(path, config)
+    now = 10.0
+    deadline = 11.0
+    reads = []
+    original_try_lock = file_lock.try_lock
+    original_config_lock = relay.config_write_lock
+
+    def config_path_after_setup():
+        nonlocal now
+        now = 10.6
+        return path
+
+    def load_config():
+        reads.append(now)
+        return config
+
+    @contextmanager
+    def config_lock_after_handoff(*args, **kwargs):
+        nonlocal now
+        with original_config_lock(*args, **kwargs) as acquired:
+            assert acquired
+            now = deadline
+            yield acquired
+
+    with lock_path.open("a+b") as owner:
+        busy = contention in {"held", "released"}
+        if busy:
+            assert original_try_lock(owner)
+
+        def sleep(seconds):
+            nonlocal now, busy
+            now += seconds
+            if contention == "released" and busy:
+                file_lock.unlock(owner)
+                busy = False
+
+        def try_lock(fh):
+            nonlocal now
+            acquired = original_try_lock(fh)
+            if acquired and contention != "handoff":
+                now = deadline
+            return acquired
+
+        clock = SimpleNamespace(monotonic=lambda: now, sleep=sleep, time=time.time)
+        monkeypatch.setattr(file_lock, "time", clock)
+        monkeypatch.setattr(file_lock, "try_lock", try_lock)
+        monkeypatch.setattr(relay, "time", clock)
+        monkeypatch.setattr(relay, "config_path", config_path_after_setup)
+        monkeypatch.setattr(relay, "load_config", load_config)
+        if contention == "handoff":
+            monkeypatch.setattr(relay, "config_write_lock", config_lock_after_handoff)
+        with pytest.raises(relay.RelayUnavailable):
+            relay._ensure("session", config, options, deadline=deadline)
+
+    assert now == pytest.approx(deadline), "lock setup must count against the original hook deadline"
+    assert reads == [], "an expired relay startup must not read its configuration"
+    assert not relay.state_path("session").exists()
+
+
+def test_expired_relay_start_releases_its_unlaunched_reservation(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-expired-start-leaves-unlaunched-reservation"""
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    config = {"dsn": "postgresql://127.0.0.1:1/db"}
+    options = {"k": 5, "connect_timeout": 2.0}
+    path = relay.state_path("session")
+    relay._atomic_write(relay.config_path(), config)
+    now = 10.0
+    original_write = relay._atomic_write
+    launched = []
+
+    def write(target, state):
+        nonlocal now
+        original_write(target, state)
+        if target == path and state.get("pid") == 0:
+            now = 11.0
+
+    def launch(target, token):
+        launched.append(target)
+        return _publish_test_endpoint(target, token)
+
+    monkeypatch.setattr(relay.time, "monotonic", lambda: now)
+    monkeypatch.setattr(relay, "_atomic_write", write)
+    monkeypatch.setattr(relay, "_launch_process", launch)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok"})
+    with pytest.raises(relay.RelayUnavailable):
+        relay._ensure("session", config, options, deadline=11.0)
+    assert not path.exists(), "an expired launch must release its unlaunched reservation"
+    assert launched == []
+
+    assert relay._ensure("session", config, options, deadline=12.0)[1]["pid"] == 42
+    assert launched == [path]
+
+
+def test_ensure_replaces_a_ready_relay_with_a_null_pid(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-null-pid-breaks-ready-relay-recovery"""
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    config = {"dsn": "postgresql://127.0.0.1:1/db"}
+    options = {"k": 5, "connect_timeout": 2.0}
+    path = relay.state_path("session")
+    relay._atomic_write(relay.config_path(), config)
+    state = relay._initial_state("old", relay._fingerprint(config, options), options)
+    relay._atomic_write(path, {**state, "port": 1234, "pid": None})
+    monkeypatch.setattr(relay, "_launch_process", _publish_test_endpoint)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok"})
+
+    result = None
+    try:
+        result = relay._ensure("session", config, options)[1]
+    except TypeError:
+        pass
+
+    assert result is not None, "a ready relay with a null PID must be replaced"
+    assert result["token"] != "old"
+    assert result["pid"] == 42
+
+
 def test_ensure_serializes_concurrent_first_start(monkeypatch, tmp_path):
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    relay._atomic_write(tmp_path / "recall-hook.json", {"dsn": "dsn"})
     path = tmp_path / "relay.json"
     monkeypatch.setattr(relay, "state_path", lambda _session_id: path)
     state = {
@@ -256,20 +883,15 @@ def test_ensure_serializes_concurrent_first_start(monkeypatch, tmp_path):
     }
     starts = 0
 
-    def spawn(path_value, token, fingerprint, *_args):
+    def launch(path_value, token):
         nonlocal starts
         starts += 1
-        # The helper publishes its endpoint under the state lock (`_publish_startup_state`).
-        with relay._state_lock(path_value):
-            relay._atomic_write(path_value, {**state, "token": token, "fingerprint": fingerprint})
+        relay._atomic_write(path_value, {**state, "token": token})
         time.sleep(0.05)
-        return _state_with_token(path_value, token, fingerprint)
+        return SimpleNamespace(pid=state["pid"], poll=lambda: None)
 
-    def _state_with_token(_path, token, fingerprint):
-        return {**state, "token": token, "fingerprint": fingerprint}
-
-    monkeypatch.setattr(relay, "_spawn", spawn)
-    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args: {"status": "ok"})
+    monkeypatch.setattr(relay, "_launch_process", launch)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok"})
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(
             lambda _: relay._ensure("session-1", {"dsn": "dsn"}, {"k": 5, "connect_timeout": 2}),
@@ -316,7 +938,7 @@ def test_an_unreadable_state_never_starts_a_second_helper(monkeypatch, tmp_path)
     monkeypatch.setattr(relay, "state_path", lambda _session_id: path)
     relay._atomic_write(path, _published_state("live"))
     starts = []
-    monkeypatch.setattr(relay, "_spawn", lambda *args: starts.append(args) or _published_state("second"))
+    monkeypatch.setattr(relay, "_reserve_relay", lambda *args: starts.append(args) or "second")
 
     def refused(self, *_args, **_kwargs):
         raise PermissionError(13, "Permission denied")
@@ -355,7 +977,7 @@ def _live_relay(monkeypatch, path):
     monkeypatch.setattr(relay, "state_path", lambda _session_id: path)
     relay._atomic_write(path, _published_state("live"))
     monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok", "hits": []})
-    monkeypatch.setattr(relay, "_spawn", lambda *args: starts.append(args) or _published_state("second"))
+    monkeypatch.setattr(relay, "_reserve_relay", lambda *args: starts.append(args) or "second")
     return starts
 
 
@@ -496,13 +1118,17 @@ def test_a_hook_starting_the_helper_reads_the_state_under_its_lock(monkeypatch, 
     """Red proof: red_proofs.toml#relay-starter-polls-without-the-lock"""
     path = tmp_path / "relay.json"
     fingerprint = relay._fingerprint(_RELAY_CONFIG, _RELAY_OPTIONS)
-    monkeypatch.setattr(
-        relay.subprocess, "Popen", lambda *_args, **_kwargs: relay._atomic_write(path, _published_state("claimed"))
-    )
-    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok"})
     held = _record_lock_at_each_read(monkeypatch, path)
+
+    def launch(*_args, **_kwargs):
+        relay._atomic_write(path, _published_state("claimed"))
+        held.clear()
+        return SimpleNamespace(pid=os.getpid(), poll=lambda: None)
+
+    monkeypatch.setattr(relay.subprocess, "Popen", launch)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok"})
     assert relay._spawn(path, "claimed", fingerprint)["port"] == 1234
-    assert held == [True]
+    assert held == [True, True]
 
 
 def test_a_lock_timeout_while_polling_still_stops_the_detached_child(monkeypatch, tmp_path):
@@ -518,13 +1144,13 @@ def test_a_lock_timeout_while_polling_still_stops_the_detached_child(monkeypatch
         return real_lock(path)
 
     monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.1)
-    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: SimpleNamespace(pid=42, poll=lambda: None))
     monkeypatch.setattr(relay, "_state_lock", lock)
     try:
         relay._spawn(path, "token", "fingerprint")
     except relay.RelayUnavailable:
         pass
-    assert relay._read(relay._stop_marker_path(path)) == {"token": "token"}
+    assert relay._read(relay._stop_marker_path(path)) == {"token": "token", "pid": 42}
     assert timed_out
 
 

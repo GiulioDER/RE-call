@@ -177,7 +177,8 @@ def _erasure_lock(store: PgVectorStore) -> Iterator[Any | None]:
             held.enter_context(erasure_lock_for(ledger, shared=False))
         except psycopg.errors.LockNotAvailable as exc:
             raise ErasureLockBusy(
-                "a fact application or another erasure of this tenant did not end in time"
+                "another operation of this tenant, such as a fact application, an index run, generation gc "
+                "or another erasure, did not end in time"
             ) from exc
         yield ledger
 
@@ -383,8 +384,7 @@ def withdraw_memory(
     one call takes them all back (`recall.fact_ledger.plan_withdrawals`). Otherwise withdrawing the
     head of a line makes its predecessor current, withdrawing the middle splices the chain, and a
     memo forgotten or pruned earlier can be withdrawn by its file name if no other memo had that name,
-    otherwise by its full source path; a generation store decides facts by memo name, which a full path
-    does not separate. On every store the facts of a memo already forgotten are decided by its memo
+    otherwise by its full source path. On every store the facts of a memo already forgotten are decided by its memo
     name, so withdrawing any memo that had that name, by its full source path too, can also withdraw
     them, under a source policy only when a memo is recorded under that name and the caller may erase each.
 

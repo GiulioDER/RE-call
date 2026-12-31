@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import random
 import re
+from collections.abc import Callable
 from itertools import permutations
 
 import pytest
@@ -19,6 +21,7 @@ from recall.embeddings import HashingEmbedder
 from recall.index import IndexStats, Indexer
 from recall.extraction import ExtractedBlock
 from recall.generations import _secure_generation_text
+from tests.test_hosted_screening import LIVE
 
 
 class _Store:
@@ -1043,6 +1046,211 @@ def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: st
     assert _redact("secret", text) == text
 
 
+@pytest.mark.parametrize("mark", ["_", "__"])
+def test_secret_rule_hides_a_token_in_italics(mark: str) -> None:
+    """An underscore is a word character, so a token in `_..._` has no word edge of its own.
+
+    Proof: red_proofs.toml#token-span-reads-through-underscores.
+    """
+    text = f"Use {mark}{LIVE['a GitHub token']}{mark} now"
+    assert _redact("secret", text) == f"Use {mark}[REDACTED:secret]{mark} now"
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param("Use _sk-" + "ant-A1b2C3d4E5f6G7h8I9j0K1l2M3n4-_A1b2C3d4E5f6G7h8I9j0K1l2M3n4_ now",
+                     "Use _[REDACTED:secret]_ now", id="hyphen-then-underscore"),
+        pytest.param("Use _AI" + "zaA1b2C3d4E5f6G7h-_I9j0K1l2M3n4P5q6R7_ now",
+                     "Use _[REDACTED:secret]_ now", id="hyphen-then-underscore-in-a-fixed-length"),
+        pytest.param("Use __AI" + "zaA1b2C3d4E5f6G7h_-I9j0K1l2M3n4P5q6R7__ now",
+                     "Use __[REDACTED:secret]__ now", id="underscore-then-hyphen-in-bold"),
+        pytest.param("Use _AI" + "zaA1b2C3d4E5f6G7h-_I9j0K1l2M3n4P5q6R-_ now",
+                     "Use _[REDACTED:secret]_ now", id="hyphen-at-the-end"),
+        pytest.param("x-_gh" + "p_" + "a1B2" * 9 + "_ y", "x-_[REDACTED:secret]_ y", id="italics-after-a-hyphen"),
+        pytest.param("Use _sk-" + "ant-A1b2C3d4E5f6G7h8I9j0K1l2M3n4_-rotated on monday",
+                     "Use _[REDACTED:secret] on monday", id="words-joined-by-a-hyphen-go-too"),
+    ],
+)
+def test_secret_rule_hides_a_token_in_italics_beside_a_hyphen(text: str, redacted: str) -> None:
+    """One reading takes an underscore with a hyphen on its outer side for a mark, another for part of the token.
+
+    Proofs: red_proofs.toml#token-span-reads-underscores-beside-a-hyphen-as-text,
+    #token-span-reads-underscores-beside-a-hyphen-as-marks.
+    """
+    assert _redact("secret", text) == redacted
+
+
+_KEY_BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj\nq83Zk1w="
+_KEY_BEGIN, _KEY_END = ("-----" + edge + " PRIVATE KEY-----" for edge in ("BEGIN", "END"))
+
+
+def _pem(prefix: str = "", *, label: str = "", body: str = _KEY_BODY) -> str:
+    """A private key with `prefix` before each line."""
+    lines = [_KEY_BEGIN, *body.split("\n"), _KEY_END]
+    return "\n".join(prefix + line for line in lines).replace(" PRIVATE", f" {label}PRIVATE")
+
+
+@pytest.mark.parametrize("rule", sorted(set(LIVE) - {"a private key"}))
+def test_secret_rule_hides_a_bare_token(rule: str) -> None:
+    """A token its vendor's shape identifies is hidden whole with no label beside it.
+
+    Proofs: red_proofs.toml#policy-secret-rule-reads-bare-tokens,
+    #token-span-covers-a-jwt-signature.
+    """
+    assert _redact("secret", f"Use {LIVE[rule]} for the deploy.") == "Use [REDACTED:secret] for the deploy."
+
+
+def test_secret_rule_hides_a_signature_of_every_base64url_character() -> None:
+    """The signature of a signed token may hold digits, a hyphen and an underscore.
+
+    Proof: red_proofs.toml#token-span-reads-every-character-of-a-jwt-signature.
+    """
+    token = LIVE["a signed token (JWT)"] + "k9Tq-Lw_Zm4"
+    assert _redact("secret", f"Use {token} for the deploy.") == "Use [REDACTED:secret] for the deploy."
+
+
+def test_secret_rule_hides_a_signed_token_after_a_placeholder_word() -> None:
+    """The word before a signed token is no part of it, so it neither excuses the token nor goes with it.
+
+    Proofs: red_proofs.toml#token-span-reads-only-the-token-for-a-placeholder,
+    #token-span-starts-at-the-token.
+    """
+    text = f"id example-{LIVE['a signed token (JWT)']} x"
+    assert _redact("secret", text) == "id example-[REDACTED:secret] x"
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param("See docs/sk-learn-pipeline-with-custom-transformers-guide.md now",
+                     "See docs/[REDACTED:secret].md now", id="file-name"),
+        pytest.param("See https://example.org/harrisburg-pa-emergency-management-agency-annual-report-2024 now",
+                     "See https://example.org/harrisburg-[REDACTED:secret] now", id="prefix-after-a-hyphen-in-a-web-address"),
+        pytest.param("See docs/sk-learn-pipeline-guide.md now", "See docs/sk-learn-pipeline-guide.md now", id="short-name-stays"),
+    ],
+)
+def test_secret_rule_hides_a_long_name_after_a_key_prefix(text: str, redacted: str) -> None:
+    """A name as long as a key goes like one; the short name that stays is a control, so no row names it.
+
+    Proof: red_proofs.toml#policy-secret-rule-reads-bare-tokens.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param(f"a\n{_KEY_BEGIN}\n{_KEY_BODY}\n{_KEY_END}\nb", "a\n[REDACTED:secret]\nb", id="pem"),
+        pytest.param(f"> {_KEY_BEGIN}\n> {_KEY_BODY[:32]}\n> {_KEY_END}\nb", "> [REDACTED:secret]\nb", id="quoted"),
+        pytest.param(f"'{_KEY_BEGIN}\\n{_KEY_BODY[:32]}\\n{_KEY_END}'", "'[REDACTED:secret]'", id="escaped-breaks"),
+        pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:65]}\n\nThe rest is lost.",
+                     "[REDACTED:secret]\n\nThe rest is lost.", id="no-end-line"),
+        pytest.param(f"{_KEY_BEGIN}\nMC4C+QAw/QYDK2VwBCIEIGTd7FguoV8=\n\nThe rest is lost.",
+                     "[REDACTED:secret]\n\nThe rest is lost.", id="no-end-line-with-plus-slash-and-padding"),
+        pytest.param(f"'{_KEY_BEGIN}\\r\\n{_KEY_BODY[:32]}\\r\\n{_KEY_BODY[33:65]}'", "'[REDACTED:secret]'",
+                     id="escaped-breaks-with-no-end-line"),
+        pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:16]}\n{_KEY_BODY[16:32]}\n\nThe rest is lost.",
+                     "[REDACTED:secret]\n\nThe rest is lost.", id="16-a-line-with-no-end-line"),
+        pytest.param(f"> {_KEY_BEGIN}\n> {_KEY_BODY[:32]}\n\nThe rest is lost.",
+                     "> [REDACTED:secret]\n\nThe rest is lost.", id="quoted-with-no-end-line"),
+        pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}\n{_KEY_BEGIN}\n{_KEY_BODY}\n{_KEY_END} b",
+                     "[REDACTED:secret]\n[REDACTED:secret] b", id="cut-key-then-whole-key"),
+        pytest.param(_pem(body="MHcCAQEEIQ7+x/Rb2mW9tK+e/Zc4Hj8s") + " b", "[REDACTED:secret] b", id="plus-and-slash-in-the-body"),
+        pytest.param(_pem("-", label="RSA ") + "\nend", "-[REDACTED:secret]\nend", id="removed-lines-of-a-diff"),
+        pytest.param(_pem("-    ") + "\nend", "-    [REDACTED:secret]\nend", id="indented-removed-lines-of-a-diff"),
+        pytest.param(_pem(body=f"-----\n{_KEY_BODY}\n-----") + " b", "[REDACTED:secret] b", id="dashes-around-the-body"),
+        pytest.param(_pem(label="___ ") + " b", "[REDACTED:secret] b", id="underscores-for-a-label"),
+        pytest.param(f"`{_KEY_BEGIN}` is read by normalizeLineEndings, `{_KEY_END}` too", "`[REDACTED:secret]` too",
+                     id="long-name-between-both-lines-goes-too"),
+        pytest.param(f"Look for {_KEY_BEGIN}\n/etc/ssl/private/server.key holds it",
+                     "Look for [REDACTED:secret].key holds it", id="path-after-a-lone-first-line-goes-too"),
+        pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}\n\nResponsibilities are listed here.",
+                     "[REDACTED:secret] are listed here.", id="long-word-after-a-cut-key-goes-too"),
+    ],
+)
+def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -> None:
+    """The key is its body, not the line that announces it.
+
+    Proofs: red_proofs.toml#token-span-covers-a-key-to-its-end-line,
+    #token-span-covers-a-key-with-no-end-line, #token-span-reads-a-quoted-key,
+    #token-span-reads-every-base64-character-of-a-key-with-no-end-line,
+    #token-span-reads-plus-and-slash-in-a-key-body,
+    #token-span-reads-written-breaks-in-a-key-with-no-end-line,
+    #token-span-covers-a-cut-key-of-16-a-line,
+    #token-span-finds-an-end-line-past-other-dashes, #token-span-stops-at-the-next-first-line,
+    #token-span-reads-the-end-line-where-it-read-the-first.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("The example key is AKIA" + "IOSFODNN7EXAMPLE.", id="documented-example"),
+        pytest.param(f"A file that starts with `{_KEY_BEGIN}` is refused.", id="begin-line-in-prose"),
+        pytest.param(f"It sits between `{_KEY_BEGIN}` and `{_KEY_END}`.", id="both-lines-in-prose"),
+        pytest.param(f"The file starts with\n{_KEY_BEGIN}\nstraightforward text follows.", id="word-after-a-lone-first-line"),
+        pytest.param(f"From `{_KEY_BEGIN}` it is straightforward to reach `{_KEY_END}`.", id="word-between-both-lines"),
+        pytest.param("Commit 541d5dcd7f0a4b1e8c93d2f6a7b8c9d0e1f2a3b4 fixed it.", id="git-sha"),
+    ],
+)
+def test_secret_rule_leaves_text_about_tokens_alone(text: str) -> None:
+    """Text about a token holds none.
+
+    Proofs: red_proofs.toml#token-span-skips-placeholders, #token-span-needs-a-key-body,
+    #token-span-skips-a-lone-first-line, #token-span-keeps-a-word-after-a-lone-first-line,
+    #token-span-keeps-a-word-between-both-lines.
+    """
+    assert _redact("secret", text) == text
+
+
+def _lines(body: str, width: int = 64) -> list[str]:
+    return [_KEY_BEGIN, *(body[at : at + width] for at in range(0, len(body), width)), _KEY_END]
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [
+        pytest.param(lambda body: "\n".join(_lines(body)), id="plain"),
+        pytest.param(lambda body: "-" + "\n-".join(_lines(body)), id="removed-lines-of-a-diff"),
+        pytest.param(lambda body: "+" + "\n+".join(_lines(body)), id="added-lines-of-a-diff"),
+        pytest.param(lambda body: "> " + "\n> ".join(_lines(body)), id="quoted"),
+        pytest.param(lambda body: "\n".join(_lines(body, 16)), id="16-a-line"),
+        pytest.param(lambda body: '{"key": "' + "\\n".join(_lines(body)) + '"}', id="json"),
+        pytest.param(lambda body: "\n".join(f"12:00:00 INFO loader: {line}" for line in _lines(body)), id="log-prefix"),
+        pytest.param(lambda body: "| " + " | ".join(_lines(body)) + " |", id="table-row"),
+        pytest.param(lambda body: " ".join(_lines(body)), id="one-line-with-blanks"),
+    ],
+)
+def test_secret_rule_hides_a_random_private_key_in_every_layout(layout: Callable[[str], str]) -> None:
+    """No 16 characters in a row of a complete key stay in any of these layouts.
+
+    Proofs: red_proofs.toml#token-span-finds-an-end-line-past-other-dashes,
+    #token-span-covers-a-key-to-its-end-line.
+    """
+    draw = random.Random(2)
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    for head, size in (("MC4CAQAwBQYDK2VwBCIEI", 43), ("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", 1592)) * 3:
+        body = head + "".join(draw.choices(letters, k=size))
+        left = _redact("secret", layout(body))
+        assert "[REDACTED:secret]" in left
+        assert not [at for at in range(len(body) - 15) if body[at : at + 16] in left]
+
+
+@pytest.mark.parametrize("order", [("phone", "secret"), ("secret", "phone")])
+def test_a_token_that_holds_a_phone_is_hidden_whole(order: tuple[str, ...]) -> None:
+    """The digits of a token can read as a phone; the token is hidden whole in either order.
+
+    Proof: red_proofs.toml#policy-secret-rule-reads-bare-tokens.
+    """
+    token = "xox" + "b-123456789012-1234567890123-" + _KEY
+    policy = SourceSecurityPolicy((SourceRule("notes", redactions=order),))
+    text = f"Use {token} or call 555 123 4567 now"
+    redacted = policy.redact("notes/a.md", text, AccessContext("alice", "t"))[0]
+    assert redacted == "Use [REDACTED:secret] or call [REDACTED:phone] now"
+
+
 @pytest.mark.parametrize(
     ("text", "redacted"),
     [
@@ -1176,6 +1384,7 @@ def test_secret_rule_skips_no_text_that_holds_a_name(text: str) -> None:
         pytest.param("token=secret=", 2, id="token=secret="),
         pytest.param("**token:** hunter22", 3, id="marked-label"),
         pytest.param("accessToken=hunter22", 4, id="camel-case-name"),
+        pytest.param(LIVE["a GitHub token"], 5, id="bare-token"),
     ],
 )
 def test_text_stored_under_an_older_rules_version_is_redacted_again(
@@ -1184,7 +1393,8 @@ def test_text_stored_under_an_older_rules_version_is_redacted_again(
     """An unchanged file indexed while the secret rule missed a shape is not reused with that text.
 
     Proofs: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule,
-    #policy-rules-version-covers-label-markup, #policy-rules-version-covers-the-wider-names.
+    #policy-rules-version-covers-label-markup, #policy-rules-version-covers-the-wider-names,
+    #policy-rules-version-covers-bare-tokens.
     """
     from recall.lite.store import LiteStore
 

@@ -29,6 +29,7 @@ from recall.fact_ledger_records import (
     refuse_erased_event,
     sqlite_ledger_event,
 )
+from recall.jsonb_values import storage_json
 from recall.lite.store_schema import _BUSY_TIMEOUT_S
 from recall.provenance_controller import (
     MAX_OUTBOX_ERROR_CHARS,
@@ -206,10 +207,8 @@ class SQLiteFactLedger(InMemoryFactLedger):
                 "controller_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     event.event_id, event.tenant_id, event.generation_id, event.event_type,
-                    event.fact_id, json.dumps(event.fact.to_payload(), ensure_ascii=False,
-                                             separators=(",", ":"), sort_keys=True) if event.fact else None,
-                    json.dumps([card.to_payload() for card in event.evidence_cards], ensure_ascii=False,
-                               separators=(",", ":"), sort_keys=True),
+                    event.fact_id, storage_json(event.fact.to_payload()) if event.fact else None,
+                    storage_json([card.to_payload() for card in event.evidence_cards]),
                     json.dumps(list(event.supersedes_fact_ids), separators=(",", ":")),
                     event.request_id, event.writer, event.decision_code, event.policy_version,
                     event.controller_version, event.created_at.isoformat(),

@@ -99,7 +99,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
             "forget their sources too. IRREVERSIBLE. Without --yes it only previews the counts. "
             "On PostgreSQL it runs through the controller role (RECALL_FACT_WRITE_DSN) and "
             f"{PG_DEAD_ROW_VERSIONS}; WAL, replicas and backups are the operator's to manage. It waits "
-            "up to 300 seconds for the tenant's fact applications and other erasures to end. "
+            "up to 300 seconds for other operations of the tenant, such as fact applications, index runs, "
+            "generation gc and other erasures, to end. "
             "On a lite store the freed bytes are zeroed in the file and its write-ahead log."
         ),
     )

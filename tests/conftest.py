@@ -729,6 +729,26 @@ def _suite_index_root(tmp_path_factory):
     return root
 
 
+@pytest.fixture
+def _isolated_git(
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Isolate test Git calls from caller repository routing, configuration, and templates."""
+    for name in (
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    empty = tmp_path_factory.mktemp("gitconfig") / "config"
+    empty.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    templates = tmp_path_factory.mktemp("git-template")
+    monkeypatch.setenv("GIT_TEMPLATE_DIR", str(templates))
+
+
 @pytest.fixture(autouse=True)
 def _no_paid_api_calls() -> Iterator[None]:
     """Fail a test that tried to reach a paid API host, even when its code swallowed the refusal.

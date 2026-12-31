@@ -37,8 +37,8 @@ also refuses before inventory metadata is read.
 - **All or nothing:** one denied name refuses the whole call before anything is deleted, in the preview without
   `--yes` too.
 - **What to write in the policy:** write rules on root-relative file names, and deny a memo's names as well as its
-  path. Allow the `erasure` purpose only to callers who may erase every memo when you use a generation store, or when
-  RE-call 0.19.2 or older has renamed or erased memos in this one.
+  path. Allow the `erasure` purpose only to callers who may erase every memo when RE-call 0.19.2 or older has renamed
+  or erased memos in this store, or collected a generation of it.
 
 Which memo a file name stands for does not depend on the policy:
 [PROVENANCE_CONTROLLER.md](PROVENANCE_CONTROLLER.md#which-memo-a-file-name-stands-for) has the table.
@@ -59,7 +59,6 @@ Which memo a file name stands for does not depend on the policy:
 |---|---|
 | a path a rule allows | every name that decides the memo is allowed; an indexed memo may first need an index under the current policy |
 | a path no rule matches | the same, and an index under a policy vouches for those names (below) |
-| the path of a gone memo on a generation store | a rule allows the path, or the names a legacy table recorded for it pass as in the row above; and no name in its supersession record is denied |
 | the present file name of an indexed memo | every name that decides it is allowed; it may first need an index under the current policy |
 | a file name of a memo that is gone | the name stands for that memo alone, and every name that decides it is allowed |
 | a file name, to reach what an earlier erasure left, or a path, to take back facts already forgotten | at least one memo is recorded under the file name, and the caller may erase every one of them (below) |
@@ -73,7 +72,8 @@ record written by 0.19.2 does not say so. A memo that fails this is refused as i
 facts of an erasure that did not finish, when another memo had the name too. The caller may erase each memo recorded
 under the name if its path is accepted. A forgotten memo with no row also passes when no rule denies its path and the
 policy allows every name its erasures were recorded under and every name that decides it. At least one name of each
-kind must be recorded; on a generation store, which records no file names, the first kind is enough.
+kind must be recorded; for a memo 0.19.2 or older erased on a generation store, which kept no file names, the first
+kind is enough.
 
 So a withdrawal by an allowed file name or path can take back none of a forgotten memo's facts:
 
@@ -84,7 +84,7 @@ So a withdrawal by an allowed file name or path can take back none of a forgotte
 | no record holds the name | an operator (below) |
 | a memo recorded under the name was never erased, or is indexed again, and its path is not accepted | a rule that allows its path, then an index under the new policy if it is indexed |
 | the erasure kept no file name, as one by 0.19.2 or older | a rule that allows its path |
-| the memo was erased by its full path while indexed, or under no name, and was indexed only under no policy or is on a generation store | a rule that allows its path |
+| the memo was erased by its full path while indexed, or under no name, and was indexed only under no policy | a rule that allows its path |
 
 An operator without the policy can withdraw by the memo's full path or, if that takes nothing back, by the file name
 the fact cites. Either can also take back the facts of other forgotten memos that cite that name; the name also
@@ -95,11 +95,11 @@ its present names. The refusal of a shared name lists the full paths only to a c
 Any other refusal gives only what the caller typed. Two things still show: that an allowed name cannot be used alone,
 and that a memo is or was stored at a path a rule allows.
 
-**Known limits**, on a lite store and the legacy table:
+**Known limits**:
 
-- For memos that RE-call 0.19.2 or older renamed, or whose erasure it left unfinished, this check is not complete: a
-  caller the policy denies can in some states withdraw or erase their facts. Limit the `erasure` purpose as the
-  summary above says.
+- For memos that RE-call 0.19.2 or older renamed or collected with a generation, or whose erasure it left unfinished,
+  this check is not complete: a caller the policy denies can in some states withdraw or erase their facts. Limit the
+  `erasure` purpose as the summary above says.
 - A caller who repeats their own erasure that 0.19.2 or older left unfinished can be told that nothing was found. An
   operator finishes it without the policy, by the memo's full path.
 - A memo that lost chunks, its name or its rows while it was indexed under no policy is refused by a path no rule
@@ -128,12 +128,42 @@ also when common Markdown or HTML marks open and close around the name on its li
 `<b>Token</b>: ...`; past a blank line, a value counts only for a credential name and only when it
 opens the paragraph, quoted or token shaped: 8 characters or more with a digit or `=`, or 24 or
 more; not every spelling is recognized),
-under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`, `Pwd`),
-the credential of an `Authorization` header of any scheme, and the userinfo of a URI. The rule does not
-recognize every credential name. It reads the name, not the meaning of the value: a setting whose name
-ends in a word such as `token` or `secret` can be hidden, name and value, although it holds no secret
-(`mountServiceToken: false`, `existingSecret: my-app`), while `tokenCount: 5` and `secretName: my-app`
-stay. The text comes back only when the source is indexed again under a policy without `secret`.
+under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`, `Pwd`), the
+credential of an `Authorization` header of any scheme, and the userinfo of a URI.
+
+`secret` also hides a token with no label beside it when its vendor's shape identifies it: AWS key ids,
+GitHub, Anthropic, OpenAI, Voyage, npm and PyPI tokens, JWTs, Slack tokens that start with `xoxa-`,
+`xoxb-`, `xoxp-`, `xoxr-` or `xoxs-`, Google keys that start with `AIza` and Stripe keys that start with
+`sk_live_`. Other token types of Slack, Google and Stripe stay readable without a label. A token inside
+or beside markup is not recognized in every spelling. A PEM private key in its usual form is hidden with
+its body when its first and last line stand in the same piece of text. A key cut before its last line,
+or split when a document is divided into blocks (for example over two PDF pages), can stay readable in
+part or whole. A text that quotes both the first and the last line of a private key loses what stands
+between them when that holds 16 or more letters, digits, `+`, `/` or `=` in a row, such as a long
+function name, however far apart the two lines are. When a first line has no last line, runs of 16 or
+more of these characters that directly follow it, also past line breaks and blank lines, are hidden too,
+ordinary text such as part of a path or a long word included. A name with 32 or more letters, digits,
+`-` and `_` after `sk-` or `pa-` (24 or more after `sk-ant-`) can be replaced too, because keys of this
+shape can look like names. The prefix also counts after a hyphen inside a longer name, but not directly
+after a letter or a digit. This holds inside a web address or a file name as well:
+`sk-learn-pipeline-with-custom-transformers-guide.md` becomes `[REDACTED:secret].md`. Words joined to a
+short name by a hyphen count towards the length, also after a closing italic underscore. Only the stored
+copy is affected, never the memo file. Words joined to a hidden token by a hyphen or an underscore can
+go with it, inside Markdown underscores too, because many tokens hold both characters. A credential with
+neither a label nor such a shape stays readable, as does a documented example such as
+`AKIAIOSFODNN7EXAMPLE`.
+
+The rule reads the usual form of the tokens and keys named above. A token with other text attached to it
+or that looks like an example, a signed token in a less common form, and a private key in a format other
+than PEM can stay readable. The check before an upload reads fewer spellings than this rule, so a file
+can pass it with a token that this rule would hide.
+
+The rule does not recognize every credential name. It reads the name, not the meaning of the value: a
+setting whose name ends in a word such as `token` or `secret` can be hidden, name and value, although it
+holds no secret (`mountServiceToken: false`, `existingSecret: my-app`), while `tokenCount: 5` and
+`secretName: my-app` stay. In source code, an assignment to such a name can be hidden too
+(`self._token = token`). Any text that `secret` hides comes back only when the source is indexed again
+under a policy without it.
 A directory after `PWD` stays when it is written as a path or as a
 variable such as `$HOME` (`PWD=/a/path`, `PWD=$HOME`, `pwd: .`). A lower-case variable stays only in
 braces or with a name that ends in `dir`, `cwd`, `pwd`, `path`, `root` or `home`. A bare relative name
@@ -496,8 +526,9 @@ treat it as hosted. While `RECALL_SOURCE_POLICY_FILE` is set, a caller that does
 policy also reaches only a model on this host. A model on this host, or over plain http, is reached
 directly, without the proxy variables of the environment. RE-call cannot see where a local proxy or
 tunnel forwards to.
-When the model is withheld, the answer and the proof report `egress_not_allowed`, and expansion
-makes no model call. `recall reasoning query` and `trace` read `RECALL_EGRESS_ALLOWED`.
+When policy withholds the model, the answer and proof report `egress_not_allowed`, as does the
+expansion fallback when it reaches the model stage without a depth result.
+`recall reasoning query` and `trace` read `RECALL_EGRESS_ALLOWED`.
 
 The hosted text re-ranker (`RECALL_RERANK=1` with `RECALL_RERANK_MODEL=voyage` or `voyage:<model>`)
 is another. It sends the query and the full text of every candidate of a search, more passages than

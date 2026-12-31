@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, TypeVar, get_args, runtime_
 
 from recall._env import strict_bool
 from recall.source_scope import Scope, _normalize_path
-from recall_rules import secrets_in
+from recall_rules import secrets_in, token_spans
 
 if TYPE_CHECKING:
     from recall.rerank_base import Reranker
@@ -464,6 +464,7 @@ def _assignment_spans(text: str) -> Iterator[tuple[int, int]]:
 
 def _secret_spans(text: str) -> Iterator[tuple[int, int]]:
     yield from _userinfo_spans(text)
+    yield from token_spans(text)
     folded = text.casefold()
     if not any(word in folded for word in _NAME_WORDS):
         return
@@ -513,7 +514,8 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: Also 4, which no release held before: the rules of a policy hide the same text in every order.
 #: 5: the secret rule reads camelCase, numbered and further credential names, and ends a value at a
 #: quoted credential label.
-_REDACTION_RULES_VERSION = 5
+#: 6: the secret rule reads bare tokens and private keys.
+_REDACTION_RULES_VERSION = 6
 #: The last alternative steps over a whole run of address characters that holds no address, so each
 #: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
 #: at the first word character of its run, or right where the previous address ended inside it.

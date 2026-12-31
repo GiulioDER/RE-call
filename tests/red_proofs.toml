@@ -1295,6 +1295,26 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "auditor-brief-lessons-before-bugs"
+label = "file history takes the leading slots and crowds out an applicable lesson"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '    lines = active_lessons + buckets["bug"] + inactive_lessons'
+replace = '    lines = buckets["bug"] + active_lessons + inactive_lessons'
+tests = ["tests/test_auditor_brief_hook.py::test_lesson_leads_even_when_file_history_fills_the_brief"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "auditor-brief-out-of-window-lessons-follow-bugs"
+label = "lessons outside their validity window take the space of matching bugs"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '    lines = active_lessons + buckets["bug"] + inactive_lessons'
+replace = '    lines = active_lessons + inactive_lessons + buckets["bug"]'
+tests = ["tests/test_auditor_brief_hook.py::test_out_of_window_lessons_follow_bugs_and_share_the_lesson_cap"]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "auditor-brief-session-must-match"
 label = "any dispatch receipt decides the arm, whichever Codex thread it names"
 target = "recall_hooks/auditor_brief.py"
@@ -1313,6 +1333,31 @@ find = "        if threading.current_thread() not in earlier:\n"
 replace = "        if True:\n"
 tests = ["tests/test_auditor_brief_hook.py::test_the_link_spy_records_only_threads_started_after_it"]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "auditor-brief-superseded-lessons-follow-bugs"
+label = "a superseded lesson leads the auditor brief"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '(not in_window or entry.get("superseded_by") is not None)'
+replace = "not in_window"
+tests = [
+    "tests/test_auditor_brief_hook.py::test_a_superseded_lesson_follows_the_bugs_its_successor_leads[named-file]",
+    "tests/test_auditor_brief_hook.py::test_a_superseded_lesson_follows_the_bugs_its_successor_leads[diff]",
+    "tests/test_auditor_brief_hook.py::test_a_whole_file_brief_never_leads_with_a_superseded_lesson[superseded]",
+    "tests/test_auditor_brief_hook.py::test_a_whole_file_brief_never_leads_with_a_superseded_lesson[ambiguous]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "auditor-brief-symbols-before-file-history"
+label = "severity takes precedence over a direct symbol match in a whole-file brief"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "_severity_first"
+find = '    bugs.sort(key=lambda e: e.match_rank)'
+replace = '    bugs.sort(key=lambda e: 0)'
+tests = ["tests/test_auditor_brief_hook.py::test_symbol_matches_survive_a_whole_file_brief_filled_by_severe_bugs"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "auditor-brief-whole-file-budget"
@@ -1354,6 +1399,16 @@ replace = "    if False:\n"
 tests = ["tests/test_auditor_brief_hook.py::test_a_negative_whole_file_count_is_refused"]
 expect = "did-not-raise"
 recorded = "2026-12-18"
+
+[[proof]]
+id = "auditor-brief-whole-file-reuses-match"
+label = "whole-file ranking traverses the matched anchors again"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '        ordered = _severity_first(ordered)'
+replace = '        ordered = _severity_first([_brief_view(e.entry, file_level_only) for e in ordered])'
+tests = ["tests/test_auditor_brief_hook.py::test_a_whole_file_brief_traverses_each_entrys_anchors_once"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "auditor-brief-whole-file-severity-first"
@@ -2673,6 +2728,32 @@ tests = [
     "tests/test_schema_migrations.py::test_serving_check_refuses_checksum_drift_on_an_unfinished_ledger_row[running]",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "chunk-records-compare-every-pair"
+label = "each cited chunk id is compared with every recorded one"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.latest_chunk_records"
+find = """AND chunk = ANY(%s) "
+                "ORDER BY created_at, (event_type = %s)",
+                (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, list(chunk_ids), FORGET_SOURCE_CHUNKS),
+"""
+replace = """AND payload->'chunk_ids' ?| %s::text[] AND chunk = ANY(%s) "
+                "ORDER BY created_at, (event_type = %s)",
+                (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, *[list(chunk_ids)] * 2, FORGET_SOURCE_CHUNKS),
+"""
+tests = ["tests/test_fact_retraction_postgres.py::test_the_records_of_many_chunks_are_read_without_comparing_every_pair"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "chunk-records-read-by-a-generic-plan"
+label = "the read of the chunk records is prepared, so its plan stops hashing the ids"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.latest_chunk_records"
+find = "                prepare=False,\n"
+replace = ""
+tests = ["tests/test_fact_retraction_postgres.py::test_the_records_of_many_chunks_are_read_without_comparing_every_pair"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "chunk-table-check-ignores-postgresql-folding"
@@ -4463,6 +4544,18 @@ tests = ["tests/test_contract_commands.py::test_new_writes_stubs_the_map_check_r
 recorded = "2026-12-01"
 
 [[proof]]
+id = "contract-preflight-escapes-brief-paths"
+label = "a control character in a brief path reaches the terminal"
+target = "scripts/contract_preflight.py"
+symbol = "_path_list"
+find = "json.dumps(name)"
+replace = "f'\"{name}\"'"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-control]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "contract-preflight-keeps-deleted-and-untracked-paths"
 label = "preflight drops tracked changes, including removed source files"
 target = "scripts/contract_preflight.py"
@@ -4473,6 +4566,162 @@ tests = ["tests/test_ci_preflight.py::test_preflight_routes_removed_and_untracke
 recorded = "2026-12-28"
 
 [[proof]]
+id = "contract-preflight-keeps-short-evidence"
+label = "short honest evidence is refused as an empty phrase"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = "(len(words) == 1 and words.isalpha())"
+replace = "len(words) < 3"
+tests = [
+    "tests/test_ci_preflight.py::test_brief_accepts_short_honest_text[ok]",
+    "tests/test_ci_preflight.py::test_brief_accepts_short_honest_text[digit]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-limits-listed-brief-paths"
+label = "a refusal lists every wrong path"
+target = "scripts/contract_preflight.py"
+symbol = "_path_list"
+find = "ordered[:MAX_LISTED_PATHS]"
+replace = "ordered"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[paths-many]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-marks-a-cut-brief-head"
+label = "a refusal shows a cut head as if it were whole"
+target = "scripts/contract_preflight.py"
+symbol = "brief_problem"
+find = 'given[:MAX_SHOWN_HEAD_CHARS] + "..."'
+replace = "given[:MAX_SHOWN_HEAD_CHARS]"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[head-long]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-matches-empty-phrases-whole"
+label = "evidence that mentions an empty phrase is refused"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = "words not in EMPTY_PHRASES"
+replace = "not any(phrase in words for phrase in EMPTY_PHRASES)"
+tests = [
+    "tests/test_ci_preflight.py::test_brief_accepts_short_honest_text[mentions-not-run]",
+    "tests/test_ci_preflight.py::test_brief_accepts_short_honest_text[mentions-todo]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-names-wrong-brief-paths"
+label = "a refusal does not say which paths are wrong"
+target = "scripts/contract_preflight.py"
+symbol = "_paths_problem"
+find = 'f"{label}: {_path_list(names)}"'
+replace = "label"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-missing]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-extra]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[paths-many]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-control]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-normalizes-implementer-brief-scope"
+label = "preflight counts surrounding spaces toward the implementer brief scope length"
+target = "scripts/contract_preflight.py"
+symbol = "brief_problem"
+find = "    scope, problem = normalize_rule_scope(scope)\n"
+replace = """
+    from recall.rule_scope import rule_scope_problem
+
+    problem = rule_scope_problem(scope)
+    scope = scope.strip()
+"""
+tests = ["tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[padded-scope]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-a-lone-letter-in-a-brief"
+label = "a single letter passes as an invariant"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = " and not (len(words) == 1 and words.isalpha())"
+replace = ""
+tests = [
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[lone-letter]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-a-missing-brief-path"
+label = "a brief that leaves out a changed path passes"
+target = "scripts/contract_preflight.py"
+symbol = "_paths_problem"
+find = "paths - given"
+replace = "set()"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-missing]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-an-extra-brief-path"
+label = "a brief that lists an unchanged path passes"
+target = "scripts/contract_preflight.py"
+symbol = "_paths_problem"
+find = "given - paths"
+replace = "set()"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-extra]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-bare-punctuation-in-a-brief"
+label = "punctuation alone passes as a scope or as evidence"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = " or not any(char.isalnum() for char in value)"
+replace = ""
+tests = [
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[scope-star]",
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[punctuation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-empty-brief-phrases"
+label = "an empty phrase passes as a check or its evidence"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = "words not in EMPTY_PHRASES"
+replace = "True"
+tests = [
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[check-tbd]",
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[todo]",
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[not-run]",
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[not-applicable]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-hidden-untracked-files"
+label = "the first PR preflight accepts an untracked file hidden by Git configuration"
+target = "scripts/contract_preflight.py"
+symbol = "brief_problem"
+find = 'if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=normal"], cwd=root):'
+replace = 'if subprocess.check_output(["git", "status", "--porcelain"], cwd=root):'
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[hidden-untracked]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "contract-preflight-refuses-skipped-contract"
 label = "preflight passes when a selected contract skips"
 target = "scripts/contract_preflight.py"
@@ -4481,6 +4730,34 @@ find = "return int(bool(skipped))"
 replace = "return 0"
 tests = ["tests/test_ci_preflight.py::test_preflight_fails_when_a_selected_contract_skips"]
 recorded = "2026-12-28"
+
+[[proof]]
+id = "contract-preflight-shows-expected-brief-head"
+label = "a refusal hides the expected commit"
+target = "scripts/contract_preflight.py"
+symbol = "brief_problem"
+find = '; expected "{head}", the brief has {given}'
+replace = ""
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[head-values]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-verifies-implementer-brief"
+label = "the first PR preflight skips validation of the implementer brief"
+target = "scripts/contract_preflight.py"
+symbol = "main"
+find = '            problem = brief_problem(root, args.implementer_brief, head, paths)'
+replace = '            problem = None'
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[scope]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[paths]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[head]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[evidence]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[dirty]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "contradictions-are-accepted-without-authored-supersession"
@@ -8072,6 +8349,30 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "evidence-card-batch-binds-duplicate-row"
+label = "the same evidence card is bound twice in one insert"
+target = "recall/provenance_cards.py"
+symbol = "_put_cards"
+find = "    batch = tuple(unique_cards.values())"
+replace = "    batch = cards"
+tests = [
+    "tests/test_provenance_cards.py::test_put_cards_accepts_one_card_given_in_its_python_and_its_json_form",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "evidence-card-batch-compares-raw-cards"
+label = "a batch refuses one card given in its Python and its JSON form"
+target = "recall/provenance_cards.py"
+symbol = "_put_cards"
+find = "            if _card_json(existing_input) != _card_json(card):"
+replace = "            if existing_input != card:"
+tests = [
+    "tests/test_provenance_cards.py::test_put_cards_accepts_one_card_given_in_its_python_and_its_json_form",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "evidence-card-close-takes-no-lock"
 label = "closing the card store does not wait for a write in progress"
 target = "recall/provenance_cards.py"
@@ -8097,6 +8398,45 @@ db = true
 recorded = "2026-12-16"
 
 [[proof]]
+id = "evidence-card-json-admits-non-finite-numbers"
+label = "a card holding NaN is stored as text JSON does not define"
+target = "recall/provenance_cards.py"
+symbol = "_card_json"
+find = ", allow_nan=False"
+replace = ""
+tests = [
+    "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[sqlite]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "evidence-card-json-reports-unrelated-nonfinite-error"
+label = "a local store reports an unrelated error for a nonfinite card"
+target = "recall/provenance_cards.py"
+symbol = "_card_json"
+find = "    return storage_json(card.to_payload(), allow_nan=False)"
+replace = "    try:\n        return storage_json(card.to_payload(), allow_nan=False)\n    except ValueError as exc:\n        raise ValueError(\"unrelated card encoding error\") from exc"
+tests = [
+    "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[sqlite]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "evidence-card-json-sorts-raw-keys"
+label = "a fact's integer and string keys are sorted before they become strings"
+target = "recall/provenance_cards.py"
+symbol = "_card_json"
+find = "    return storage_json(card.to_payload(), allow_nan=False)"
+replace = "    return json.dumps(card.to_payload(), ensure_ascii=False, separators=(\",\", \":\"), sort_keys=True, allow_nan=False)"
+tests = [
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-sqlite]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "evidence-card-negative-rowid-blocks-puts"
 label = "a card stored at rowid -1 stops every later card"
 target = "recall/provenance_cards.py"
@@ -8110,6 +8450,36 @@ tests = [
     "tests/test_fact_ledger_deferred_cca.py::test_a_card_stored_at_a_negative_rowid_does_not_stop_the_next[-2-sqlite]",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "evidence-card-postgres-compares-raw-cards"
+label = "PostgreSQL compares the stored card with the card's Python form"
+target = "recall/provenance_cards.py"
+symbol = "_put_cards"
+find = "            if existing_by_id.get(card.card_id) != _card_json(card):"
+replace = "            stored = existing_by_id.get(card.card_id)\n            if stored is None or evidence_card_from_payload(json.loads(stored)) != card:"
+tests = [
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[integer-key]",
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[mixed-keys]",
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[tuple]",
+]
+db = true
+recorded = "2026-12-30"
+
+[[proof]]
+id = "evidence-card-postgres-drops-resolved-row"
+label = "PostgreSQL resolves an existing evidence card as absent after a retry"
+target = "recall/provenance_cards.py"
+symbol = "PostgresEvidenceCardStore.resolve"
+find = "            raise ValueError(\"durable evidence card projection mismatch\")\n        return card"
+replace = "            raise ValueError(\"durable evidence card projection mismatch\")\n        return None"
+tests = [
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[integer-key]",
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[mixed-keys]",
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[tuple]",
+]
+db = true
+recorded = "2026-12-30"
 
 [[proof]]
 id = "evidence-card-replace-by-card-id"
@@ -8148,6 +8518,23 @@ tests = [
     "tests/test_provenance_card_connections.py::test_cards_resolved_under_one_connection_open_it_once",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "evidence-card-sqlite-compares-raw-cards"
+label = "SQLite compares the stored card with the card's Python form"
+target = "recall/provenance_cards.py"
+symbol = "_sqlite_put_cards"
+find = "_card_json(evidence_card_from_payload(json.loads(existing[0]))) != encoded"
+replace = "evidence_card_from_payload(json.loads(existing[0])) != card"
+tests = [
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[integer-key-lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[integer-key-sqlite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-sqlite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[tuple-lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[tuple-sqlite]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "evidence-card-that-cannot-be-built-raises"
@@ -8291,7 +8678,7 @@ recorded = "2026-12-09"
 id = "expansion-key-needs-https"
 label = "query expansion sends its key over plain http"
 target = "recall/reasoning_expansion.py"
-symbol = "resolve_expansion_provider"
+symbol = "select_expansion_provider"
 find = "    check_key_transport(base_url_name, base_url, api_key=key)\n"
 replace = ""
 tests = ["tests/test_answer_key_transport.py::test_an_expansion_key_is_not_sent_over_plain_http"]
@@ -9141,6 +9528,117 @@ tests = [
     "tests/test_fact_erasure_steps.py::test_every_backend_defines_every_name_an_erasure_uses[GenerationStore]",
 ]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "fact-json-card-datetime"
+label = "a card store writes a nested Python datetime after converting it to text"
+target = "recall/jsonb_values.py"
+symbol = "json_storage_value"
+find = "        raise TypeError(\"datetime is not a JSON value in provenance data\")"
+replace = "        return value.isoformat()"
+tests = [
+    "tests/test_fact_json_form.py::test_local_card_stores_refuse_datetime_before_publishing[lite]",
+    "tests/test_fact_json_form.py::test_local_card_stores_refuse_datetime_before_publishing[memory]",
+    "tests/test_fact_json_form.py::test_local_card_stores_refuse_datetime_before_publishing[sqlite]",
+    "tests/test_fact_json_form.py::test_postgres_cards_refuse_datetime_before_publishing",
+]
+db = true
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-lite-raw-keys"
+label = "the Lite fact ledger sorts mixed Python keys before converting them to JSON keys"
+target = "recall/lite/facts.py"
+symbol = "_json"
+find = "    return storage_json(value)"
+replace = "    from json import dumps\n\n    return dumps(value, ensure_ascii=False, separators=(\",\", \":\"), sort_keys=True)"
+tests = ["tests/test_fact_json_form.py::test_local_ledger_writes_and_replays_mixed_keys[lite]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-memory-card-raw-comparison"
+label = "the in-memory store compares raw Python card representations"
+target = "recall/provenance_ledger.py"
+symbol = "EvidenceCardStore.put"
+find = """                if existing is not None:
+                    if storage_json(existing.to_payload()) != encoded:
+                        raise ValueError(f"evidence card identity collision for {card.card_id}")
+                    continue
+                fact_payloads = json.loads(encoded).get("structured_facts", ())
+                # Keep the original datetimes so their ISO spelling is preserved.
+                updates[card.card_id] = replace(
+                    card,
+                    structured_facts=tuple(
+                        replace(fact, object=payload["object"], context=payload["context"])
+                        for fact, payload in zip(card.structured_facts, fact_payloads, strict=True)
+                    ),
+                )"""
+replace = """                if existing is not None and existing != card:
+                    raise ValueError(f"evidence card identity collision for {card.card_id}")
+                updates[card.card_id] = card"""
+tests = ["tests/test_fact_json_form.py::test_memory_card_store_accepts_the_same_card_in_json_form"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-memory-offsetless-validity"
+label = "the in-memory store reparses a fact's offsetless validity bounds as UTC"
+target = "recall/provenance_ledger.py"
+symbol = "EvidenceCardStore.put"
+find = """                fact_payloads = json.loads(encoded).get("structured_facts", ())
+                # Keep the original datetimes so their ISO spelling is preserved.
+                updates[card.card_id] = replace(
+                    card,
+                    structured_facts=tuple(
+                        replace(fact, object=payload["object"], context=payload["context"])
+                        for fact, payload in zip(card.structured_facts, fact_payloads, strict=True)
+                    ),
+                )"""
+replace = """                facts = json.loads(encoded).get("structured_facts", ())
+                updates[card.card_id] = replace(
+                    card, structured_facts=tuple(AtomicFact.from_payload(fact) for fact in facts)
+                )"""
+tests = ["tests/test_fact_json_form.py::test_memory_registration_preserves_offsetless_fact_validity"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-memory-redacted-card"
+label = "the in-memory store requires a structured facts field on a redacted card"
+target = "recall/provenance_ledger.py"
+symbol = "EvidenceCardStore.put"
+find = '                fact_payloads = json.loads(encoded).get("structured_facts", ())'
+replace = '                fact_payloads = json.loads(encoded)["structured_facts"]'
+tests = ["tests/test_fact_json_form.py::test_memory_registration_accepts_redacted_cards_in_a_batch"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-outbox-raw-keys"
+label = "the SQLite materialization outbox tries to sort mixed Python keys"
+target = "recall/fact_ledger_records.py"
+symbol = "queued_json"
+find = "    return storage_json(_event_to_payload(event))"
+replace = "    return json.dumps(_event_to_payload(event), ensure_ascii=False, separators=(\",\", \":\"), sort_keys=True)"
+tests = ["tests/test_fact_json_form.py::test_sqlite_outbox_writes_and_replays_mixed_keys"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-request-datetime"
+label = "a Python fact application request accepts a nested datetime"
+target = "recall/provenance_ledger.py"
+symbol = "FactApplicationRequest.__post_init__"
+find = "canonical_json(json_storage_value(self.claim.to_payload()))"
+replace = "canonical_json(self.claim.to_payload())"
+tests = ["tests/test_fact_json_form.py::test_python_fact_request_refuses_a_datetime_value"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-sqlite-raw-keys"
+label = "the standalone SQLite fact ledger tries to sort mixed Python keys"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._persist_in_transaction"
+find = "storage_json(event.fact.to_payload())"
+replace = "json.dumps(event.fact.to_payload(), ensure_ascii=False, separators=(\",\", \":\"), sort_keys=True)"
+tests = ["tests/test_fact_json_form.py::test_local_ledger_writes_and_replays_mixed_keys[sqlite]"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "fact-ledger-card-store-binds-its-own-tenant"
@@ -13483,6 +13981,21 @@ tests = ["tests/test_fact_lock_waits_cca.py::test_a_forget_that_gives_up_on_the_
 recorded = "2026-12-16"
 
 [[proof]]
+id = "forget-lock-wait-names-two-holders-only"
+label = "a forget that gives up on the erasure lock names neither an index run nor generation gc among its holders"
+target = "recall/memory_lifecycle.py"
+symbol = "_erasure_lock"
+find = """
+                "another operation of this tenant, such as a fact application, an index run, generation gc "
+                "or another erasure, did not end in time"
+"""
+replace = """
+                "a fact application or another erasure of this tenant did not end in time"
+"""
+tests = ["tests/test_fact_lock_waits_cca.py::test_a_forget_that_gives_up_on_the_erasure_lock_says_so_and_frees_its_key"]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "forget-loses-the-recorded-root-notice"
 label = "the forget report loses recorded rescue-root provenance"
 target = "recall/memory_lifecycle.py"
@@ -14283,6 +14796,51 @@ tests = ["tests/test_generation_cmd_output.py::test_generation_build_validation_
 recorded = "2026-12-13"
 
 [[proof]]
+id = "generation-chunk-lookup-calls-every-chunk-stored"
+label = "a generation store says that every chunk asked about is stored"
+target = "recall/generation_store.py"
+symbol = "GenerationStore.present_chunk_ids"
+find = "return {chunk_id for _source, chunk_id in self._held_chunks(\"id\", chunk_ids)}"
+replace = "return set(chunk_ids)"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_a_fact_both_memos_state_goes_with_the_second",
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_only_an_older_generation_holds_is_evidence",
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_that_shares_no_name_takes_its_fact[forget]",
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_that_shares_no_name_takes_its_fact[withdraw]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-chunk-lookup-ignores-the-tenant"
+label = "the adopted table is searched for chunks of every tenant"
+target = "recall/generation_store.py"
+symbol = "GenerationStore._held_chunks"
+find = "WHERE tenant_id = %s AND {by} = ANY(%s)"
+replace = "WHERE %s <> '' AND {by} = ANY(%s)"
+tests = ["tests/test_generation_store_row_scope.py::test_the_reads_of_every_generation_are_bound_to_the_tenant"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-chunk-lookup-reads-the-active-generation"
+label = "a chunk only an older generation holds is not found"
+target = "recall/generation_store.py"
+symbol = "GenerationStore._held_chunks"
+find = "FROM recall_generations WHERE tenant_id = %s) "
+replace = "FROM recall_generations WHERE tenant_id = %s AND state = 'active') "
+tests = ["tests/test_generation_facts_by_chunk.py::test_a_memo_only_an_older_generation_holds_takes_its_fact"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-chunk-lookup-skips-the-adopted-table"
+label = "a chunk only the adopted v0.8 table holds is not found"
+target = "recall/generation_store.py"
+symbol = "GenerationStore._held_chunks"
+find = "            if exists and exists[0]:\n"
+replace = "            if not exists:\n"
+tests = ["tests/test_generation_facts_by_chunk.py::test_a_memo_of_the_adopted_table_is_told_from_its_namesake"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "generation-cmd-build-drops-the-security-policy"
 label = "a generation build under a source policy is built without it"
 target = "recall/cli_commands/generation_cmd.py"
@@ -14305,6 +14863,16 @@ tests = [
     "tests/test_generation_cmd_output.py::test_gc_reports_holds_artifacts_and_retractions",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-cmd-gc-hides-a-refusal"
+label = "a gc that gave up behind an erasure reports that it collected nothing, without the reason"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
+symbol = "_cmd_gc"
+find = "        raise SystemExit(f\"not collected: {exc}\") from exc\n"
+replace = "        collected = ()\n"
+tests = ["tests/test_generation_cmd_output.py::test_a_gc_that_gave_up_behind_an_erasure_exits_with_its_reason"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "generation-cmd-list-drops-the-hold"
@@ -14418,6 +14986,29 @@ tests = [
 recorded = "2026-12-18"
 
 [[proof]]
+id = "generation-facts-decided-by-name"
+label = "a generation store decides every fact by the name it cites"
+target = "recall/fact_retraction.py"
+symbol = "chunk_targets"
+find = "return [target for target in (store, shadow_store) if target is not None]"
+replace = "return [target for target in (store, shadow_store) if target is not None and not hasattr(target, \"pin_generation\")]"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_memo_of_a_generation_erased_by_its_path",
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_of_the_adopted_table_is_told_from_its_namesake",
+    "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[edited]",
+    "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[unchanged]",
+    "tests/test_generation_facts_by_chunk.py::test_an_edited_memo_takes_the_fact_of_its_collected_text",
+    "tests/test_generation_facts_by_chunk.py::test_an_erased_memo_takes_its_fact_though_a_namesake_is_stored[forget]",
+    "tests/test_generation_facts_by_chunk.py::test_an_erased_memo_takes_its_fact_though_a_namesake_is_stored[withdraw]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[edited-forget]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[edited-withdraw]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[unchanged-forget]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[unchanged-withdraw]",
+    "tests/test_generation_facts_by_chunk.py::test_the_namesake_may_state_its_own_value_once_the_other_memo_is_erased",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "generation-forget-omits-source-tombstone"
 label = "a generation forget erases the source but leaves no tombstone to distinguish it from an unknown source"
 target = "recall/generation_retention.py"
@@ -14426,6 +15017,29 @@ find = "VALUES (%s, %s, %s, clock_timestamp()) "
 replace = "SELECT %s, %s, %s, clock_timestamp() WHERE false "
 tests = ["tests/test_generations.py::test_generation_forget_distinguishes_erased_from_never_known"]
 recorded = "2026-12-20"
+
+[[proof]]
+id = "generation-gc-ignores-a-running-erasure"
+label = "gc records and deletes while an erasure holds the tenant"
+target = "recall/application/generation_facts.py"
+symbol = "GenerationFactReconciliation._wait_for_erasures"
+find = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)"
+replace = "wait_for_xact_lock(conn, self.tenant_id, shared=True)"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_waits_for_an_erasure_before_it_records_or_deletes"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-misses-a-hold-placed-while-it-waited"
+label = "gc reads the holds from a snapshot taken before it waited"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._collect_generations"
+find = """
+            conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            # Before the tenant state,"""
+replace = """
+            # Before the tenant state,"""
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_keeps_a_generation_held_while_it_waited"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "generation-gc-prunes-orphaned-query-sets"
@@ -14438,6 +15052,124 @@ tests = [
     "tests/test_calibration_v2.py::test_generation_gc_removes_only_unreferenced_calibration_query_sets",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "generation-gc-records-a-name-not-lost"
+label = "gc records a memo no policy verified as renamed though it kept its name"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "elif had[source] - kept.get(source, set()):"
+replace = "elif names[source] - kept.get(source, set()):"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_unchanged_since_before_the_policy_is_erased_by_its_path",
+    "tests/test_generation_facts_by_chunk.py::test_gc_records_no_rename_of_a_memo_that_kept_its_name",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-records-an-unverified-name"
+label = "gc records a file name no policy verified as if one had"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "names_to_record([row[:3] for row in rows])"
+replace = "erasure_subjects([row[:2] for row in rows])"
+tests = ["tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-none]"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-records-no-chunks"
+label = "gc keeps no record of the chunks it removes"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "records.append((PRUNE_SOURCE_CHUNKS, source, payload))"
+replace = "payload.clear()"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[edited]",
+    "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[unchanged]",
+    "tests/test_generation_facts_by_chunk.py::test_an_edited_memo_takes_the_fact_of_its_collected_text",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[edited-forget]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[edited-withdraw]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-records-no-lost-name"
+label = "gc keeps no record of a name a memo with the same text loses"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "elif had[source] - kept.get(source, set()):"
+replace = "elif set():"
+tests = ["tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[unchanged]"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-records-one-memo-at-a-time"
+label = "gc waits for a round trip for each memo it removes"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = """
+            cursor.executemany(
+                "INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, source_uri, payload) "
+"""
+replace = """
+            (lambda query, rows: [cursor.execute(query, row) for row in rows])(
+                "INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, source_uri, payload) "
+"""
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_records_all_the_memos_it_removes_in_one_batch"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-renames-without-the-unverified-marker"
+label = "gc records the lost name of a memo no policy verified as if one had"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "sorted(names[source] - kept.get(source, set()))"
+replace = "sorted(had[source] - kept.get(source, set()))"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_records_a_renamed_memo_no_policy_verified_under_its_own_path_too"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-shuts-out-a-fact-application"
+label = "gc takes the erasure lock exclusively, so it gives up behind a fact application"
+target = "recall/application/generation_facts.py"
+symbol = "GenerationFactReconciliation._wait_for_erasures"
+find = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)"
+replace = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id))"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_runs_beside_a_fact_application"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-verifies-names-by-collected-rows"
+label = "a surviving row a policy verified does not vouch for the names"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "names_to_record([row[:3] for row in rows])"
+replace = "names_to_record([row[:3] for row in rows if row[3]])"
+tests = ["tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-none-then-the-policy]"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-verifies-no-name"
+label = "gc records every file name as one no policy verified"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "names_to_record([row[:3] for row in rows])"
+replace = "names_to_record([(*row[:2], None) for row in rows])"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-none-then-the-policy]",
+    "tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-the-policy]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-waits-without-a-limit"
+label = "gc waits for a running erasure for as long as it lasts"
+target = "recall/application/generation_facts.py"
+symbol = "GenerationFactReconciliation._wait_for_erasures"
+find = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)"
+replace = "conn.execute(\"SELECT pg_advisory_xact_lock_shared(hashtextextended(%s, 0))\", (fact_erasure_lock(self.tenant_id),))"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_waits_for_an_erasure_before_it_records_or_deletes"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "generation-ingest-is-not-charged"
@@ -17443,8 +18175,8 @@ id = "legacy-forget-default-isolation"
 label = "forget keeps the session's default isolation, so under REPEATABLE READ it scrubs from the snapshot it took before waiting and misses the sparse row committed meanwhile"
 target = "recall/generation_retention.py"
 symbol = "GenerationRetentionMixin.forget"
-find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED\")\n"
-replace = ""
+find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED\")\n            self._source_lock("
+replace = "            self._source_lock("
 tests = ["tests/test_store.py::test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row"]
 recorded = "2026-12-17"
 
@@ -19545,6 +20277,148 @@ find = "        if keep_corpus is None:\n"
 replace = "        if keep_corpus is not None:\n"
 tests = ["tests/test_eval_locomo_run_report.py::test_run_limit_and_unnamed_reranker_and_temporary_workspace"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "logout-absent-keychain-backend"
+label = "logout reports a cleanup failure when the keyring has no backend"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+            except no_backend_error:
+                continue
+'''
+replace = ""
+tests = ["tests/test_hooks_credentials.py::test_logout_treats_an_absent_keychain_backend_as_clean"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-cleanup-before-diagnostics"
+label = "logout reports an earlier cleanup failure before trying to remove the credential cache"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+    cache_failed = False
+    try:
+        token_cache_path(config).unlink(missing_ok=True)
+    except OSError:
+        cache_failed = True
+    for store in sorted(failures):
+        print(f"recall: could not clear the {store}", file=sys.stderr)
+'''
+replace = '''
+    for store in sorted(failures):
+        print(f"recall: could not clear the {store}", file=sys.stderr)
+    cache_failed = False
+    try:
+        token_cache_path(config).unlink(missing_ok=True)
+    except OSError:
+        cache_failed = True
+'''
+tests = ["tests/test_hooks_credentials.py::test_logout_clears_the_cache_when_writing_a_cleanup_diagnostic_fails"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-credential-cache-fixed-diagnostic"
+label = "logout adds extra detail to the cache cleanup diagnostic"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '        print("recall: could not clear the credential cache", file=sys.stderr)'
+replace = '        print("recall: could not clear the credential cache (cleanup failed)", file=sys.stderr)'
+tests = ["tests/test_hooks_credentials.py::test_logout_uses_a_fixed_cache_cleanup_diagnostic"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-credential-cache-removal-failure"
+label = "logout returns success when it cannot remove the credential cache"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = "    if failures or cache_failed:\n"
+replace = "    if failures:\n"
+tests = ["tests/test_hooks_credentials.py::test_logout_reports_credential_cache_removal_failure"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-fallback-cleanup-failure"
+label = "logout reports success when it cannot read or update the fallback credential file"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+        failures.add("fallback credential file")
+'''
+replace = '''
+        pass
+'''
+tests = [
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[read]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[decode]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[shape]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[rewrite]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "logout-keychain-absence-after-noop-delete"
+label = "partial logout claims keychain removal when the backend only confirms absence"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '            print("recall: confirmed at least one keychain entry is absent.", file=out)'
+replace = '            print("recall: removed at least one keychain entry.", file=out)'
+tests = ["tests/test_hooks_credentials.py::test_logout_reports_keychain_absence_after_noop_delete"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-keychain-cleanup-failure"
+label = "logout reports success when the keychain entry could not be cleared or confirmed absent"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '                failures.add("keychain")'
+replace = "                pass"
+tests = [
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[retained]",
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[unverifiable]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "logout-keychain-retained-after-successful-delete"
+label = "logout trusts successful keychain deletion without requiring the entry to be absent"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = "            if not absent:"
+replace = "            if not absent and not deleted:"
+tests = ["tests/test_hooks_credentials.py::test_logout_reports_keychain_entry_retained_after_successful_delete"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-partial-cleanup-progress"
+label = "logout hides confirmed cleanup when another store fails"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+    if failures or cache_failed:
+        if removed_keychain:
+            print("recall: confirmed at least one keychain entry is absent.", file=out)
+        if removed_fallback_entries:
+            print("recall: removed matching entries from the fallback credential file.", file=out)
+        if not cache_failed:
+            print("recall: the credential cache is clear.", file=out)
+        return 1
+'''
+replace = '''
+    if failures or cache_failed:
+        return 1
+'''
+tests = [
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[read]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[decode]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[shape]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[rewrite]",
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[retained]",
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[unverifiable]",
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_entry_retained_after_successful_delete",
+    "tests/test_hooks_credentials.py::test_logout_reports_progress_and_one_diagnostic_per_failed_store",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "lost-chunks-record-has-no-name"
@@ -23481,11 +24355,23 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "policy-rules-version-covers-bare-tokens"
+label = "the bare token reading ships under the old rules version"
+target = "recall/security_policy.py"
+symbol = "_REDACTION_RULES_VERSION"
+find = "_REDACTION_RULES_VERSION = 6"
+replace = "_REDACTION_RULES_VERSION = 5"
+tests = [
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[bare-token]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-rules-version-covers-label-markup"
 label = "the label markup reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 5"
+find = "_REDACTION_RULES_VERSION = 6"
 replace = "_REDACTION_RULES_VERSION = 3"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[marked-label]",
@@ -23497,7 +24383,7 @@ id = "policy-rules-version-covers-the-wider-names"
 label = "the wider names ship under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 5"
+find = "_REDACTION_RULES_VERSION = 6"
 replace = "_REDACTION_RULES_VERSION = 4"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[camel-case-name]",
@@ -23509,7 +24395,7 @@ id = "policy-rules-version-covers-the-wider-secret-rule"
 label = "the wider secret rule ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 5"
+find = "_REDACTION_RULES_VERSION = 6"
 replace = "_REDACTION_RULES_VERSION = 2"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
@@ -23543,6 +24429,38 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[secret_key_base]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-secret-rule-reads-bare-tokens"
+label = "the secret rule reads labelled credentials only"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "    yield from token_spans(text)\n"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a GitHub fine-grained token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a GitHub token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Google API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a PyPI API token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Slack token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Stripe secret key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Voyage API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a signed token (JWT)]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an AWS access key id]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an Anthropic API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an OpenAI API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an npm access token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_long_name_after_a_key_prefix[file-name]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_long_name_after_a_key_prefix[prefix-after-a-hyphen-in-a-web-address]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[pem]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted]",
+    "tests/test_security_policy.py::test_a_token_that_holds_a_phone_is_hidden_whole[order0]",
+    "tests/test_security_policy.py::test_a_token_that_holds_a_phone_is_hidden_whole[order1]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "policy-secret-rule-reads-passwd"
@@ -26061,8 +26979,8 @@ id = "reasoning-depth-kept-without-provider-dropped"
 label = "a depth round with no expansion provider discards its merged evidence"
 target = "recall/reasoning.py"
 symbol = "_expand_retrieval"
-find = "        if depth_result is None:\n            return _expansion_unavailable(\n"
-replace = "        if depth_result is not None:\n            return _expansion_unavailable(\n"
+find = "        if depth_result is None:\n            withheld = request.providers.expansion_withheld\n"
+replace = "        if depth_result is not None:\n            withheld = request.providers.expansion_withheld\n"
 tests = ["tests/test_reasoning_depth_expansion_exits.py::test_a_depth_round_with_no_provider_keeps_the_merged_evidence"]
 recorded = "2026-12-10"
 
@@ -26501,8 +27419,8 @@ id = "reasoning-expansion-ignores-caller-egress"
 label = "query expansion sends evidence to a hosted model for a caller without egress"
 target = "recall/application/reasoning_engine.py"
 symbol = "_execute_reasoning_query"
-find = "if expand_retrieval else None, security_policy, access_context"
-replace = "if expand_retrieval else None, None, None"
+find = "caller_provider(resolved_expansion, security_policy, access_context)"
+replace = "caller_provider(resolved_expansion, None, None)"
 tests = [
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_expansion_model[unidentified]",
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_expansion_model[no-egress]",
@@ -26529,8 +27447,8 @@ id = "reasoning-expansion-refuses-every-model"
 label = "query expansion never calls its model"
 target = "recall/application/reasoning_engine.py"
 symbol = "_execute_reasoning_query"
-find = "resolve_expansion_provider(may_egress=caller_may_egress(os.environ, security_policy, access_context))"
-replace = "None"
+find = "select_expansion_provider(\n            may_egress=caller_may_egress(os.environ, security_policy, access_context)\n        )"
+replace = "(None, False)"
 tests = [
     "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[no-policy]",
     "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[egress]",
@@ -26542,10 +27460,22 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "reasoning-expansion-reports-a-withheld-model"
+label = "a configured expansion model withheld by policy is reported as unavailable"
+target = "recall/reasoning.py"
+symbol = "_expand_retrieval"
+find = "withheld = request.providers.expansion_withheld"
+replace = "withheld = False"
+tests = [
+    "tests/test_reasoning_expansion_status.py::test_expansion_reports_when_policy_withholds_the_model",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "reasoning-expansion-withholds-a-local-model"
 label = "an expansion model on this host is withheld from a caller without egress"
 target = "recall/reasoning_expansion.py"
-symbol = "resolve_expansion_provider"
+symbol = "select_expansion_provider"
 find = "if not may_egress and not model_is_local(SimpleNamespace(base_url=base_url), model):"
 replace = "if not may_egress:"
 tests = [
@@ -28604,6 +29534,89 @@ tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_client_b
 recorded = "2026-12-10"
 
 [[proof]]
+id = "relay-child-exits-before-confirming-started-pid"
+label = "a canceled child exits without making its PID available for uninstall retry"
+target = "recall_hooks/relay.py"
+symbol = "_record_startup_pid"
+find = "            _atomic_write(path, published)"
+replace = "            pass"
+tests = ["tests/test_write_time_relay.py::test_started_child_records_pid_before_its_removed_config_is_loaded"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-config-lock-restarts-the-startup-deadline"
+label = "a contended configuration lock restarts the relay's deadline after setup"
+target = "recall_hooks/relay.py"
+symbol = "_reserve_relay"
+find = '''
+    with config_write_lock(config_path(), timeout_s=LOCK_TIMEOUT_SECONDS, deadline=deadline) as acquired:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+'''
+replace = '''
+    timeout = LOCK_TIMEOUT_SECONDS
+    if deadline is not None:
+        timeout = min(timeout, max(0.0, deadline - time.monotonic()))
+    with config_write_lock(config_path(), timeout_s=timeout) as acquired:
+'''
+tests = [
+    "tests/test_write_time_relay.py::test_cold_relay_config_lock_obeys_the_original_deadline[held]",
+    "tests/test_write_time_relay.py::test_cold_relay_config_lock_obeys_the_original_deadline[released]",
+    "tests/test_write_time_relay.py::test_cold_relay_config_lock_obeys_the_original_deadline[first-probe]",
+    "tests/test_write_time_relay.py::test_cold_relay_config_lock_obeys_the_original_deadline[handoff]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-expired-start-leaves-unlaunched-reservation"
+label = "an expired relay startup leaves its unlaunched reservation on disk"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = '''
+    if deadline is not None and time.monotonic() >= deadline:
+        path.unlink(missing_ok=True)
+        raise RelayUnavailable("relay startup budget exhausted")
+'''
+replace = '''
+    if deadline is not None and time.monotonic() >= deadline:
+        raise RelayUnavailable("relay startup budget exhausted")
+'''
+tests = ["tests/test_write_time_relay.py::test_expired_relay_start_releases_its_unlaunched_reservation"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-finalization-skips-exited-receipts"
+label = "detached relay exit leaves confirmed exit records from prior sessions"
+target = "recall_hooks/relay.py"
+symbol = "main"
+find = '''
+        finally:
+            _reap_exit_receipts(path)
+'''
+replace = '''
+        finally:
+            pass
+'''
+tests = ["tests/test_write_time_relay.py::test_detached_relay_reaps_exited_receipts_only"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-inaccessible-posix-process"
+label = "permission to probe a relay is denied and the process is treated as exited"
+target = "recall_hooks/relay.py"
+symbol = "_pid_alive"
+find = '''
+    except OSError:
+        return True
+'''
+replace = '''
+    except OSError:
+        return False
+'''
+tests = ["tests/test_pr538_relay_safety.py::test_posix_process_probe_requires_positive_evidence_of_exit"]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "relay-lock-being-deleted-escapes"
 label = "a lock file that Windows is still deleting raises instead of counting as held"
 target = "recall_hooks/relay.py"
@@ -28643,6 +29656,16 @@ replace = 'if False:'
 tests = ["tests/test_write_time_relay.py::test_a_lock_refused_on_posix_is_an_error_at_once"]
 expect = "did-not-raise"
 recorded = "2026-12-29"
+
+[[proof]]
+id = "relay-null-pid-breaks-ready-relay-recovery"
+label = "a null PID prevents replacement of a ready relay with invalid state"
+target = "recall_hooks/relay.py"
+symbol = "_ensure"
+find = 'started = state.get("version") == _STARTUP_STATE_VERSION and type(pid) is int and pid > 0'
+replace = 'started = state.get("version") == _STARTUP_STATE_VERSION and pid > 0'
+tests = ["tests/test_write_time_relay.py::test_ensure_replaces_a_ready_relay_with_a_null_pid"]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "relay-refused-state-deadline-ignored"
@@ -28693,6 +29716,145 @@ find = "waited >= STATE_REFUSED_SECONDS"
 replace = "deadline is not None and deadline - time.monotonic() <= SEARCH_BUDGET_SECONDS - STATE_REFUSED_SECONDS"
 tests = ["tests/test_write_time_relay.py::test_refusals_with_a_successful_read_between_them_are_not_one_run"]
 recorded = "2026-12-29"
+
+[[proof]]
+id = "relay-reservation-write-races-config-closure"
+label = "uninstall can close admission while a launch reservation is still being published"
+target = "recall_hooks/relay.py"
+symbol = "_reserve_relay"
+find = '''
+    with config_write_lock(config_path(), timeout_s=LOCK_TIMEOUT_SECONDS, deadline=deadline) as acquired:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+        if not acquired or not load_config().get("dsn"):
+'''
+replace = '''
+    if True:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+        if not load_config().get("dsn"):
+'''
+tests = ["tests/test_claude_code.py::test_uninstall_cannot_confirm_exit_during_an_admitted_reservation_write"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-retirement-drops-claim-on-marker-write-error"
+label = "retirement discards the active relay claim after failing to save its process ID"
+target = "recall_hooks/relay.py"
+symbol = "_write_retirement_marker"
+find = '''
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, receipt)
+    except OSError:
+        return False
+    return True
+'''
+replace = '''
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, receipt)
+    except OSError:
+        return True
+    return True
+'''
+tests = ["tests/test_write_time_relay.py::test_deadline_stop_keeps_claim_if_retirement_marker_write_fails"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-retirement-legacy-cleanup-loses-exit-receipt"
+label = "retirement has no independent process record when an older helper removes its stop signal"
+target = "recall_hooks/relay.py"
+symbol = "_write_retirement_marker"
+find = '''
+            if present is None:
+                _atomic_write(saved, receipt)
+'''
+replace = '''
+            if present is None:
+                pass
+'''
+tests = ["tests/test_write_time_relay.py::test_uninstall_rechecks_retired_receipts_after_legacy_helper_removes_signal"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-retirement-loses-known-pid"
+label = "retirement saves the relay token without its known process ID"
+target = "recall_hooks/relay.py"
+symbol = "_write_retirement_marker"
+find = '''
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, receipt)
+    except OSError:
+        return False
+    return True
+'''
+replace = '''
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, {"token": receipt["token"]})
+    except OSError:
+        return False
+    return True
+'''
+tests = ["tests/test_write_time_relay.py::test_deadline_stop_preserves_known_relay_exit[starting]", "tests/test_write_time_relay.py::test_deadline_stop_preserves_known_relay_exit[ready]", "tests/test_memory_refresh.py::test_codex_session_end_launches_index_within_client_budget[windows-mcp]", "tests/test_memory_refresh.py::test_codex_session_end_launches_index_within_client_budget[relay]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-retirement-overwrites-other-generation"
+label = "retirement overwrites another generation's unconfirmed exit record"
+target = "recall_hooks/relay.py"
+symbol = "_write_retirement_marker"
+find = '''
+        elif (
+            not isinstance(pending_token, str) or not pending_token
+            or pending_pid is None or _pid_alive(pending_pid)
+        ):
+            return False
+'''
+replace = '''
+        elif False:
+            return False
+'''
+tests = ["tests/test_write_time_relay.py::test_deadline_stop_preserves_other_generation_marker[live]", "tests/test_write_time_relay.py::test_deadline_stop_preserves_other_generation_marker[unknown]"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "relay-secret-compared-as-text"
@@ -28821,6 +29983,59 @@ tests = ["tests/test_write_time_relay_serve_characterisation.py::test_an_unauthe
 recorded = "2026-12-10"
 
 [[proof]]
+id = "relay-spawn-ambiguous-error-confirms-unlaunched"
+label = "a launch error with unknown child status erases the unconfirmed relay"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = "if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (\n            errno.EMFILE, errno.ENFILE, errno.EAGAIN, errno.ENOMEM,\n        ):"
+replace = "if True:"
+tests = ["tests/test_write_time_relay.py::test_ambiguous_process_creation_error_keeps_relay_shutdown_unconfirmed"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-spawn-discards-the-child-pid"
+label = "an unpublished relay is considered unlaunched after Popen returns"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = '_atomic_write(path, {**active, "pid": child.pid})'
+replace = '_atomic_write(path, {**active, "pid": 0})'
+tests = ["tests/test_write_time_relay.py::test_uninstall_waits_for_a_relay_before_endpoint_publication"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-spawn-error-keeps-an-unstarted-reservation"
+label = "descriptor exhaustion leaves a reservation indistinguishable from an unresolved launch"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = "errno.EMFILE, errno.ENFILE, errno.EAGAIN, errno.ENOMEM,"
+replace = "errno.EAGAIN, errno.ENOMEM,"
+tests = ["tests/test_write_time_relay.py::test_failed_process_creation_releases_its_relay_reservation"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-spawn-ignores-cancelled-reservation"
+label = "a canceled startup reservation is recreated at launch"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = "if initialize and current is None:"
+replace = "if current is None:"
+tests = ["tests/test_write_time_relay.py::test_uninstall_cancels_an_unlaunched_relay_claim"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-spawn-resource-refusal-keeps-reservation"
+label = "process slot or memory exhaustion leaves an unresolved claim that blocks a later launch"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = "errno.EMFILE, errno.ENFILE, errno.EAGAIN, errno.ENOMEM,"
+replace = "errno.EMFILE, errno.ENFILE,"
+tests = [
+    "tests/test_write_time_relay.py::test_refused_process_creation_allows_same_session_to_launch_again[EAGAIN]",
+    "tests/test_write_time_relay.py::test_refused_process_creation_allows_same_session_to_launch_again[ENOMEM]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "relay-starter-lock-timeout-escapes"
 label = "a lock timeout while the starter polls escapes, and the detached child is never told to stop"
 target = "recall_hooks/relay.py"
@@ -28841,6 +30056,104 @@ tests = ["tests/test_write_time_relay.py::test_a_hook_starting_the_helper_reads_
 recorded = "2026-12-29"
 
 [[proof]]
+id = "relay-stats-refresh-bypasses-config-closure"
+label = "stats refresh can recreate configuration while uninstall closes relay admission"
+target = "recall_hooks/config.py"
+symbol = "_save_count"
+find = '''
+        with config_write_lock(config_path()) as acquired:
+            if not acquired:
+                return count
+'''
+replace = '''
+        if True:
+            pass
+'''
+tests = ["tests/test_claude_code.py::test_stats_refresh_does_not_write_while_uninstall_owns_relay_admission"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-timeout-keeps-an-already-exited-child"
+label = "a startup timeout keeps an exit record after the child has already stopped"
+target = "recall_hooks/relay.py"
+symbol = "_spawn"
+find = "if child is not None and child.poll() is not None:"
+replace = "if False:"
+tests = ["tests/test_write_time_relay.py::test_start_timeout_discards_an_already_exited_child"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-timeout-loses-a-started-child"
+label = "a startup timeout discards the PID of a child whose exit is unconfirmed"
+target = "recall_hooks/relay.py"
+symbol = "_spawn"
+find = '''
+                    stopping: RelayState = {"token": token}
+                    if child is not None:
+                        stopping["pid"] = child.pid
+                    elif (pid := _exit_pid(current.get("pid"))) is not None:
+                        stopping["pid"] = pid
+'''
+replace = '''
+                    stopping: RelayState = {"token": token}
+'''
+tests = ["tests/test_write_time_relay.py::test_start_timeout_leaves_abort_marker_for_a_detached_child"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-timeout-overwrites-other-generation"
+label = "startup timeout overwrites an unconfirmed exit record from another generation"
+target = "recall_hooks/relay.py"
+symbol = "_spawn"
+find = '''
+                    if not _write_retirement_marker(path, stopping):
+                        raise RelayUnavailable("previous relay shutdown is unconfirmed")
+'''
+replace = '''
+                    _atomic_write(marker_path, stopping)
+'''
+tests = ["tests/test_write_time_relay.py::test_start_timeout_preserves_other_generation_marker"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relay-uninstall-skips-older-exit-after-reservation-cancel"
+label = "uninstall requires a retry after canceling a reservation even when the older relay has exited"
+target = "recall_hooks/relay.py"
+symbol = "_stop_state"
+find = '''
+            if older is None:
+                return True
+        elif _exit_pid(pid) is None:
+'''
+replace = '''
+            return older is None
+        elif _exit_pid(pid) is None:
+'''
+tests = ["tests/test_write_time_relay.py::test_uninstall_confirms_an_older_exit_after_canceling_a_reservation"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relay-uninstall-stops-overlapping-generations"
+label = "an older stop marker prevents shutdown of a current relay"
+target = "recall_hooks/relay.py"
+symbol = "_stop_state"
+find = '''
+        if pending is not None and pending.get("token") != token:
+            if not token.isascii():
+'''
+replace = '''
+        if pending is not None and pending.get("token") != token:
+            if _pid_alive(pending.get("pid")):
+                return False
+            if not token.isascii():
+'''
+tests = [
+    "tests/test_write_time_relay.py::test_uninstall_signals_the_current_relay_and_keeps_both_exit_records",
+    "tests/test_write_time_relay.py::test_uninstall_keeps_the_current_claim_when_its_exit_record_cannot_be_written",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "relay-unreadable-state-read-as-absent"
 label = "a relay state that cannot be read counts as no state, and a second helper starts"
 target = "recall_hooks/relay.py"
@@ -28849,6 +30162,16 @@ find = "state = _read_claim(path)"
 replace = "state = _read(path)"
 tests = ["tests/test_write_time_relay.py::test_an_unreadable_state_never_starts_a_second_helper"]
 recorded = "2026-12-29"
+
+[[proof]]
+id = "relay-unresolved-startup-is-treated-as-unlaunched"
+label = "a failed PID publication leaves a started process indistinguishable from an unlaunched reservation"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = '_atomic_write(path, {**current, "pid": _UNRESOLVED_STARTUP_PID})'
+replace = '_atomic_write(path, {**current, "pid": 0})'
+tests = ["tests/test_write_time_relay.py::test_uninstall_refuses_a_relay_whose_started_pid_could_not_be_saved"]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "relay-waiter-polls-without-the-lock"
@@ -30901,6 +32224,30 @@ symbol = "review_query"
 find = 'contains_token(query) or _CREDENTIAL.search(query):'
 replace = '_CREDENTIAL.search(query):'
 tests = [
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a GitHub fine-grained token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a GitHub token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Google API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a PyPI API token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Slack token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Stripe secret key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Voyage API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a private key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a signed token (JWT)]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an AWS access key id]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an Anthropic API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an OpenAI API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an npm access token]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "review-query-withholds-what-the-shared-rules-read"
+label = "the shared rules take every token without a placeholder for an example"
+target = "recall_rules/__init__.py"
+symbol = "_is_placeholder"
+find = "    return any(marker in matched for marker in PLACEHOLDERS)\n"
+replace = "    return not any(marker in matched for marker in PLACEHOLDERS)\n"
+tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a Google API key]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a PyPI API token]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a Stripe secret key]",
@@ -30908,7 +32255,7 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a signed token (JWT)]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[an npm access token]",
 ]
-recorded = "2026-12-19"
+recorded = "2026-12-31"
 
 [[proof]]
 id = "rewrite-apply-preview-ignores-a-rejection"
@@ -38278,6 +39625,288 @@ tests = ["tests/test_timing.py::test_timed_embedder_keeps_the_inner_embedders_fi
 recorded = "2026-12-09"
 
 [[proof]]
+id = "token-span-covers-a-cut-key-of-16-a-line"
+label = "the lines of a key that lost its end line need 17 characters"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "[A-Za-z0-9+/=]{16,}+"
+replace = "[A-Za-z0-9+/=]{17,}+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[16-a-line-with-no-end-line]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[long-word-after-a-cut-key-goes-too]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-covers-a-jwt-signature"
+label = "a JWT's span stops before its signature"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "                end = signature.end()\n"
+replace = "                end = match.end()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a signed token (JWT)]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-covers-a-key-to-its-end-line"
+label = "a private key's end line is not looked for"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "    if edge is not None and edge[\"edge\"] == \"END\":\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[log-prefix]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[table-row]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[indented-removed-lines-of-a-diff]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[pem]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-covers-a-key-with-no-end-line"
+label = "a private key that lost its end line has no span"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "    return lines.end()\n"
+replace = "    return start\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[long-word-after-a-cut-key-goes-too]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[path-after-a-lone-first-line-goes-too]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-finds-an-end-line-past-other-dashes"
+label = "the end line is looked for at the first five dashes only"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "_KEY_EDGE.search(reading, start)"
+replace = "_KEY_EDGE.match(reading, max(start, reading.find(\"-----\", start)))"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[removed-lines-of-a-diff]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[dashes-around-the-body]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[removed-lines-of-a-diff]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-keeps-a-word-after-a-lone-first-line"
+label = "a word of 15 letters after a key's first line counts as a key"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "[A-Za-z0-9+/=]{16,}+"
+replace = "[A-Za-z0-9+/=]{15,}+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[word-after-a-lone-first-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-keeps-a-word-between-both-lines"
+label = "a word of 15 letters between the two edge lines counts as a key body"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_RUN"
+find = "[A-Za-z0-9+/=]{16}\")"
+replace = "[A-Za-z0-9+/=]{15}\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[word-between-both-lines]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-needs-a-key-body"
+label = "the two edge lines of a key in prose count as a key"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "        return edge.end() if _KEY_RUN.search(reading, start, edge.start()) else start\n"
+replace = "        return edge.end()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[both-lines-in-prose]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-a-quoted-key"
+label = "a quote mark ends a key that lost its end line"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "(?:[\\s>]|"
+replace = "(?:[\\s]|"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted-with-no-end-line]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-reads-every-base64-character-of-a-key-with-no-end-line"
+label = "the lines of a key that lost its end line hold letters and digits only"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "[A-Za-z0-9+/=]{16,}+"
+replace = "[A-Za-z0-9]{16,}+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line-with-plus-slash-and-padding]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-every-character-of-a-jwt-signature"
+label = "a JWT's signature holds letters only"
+target = "recall_rules/__init__.py"
+symbol = "_JWT_SIGNATURE"
+find = "[A-Za-z0-9_\\-]*\")"
+replace = "[A-Za-z]*\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_signature_of_every_base64url_character",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-only-the-token-for-a-placeholder"
+label = "a placeholder word before a JWT makes it an example"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "            if _is_placeholder(match.group(token)):\n"
+replace = "            if _is_placeholder(match.group(0)):\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_signed_token_after_a_placeholder_word",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-plus-and-slash-in-a-key-body"
+label = "the run that shows a key body holds letters, digits and padding only"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_RUN"
+find = "[A-Za-z0-9+/=]{16}\")"
+replace = "[A-Za-z0-9=]{16}\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[plus-and-slash-in-the-body]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-the-end-line-where-it-read-the-first"
+label = "the end line is looked for in another reading than the first line"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "_KEY_EDGE.search(reading, start)"
+replace = "_KEY_EDGE.search(text, start)"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[underscores-for-a-label]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-through-underscores"
+label = "a token in Markdown underscores is not read"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "{text, plain, outer}"
+replace = "{text}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics[_]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics[__]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-underscores-beside-a-hyphen-as-marks"
+label = "an underscore with a hyphen on its outer side never counts as a mark around the token"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "{text, plain, outer}"
+replace = "{text, outer}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[italics-after-a-hyphen]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-underscores-beside-a-hyphen-as-text"
+label = "an underscore with a hyphen on its outer side always counts as a mark around the token"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "{text, plain, outer}"
+replace = "{text, plain}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[hyphen-at-the-end]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[hyphen-then-underscore-in-a-fixed-length]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[hyphen-then-underscore]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[underscore-then-hyphen-in-bold]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[words-joined-by-a-hyphen-go-too]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-written-breaks-in-a-key-with-no-end-line"
+label = "a written line break ends a key that lost its end line"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "(?:[\\s>]|\\\\[nr])*+"
+replace = "[\\s>]*+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks-with-no-end-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-skips-a-lone-first-line"
+label = "a key's first line in prose counts as a key"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "                if end == first_line:\n"
+replace = "                if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[begin-line-in-prose]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[both-lines-in-prose]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-skips-placeholders"
+label = "a documented example counts as a token"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "            if _is_placeholder(match.group(token)):\n"
+replace = "            if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[documented-example]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-starts-at-the-token"
+label = "the span of a JWT starts at the word before it"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "            start, end = match.span(token)\n"
+replace = "            start, end = match.span()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_signed_token_after_a_placeholder_word",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-stops-at-the-next-first-line"
+label = "a key that lost its end line takes the end line of the next key"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_EDGE"
+find = "(?P<edge>BEGIN|END)"
+replace = "(?P<edge>END)"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "touch-files-bumps-supersession-revision"
 label = "touch_files rewrites first_indexed_at and indexed_at without advancing the tenant's supersession revision"
 target = "recall/store_mutation.py"
@@ -39240,6 +40869,104 @@ tests = [
     "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[next]",
 ]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "uninstaller-config-published-during-relay-drain"
+label = "a concurrent install can write new hook configuration during relay shutdown"
+target = "recall/claude_code.py"
+symbol = "_write_hook_config"
+find = "with _hook_lifecycle_lock(path), config_write_lock(path, timeout_s=DEFAULT_LOCK_WAIT_S) as acquired:"
+replace = "with config_write_lock(path, timeout_s=DEFAULT_LOCK_WAIT_S) as acquired:"
+tests = ["tests/test_claude_code.py::test_install_cannot_publish_hook_config_while_uninstall_drains"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-drains-with-relay-launches-open"
+label = "uninstall waits for existing relays while a running hook still admits replacements"
+target = "recall_hooks/relay.py"
+symbol = "close_launch_admission"
+find = '''
+        if acquired:
+            path.unlink(missing_ok=True)
+'''
+replace = '''
+        if acquired:
+            pass
+'''
+tests = ["tests/test_claude_code.py::test_uninstall_closes_relay_launches_before_waiting_for_exit"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-empty-legacy-hooks-block-relay-recheck"
+label = "an empty legacy hooks value blocks uninstall before relay shutdown is checked"
+target = "recall/claude_code.py"
+symbol = "uninstall"
+find = '''
+        for event in list(hooks):
+            groups = hooks.get(event, [])
+'''
+replace = '''
+        for event, groups in list(hooks.items()):
+'''
+tests = [
+    "tests/test_claude_code.py::test_uninstall_rechecks_relays_with_legacy_empty_hooks[empty-array]",
+    "tests/test_claude_code.py::test_uninstall_rechecks_relays_with_legacy_empty_hooks[empty-string]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-relay-shutdown-retry"
+label = "a second uninstall ignores a relay whose first shutdown timed out"
+target = "recall_hooks/relay.py"
+symbol = "stop_all"
+find = '''
+    paths.update(path.with_suffix("") for path in entries if path.match(f"{STATE_PREFIX}*.json.stop"))
+'''
+replace = ""
+tests = ["tests/test_claude_code.py::test_uninstall_retries_unconfirmed_relay_shutdown"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-restarts-polling-for-each-retained-relay"
+label = "uninstall retry gives each retained relay a new exit polling window"
+target = "recall_hooks/relay.py"
+symbol = "_stop_state"
+find = '''
+    stopped = _wait_for_exit(pid) if wait_deadline is None else _wait_for_exit(pid, deadline=wait_deadline)
+'''
+replace = '''
+    stopped = _wait_for_exit(pid)
+'''
+tests = ["tests/test_write_time_relay.py::test_uninstall_retry_shares_relay_exit_polling_window"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-retry-rewrites-unchanged-settings"
+label = "a relay shutdown retry backs up and rewrites already clean settings"
+target = "recall/claude_code.py"
+symbol = "uninstall"
+find = "        if hooks_changed:"
+replace = "        if target.exists():"
+tests = ["tests/test_claude_code.py::test_uninstall_retry_preserves_settings_without_recall_hooks"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-unconfirmed-relay-shutdown"
+label = "the hook uninstaller reports success without confirming relay shutdown"
+target = "recall/claude_code.py"
+symbol = "uninstall"
+find = '''
+    if not relays_stopped:
+        raise SystemExit("recall: could not confirm all write-time relays stopped. Retry uninstall to check again.")
+'''
+replace = ""
+tests = [
+    "tests/test_claude_code.py::test_uninstall_reports_unconfirmed_relay_shutdown[timeout]",
+    "tests/test_claude_code.py::test_uninstall_reports_unconfirmed_relay_shutdown[locked]",
+    "tests/test_claude_code.py::test_uninstall_reports_unconfirmed_relay_shutdown[unreadable-state]",
+    "tests/test_claude_code.py::test_uninstall_reports_unconfirmed_relay_shutdown[unreadable-directory]",
+]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "unknown-term-clock-time-begins-inside-a-number"

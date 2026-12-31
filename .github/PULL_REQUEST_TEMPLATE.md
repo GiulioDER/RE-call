@@ -9,6 +9,7 @@
 
 ## Checklist
 
+- [ ] I wrote the implementer brief before coding and verified its scope and evidence on the candidate before opening this PR
 - [ ] I have agreed to `CLA.md` (the Contributor License Agreement) in this pull request or an earlier one
 - [ ] `ruff check .` passes
 - [ ] `python scripts/check` passes for the checks listed in `AGENTS.md`

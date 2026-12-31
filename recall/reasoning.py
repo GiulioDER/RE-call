@@ -494,9 +494,9 @@ def _expand_retrieval(
 
     if provider is None:
         if depth_result is None:
-            return _expansion_unavailable(
-                initial_retrieval, initial_bundle, "expansion_provider_unavailable"
-            )
+            withheld = request.providers.expansion_withheld
+            fallback_reason = "egress_not_allowed" if withheld else "expansion_provider_unavailable"
+            return _expansion_unavailable(initial_retrieval, initial_bundle, fallback_reason)
         return depth_kept()
 
     if request.budget.max_model_calls < 1:

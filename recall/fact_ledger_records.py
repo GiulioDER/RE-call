@@ -16,6 +16,7 @@ from recall.fact_events import (
     fact_identity,
     marker_window,
 )
+from recall.jsonb_values import storage_json
 from recall.provenance_controller import evidence_card_from_payload
 from recall.schema import REDACTION_SESSION_TABLE as REDACTION_SESSION_TABLE
 from recall.types import AtomicFact, fact_redaction_marker, is_redaction_marker, parse_iso_time
@@ -217,7 +218,7 @@ def sqlite_ledger_event(conn: sqlite3.Connection, tenant_id: str, event_id: str)
 
 def queued_json(event: FactEvent) -> str:
     """The snapshot of `event` a `SQLiteMaterializationOutbox` stores."""
-    return json.dumps(_event_to_payload(event), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    return storage_json(_event_to_payload(event))
 
 
 #: Built once: `json.dumps` with an option builds an encoder on every call.
