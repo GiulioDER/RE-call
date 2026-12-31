@@ -7855,6 +7855,30 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "evidence-card-batch-binds-duplicate-row"
+label = "the same evidence card is bound twice in one insert"
+target = "recall/provenance_cards.py"
+symbol = "_put_cards"
+find = "    batch = tuple(unique_cards.values())"
+replace = "    batch = cards"
+tests = [
+    "tests/test_provenance_cards.py::test_put_cards_accepts_one_card_given_in_its_python_and_its_json_form",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "evidence-card-batch-compares-raw-cards"
+label = "a batch refuses one card given in its Python and its JSON form"
+target = "recall/provenance_cards.py"
+symbol = "_put_cards"
+find = "            if _card_json(existing_input) != _card_json(card):"
+replace = "            if existing_input != card:"
+tests = [
+    "tests/test_provenance_cards.py::test_put_cards_accepts_one_card_given_in_its_python_and_its_json_form",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "evidence-card-close-takes-no-lock"
 label = "closing the card store does not wait for a write in progress"
 target = "recall/provenance_cards.py"
@@ -7880,6 +7904,45 @@ db = true
 recorded = "2026-12-16"
 
 [[proof]]
+id = "evidence-card-json-admits-non-finite-numbers"
+label = "a card holding NaN is stored as text JSON does not define"
+target = "recall/provenance_cards.py"
+symbol = "_card_json"
+find = ", allow_nan=False"
+replace = ""
+tests = [
+    "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[sqlite]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "evidence-card-json-reports-unrelated-nonfinite-error"
+label = "a local store reports an unrelated error for a nonfinite card"
+target = "recall/provenance_cards.py"
+symbol = "_card_json"
+find = "    payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))"
+replace = "    try:\n        payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))\n    except ValueError as exc:\n        raise ValueError(\"unrelated card encoding error\") from exc"
+tests = [
+    "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[sqlite]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "evidence-card-json-sorts-raw-keys"
+label = "a fact's integer and string keys are sorted before they become strings"
+target = "recall/provenance_cards.py"
+symbol = "_card_json"
+find = "    payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))"
+replace = "    payload = card.to_payload()"
+tests = [
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-sqlite]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "evidence-card-negative-rowid-blocks-puts"
 label = "a card stored at rowid -1 stops every later card"
 target = "recall/provenance_cards.py"
@@ -7893,6 +7956,36 @@ tests = [
     "tests/test_fact_ledger_deferred_cca.py::test_a_card_stored_at_a_negative_rowid_does_not_stop_the_next[-2-sqlite]",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "evidence-card-postgres-compares-raw-cards"
+label = "PostgreSQL compares the stored card with the card's Python form"
+target = "recall/provenance_cards.py"
+symbol = "_put_cards"
+find = "            if existing_by_id.get(card.card_id) != _card_json(card):"
+replace = "            stored = existing_by_id.get(card.card_id)\n            if stored is None or evidence_card_from_payload(json.loads(stored)) != card:"
+tests = [
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[integer-key]",
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[mixed-keys]",
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[tuple]",
+]
+db = true
+recorded = "2026-12-30"
+
+[[proof]]
+id = "evidence-card-postgres-drops-resolved-row"
+label = "PostgreSQL resolves an existing evidence card as absent after a retry"
+target = "recall/provenance_cards.py"
+symbol = "PostgresEvidenceCardStore.resolve"
+find = "            raise ValueError(\"durable evidence card projection mismatch\")\n        return card"
+replace = "            raise ValueError(\"durable evidence card projection mismatch\")\n        return None"
+tests = [
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[integer-key]",
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[mixed-keys]",
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[tuple]",
+]
+db = true
+recorded = "2026-12-30"
 
 [[proof]]
 id = "evidence-card-replace-by-card-id"
@@ -7931,6 +8024,23 @@ tests = [
     "tests/test_provenance_card_connections.py::test_cards_resolved_under_one_connection_open_it_once",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "evidence-card-sqlite-compares-raw-cards"
+label = "SQLite compares the stored card with the card's Python form"
+target = "recall/provenance_cards.py"
+symbol = "_sqlite_put_cards"
+find = "_card_json(evidence_card_from_payload(json.loads(existing[0]))) != encoded"
+replace = "evidence_card_from_payload(json.loads(existing[0])) != card"
+tests = [
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[integer-key-lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[integer-key-sqlite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-sqlite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[tuple-lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[tuple-sqlite]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "evidence-card-that-cannot-be-built-raises"
@@ -19328,6 +19438,148 @@ find = "        if keep_corpus is None:\n"
 replace = "        if keep_corpus is not None:\n"
 tests = ["tests/test_eval_locomo_run_report.py::test_run_limit_and_unnamed_reranker_and_temporary_workspace"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "logout-absent-keychain-backend"
+label = "logout reports a cleanup failure when the keyring has no backend"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+            except no_backend_error:
+                continue
+'''
+replace = ""
+tests = ["tests/test_hooks_credentials.py::test_logout_treats_an_absent_keychain_backend_as_clean"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-cleanup-before-diagnostics"
+label = "logout reports an earlier cleanup failure before trying to remove the credential cache"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+    cache_failed = False
+    try:
+        token_cache_path(config).unlink(missing_ok=True)
+    except OSError:
+        cache_failed = True
+    for store in sorted(failures):
+        print(f"recall: could not clear the {store}", file=sys.stderr)
+'''
+replace = '''
+    for store in sorted(failures):
+        print(f"recall: could not clear the {store}", file=sys.stderr)
+    cache_failed = False
+    try:
+        token_cache_path(config).unlink(missing_ok=True)
+    except OSError:
+        cache_failed = True
+'''
+tests = ["tests/test_hooks_credentials.py::test_logout_clears_the_cache_when_writing_a_cleanup_diagnostic_fails"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-credential-cache-fixed-diagnostic"
+label = "logout adds extra detail to the cache cleanup diagnostic"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '        print("recall: could not clear the credential cache", file=sys.stderr)'
+replace = '        print("recall: could not clear the credential cache (cleanup failed)", file=sys.stderr)'
+tests = ["tests/test_hooks_credentials.py::test_logout_uses_a_fixed_cache_cleanup_diagnostic"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-credential-cache-removal-failure"
+label = "logout returns success when it cannot remove the credential cache"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = "    if failures or cache_failed:\n"
+replace = "    if failures:\n"
+tests = ["tests/test_hooks_credentials.py::test_logout_reports_credential_cache_removal_failure"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-fallback-cleanup-failure"
+label = "logout reports success when it cannot read or update the fallback credential file"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+        failures.add("fallback credential file")
+'''
+replace = '''
+        pass
+'''
+tests = [
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[read]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[decode]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[shape]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[rewrite]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "logout-keychain-absence-after-noop-delete"
+label = "partial logout claims keychain removal when the backend only confirms absence"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '            print("recall: confirmed at least one keychain entry is absent.", file=out)'
+replace = '            print("recall: removed at least one keychain entry.", file=out)'
+tests = ["tests/test_hooks_credentials.py::test_logout_reports_keychain_absence_after_noop_delete"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-keychain-cleanup-failure"
+label = "logout reports success when the keychain entry could not be cleared or confirmed absent"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '                failures.add("keychain")'
+replace = "                pass"
+tests = [
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[retained]",
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[unverifiable]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "logout-keychain-retained-after-successful-delete"
+label = "logout trusts successful keychain deletion without requiring the entry to be absent"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = "            if not absent:"
+replace = "            if not absent and not deleted:"
+tests = ["tests/test_hooks_credentials.py::test_logout_reports_keychain_entry_retained_after_successful_delete"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-partial-cleanup-progress"
+label = "logout hides confirmed cleanup when another store fails"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+    if failures or cache_failed:
+        if removed_keychain:
+            print("recall: confirmed at least one keychain entry is absent.", file=out)
+        if removed_fallback_entries:
+            print("recall: removed matching entries from the fallback credential file.", file=out)
+        if not cache_failed:
+            print("recall: the credential cache is clear.", file=out)
+        return 1
+'''
+replace = '''
+    if failures or cache_failed:
+        return 1
+'''
+tests = [
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[read]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[decode]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[shape]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[rewrite]",
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[retained]",
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[unverifiable]",
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_entry_retained_after_successful_delete",
+    "tests/test_hooks_credentials.py::test_logout_reports_progress_and_one_diagnostic_per_failed_store",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "lost-chunks-record-has-no-name"
