@@ -2374,6 +2374,39 @@ def test_out_of_window_lessons_follow_bugs_and_share_the_lesson_cap() -> None:
     assert all("outside its validity window" in line for line in spacious[-2:])
 
 
+@pytest.mark.parametrize("prompt", [f"Audit the change to {FILE}.", ""], ids=["named-file", "diff"])
+def test_a_superseded_lesson_follows_the_bugs_its_successor_leads(
+    repo: Path,
+    env: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    prompt: str,
+) -> None:
+    """red_proofs.toml#auditor-brief-superseded-lessons-follow-bugs"""
+    memos = tmp_path / "superseded-lesson"
+    _write_memo(memos, "the-bug", _bug(1))
+    _write_memo(memos, "old-lesson", _lesson(91))
+    _write_memo(memos, "new-lesson", _lesson(92), supersedes="old-lesson")
+    monkeypatch.setenv("RECALL_AUDITOR_MEMOS", str(memos))
+    block = _block(_run(_payload(repo, prompt=prompt), monkeypatch, capsys))
+    lines = [line for line in block.splitlines() if line.startswith(("BUG ", "LESSON "))]
+    assert [line.split()[1] for line in lines] == [_lesson(92)["id"], _bug(1)["id"], _lesson(91)["id"]]
+    assert "(superseded by new-lesson" in lines[-1]
+
+
+@pytest.mark.parametrize("successor", ["new-lesson.md", "<ambiguous>"], ids=["superseded", "ambiguous"])
+def test_a_whole_file_brief_never_leads_with_a_superseded_lesson(successor: str) -> None:
+    """red_proofs.toml#auditor-brief-superseded-lessons-follow-bugs"""
+    bug, lesson = _entry(1, "file_only", None), _lesson(91)
+    entry = {
+        **_entry(91, "exact", "Pool._lease"),
+        "kind": "lesson", "id": lesson["id"], "recall_record": lesson, "superseded_by": successor,
+    }
+    lines = [line for line in _whole([entry, bug], 1).splitlines() if line.startswith(("BUG ", "LESSON "))]
+    assert [line.split()[1] for line in lines] == [bug["id"], lesson["id"]]
+
+
 def test_symbol_matches_survive_a_whole_file_brief_filled_by_severe_bugs() -> None:
     """red_proofs.toml#auditor-brief-symbols-before-file-history"""
     history = [_long_bug(n) for n in range(1, 11)]

@@ -1118,6 +1118,21 @@ tests = ["tests/test_auditor_brief_hook.py::test_the_link_spy_records_only_threa
 recorded = "2026-12-23"
 
 [[proof]]
+id = "auditor-brief-superseded-lessons-follow-bugs"
+label = "a superseded lesson leads the auditor brief"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '(not in_window or entry.get("superseded_by") is not None)'
+replace = "not in_window"
+tests = [
+    "tests/test_auditor_brief_hook.py::test_a_superseded_lesson_follows_the_bugs_its_successor_leads[named-file]",
+    "tests/test_auditor_brief_hook.py::test_a_superseded_lesson_follows_the_bugs_its_successor_leads[diff]",
+    "tests/test_auditor_brief_hook.py::test_a_whole_file_brief_never_leads_with_a_superseded_lesson[superseded]",
+    "tests/test_auditor_brief_hook.py::test_a_whole_file_brief_never_leads_with_a_superseded_lesson[ambiguous]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "auditor-brief-symbols-before-file-history"
 label = "severity takes precedence over a direct symbol match in a whole-file brief"
 target = "recall_hooks/auditor_brief_render.py"
@@ -4286,6 +4301,18 @@ tests = ["tests/test_contract_commands.py::test_new_writes_stubs_the_map_check_r
 recorded = "2026-12-01"
 
 [[proof]]
+id = "contract-preflight-escapes-brief-paths"
+label = "a control character in a brief path reaches the terminal"
+target = "scripts/contract_preflight.py"
+symbol = "_path_list"
+find = "json.dumps(name)"
+replace = "f'\"{name}\"'"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-control]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "contract-preflight-keeps-deleted-and-untracked-paths"
 label = "preflight drops tracked changes, including removed source files"
 target = "scripts/contract_preflight.py"
@@ -4294,6 +4321,59 @@ find = "(tracked + untracked).split"
 replace = "untracked.split"
 tests = ["tests/test_ci_preflight.py::test_preflight_routes_removed_and_untracked_paths"]
 recorded = "2026-12-28"
+
+[[proof]]
+id = "contract-preflight-keeps-short-evidence"
+label = "short honest evidence is refused as an empty phrase"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = "(len(words) == 1 and words.isalpha())"
+replace = "len(words) < 3"
+tests = [
+    "tests/test_ci_preflight.py::test_brief_accepts_short_honest_text[ok]",
+    "tests/test_ci_preflight.py::test_brief_accepts_short_honest_text[digit]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-limits-listed-brief-paths"
+label = "a refusal lists every wrong path"
+target = "scripts/contract_preflight.py"
+symbol = "_path_list"
+find = "ordered[:MAX_LISTED_PATHS]"
+replace = "ordered"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[paths-many]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-matches-empty-phrases-whole"
+label = "evidence that mentions an empty phrase is refused"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = "words not in EMPTY_PHRASES"
+replace = "not any(phrase in words for phrase in EMPTY_PHRASES)"
+tests = [
+    "tests/test_ci_preflight.py::test_brief_accepts_short_honest_text[mentions-not-run]",
+    "tests/test_ci_preflight.py::test_brief_accepts_short_honest_text[mentions-todo]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-names-wrong-brief-paths"
+label = "a refusal does not say which paths are wrong"
+target = "scripts/contract_preflight.py"
+symbol = "_paths_problem"
+find = 'f"{label}: {_path_list(names)}"'
+replace = "label"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-missing]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-extra]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[paths-many]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-control]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "contract-preflight-normalizes-implementer-brief-scope"
@@ -4308,6 +4388,70 @@ replace = """
     scope = scope.strip()
 """
 tests = ["tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[padded-scope]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-a-lone-letter-in-a-brief"
+label = "a single letter passes as an invariant"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = " and not (len(words) == 1 and words.isalpha())"
+replace = ""
+tests = [
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[lone-letter]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-a-missing-brief-path"
+label = "a brief that leaves out a changed path passes"
+target = "scripts/contract_preflight.py"
+symbol = "_paths_problem"
+find = "paths - given"
+replace = "set()"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-missing]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-an-extra-brief-path"
+label = "a brief that lists an unchanged path passes"
+target = "scripts/contract_preflight.py"
+symbol = "_paths_problem"
+find = "given - paths"
+replace = "set()"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-extra]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-bare-punctuation-in-a-brief"
+label = "punctuation alone passes as a scope or as evidence"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = " or not any(char.isalnum() for char in value)"
+replace = ""
+tests = [
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[scope-star]",
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[punctuation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-empty-brief-phrases"
+label = "an empty phrase passes as a check or its evidence"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = "words not in EMPTY_PHRASES"
+replace = "True"
+tests = [
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[check-tbd]",
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[todo]",
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[not-run]",
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[not-applicable]",
+]
 recorded = "2026-12-31"
 
 [[proof]]
@@ -4331,6 +4475,18 @@ find = "return int(bool(skipped))"
 replace = "return 0"
 tests = ["tests/test_ci_preflight.py::test_preflight_fails_when_a_selected_contract_skips"]
 recorded = "2026-12-28"
+
+[[proof]]
+id = "contract-preflight-shows-expected-brief-head"
+label = "a refusal hides the expected commit"
+target = "scripts/contract_preflight.py"
+symbol = "brief_problem"
+find = '; expected "{head}", the brief has {given}'
+replace = ""
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[head-values]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "contract-preflight-verifies-implementer-brief"
