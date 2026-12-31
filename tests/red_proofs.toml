@@ -30611,6 +30611,30 @@ symbol = "review_query"
 find = 'contains_token(query) or _CREDENTIAL.search(query):'
 replace = '_CREDENTIAL.search(query):'
 tests = [
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a GitHub fine-grained token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a GitHub token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Google API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a PyPI API token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Slack token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Stripe secret key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a Voyage API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a private key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[a signed token (JWT)]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an AWS access key id]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an Anthropic API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an OpenAI API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_token_split_by_a_nul_byte[an npm access token]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "review-query-withholds-what-the-shared-rules-read"
+label = "the shared rules take every token without a placeholder for an example"
+target = "recall_rules/__init__.py"
+symbol = "_is_placeholder"
+find = "    return any(marker in matched for marker in PLACEHOLDERS)\n"
+replace = "    return not any(marker in matched for marker in PLACEHOLDERS)\n"
+tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a Google API key]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a PyPI API token]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a Stripe secret key]",
@@ -30618,7 +30642,7 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a signed token (JWT)]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[an npm access token]",
 ]
-recorded = "2026-12-19"
+recorded = "2026-12-31"
 
 [[proof]]
 id = "rewrite-apply-preview-ignores-a-rejection"
