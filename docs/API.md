@@ -878,7 +878,8 @@ leaves a phrase alone when:
   heading, a line of digits, or a line with `<` or `>`. So does text with a wide gap, such as five
   spaces, after its list marker. Some indented prose is left out too, because it looks like code;
 - a block of code or of quoted HTML (`<pre>`, `<code>`, `<q>`, `<blockquote>`) without an end stands before
-  it, also where a sentence only names the mark or the tag, as in "Use the `<code>` tag.";
+  it, also where a sentence only names the mark or the tag, as in "Use the `<code>` tag.". A later block
+  can end it, see the known limits below;
 - people read it two ways: "next Friday", "this week", "a few days ago", "last week" said on a Sunday,
   and "last Monday" said after that week's Monday;
 - a word such as "the", "my", "one", "a" or "very" stands right before "last", where "last" can mean
@@ -977,7 +978,13 @@ Known limits, where a wrong date can be shown:
 - a block of code ends at the first line that begins with its mark, also when the line is indented, begins
   with `>`, or goes on after the mark. So a Markdown example that shows a block of its own is taken to end
   there, and what follows inside it can get a date. The same happens when the first line of a block holds
-  the mark twice, and when a block of quoted HTML holds another one of the same kind;
+  the mark twice, and when a block of quoted HTML holds another one of the same kind. A mark or a tag that a
+  sentence only names, or a block without an end, can also take its end from a later block. A mark that is
+  not repeated on its own line ends at the next line that begins with it, such as the first line of a real
+  block of code. The text of that block, and of later blocks with the same mark, can then get a date. A tag
+  ends at the next end tag of its kind. When that one stands inside a block of another kind, such as a
+  `<blockquote>` that holds `<code>make</code>`, the rest of that block can get a date, and when it is a
+  block of code, so can the text of later blocks with the same mark;
 - where no title names another day, a day above a list counts only in the line right above it, or in the rest
   of that line's sentence, and only when the line ends in a colon. "- Ann shipped it yesterday" gets a date
   under "Notes from Friday's standup", and also when "Bo took the notes." stands after a blank line between
