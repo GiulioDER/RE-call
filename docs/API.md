@@ -878,7 +878,7 @@ leaves a phrase alone when:
   heading, a line of digits, or a line with `<` or `>`. So does text with a wide gap, such as five
   spaces, after its list marker. Some indented prose is left out too, because it looks like code;
 - a block of code or of quoted HTML (`<pre>`, `<code>`, `<q>`, `<blockquote>`) without an end stands before
-  it, also where a sentence only names the mark or the tag, as in "Use the <code> tag.";
+  it, also where a sentence only names the mark or the tag, as in "Use the `<code>` tag.";
 - people read it two ways: "next Friday", "this week", "a few days ago", "last week" said on a Sunday,
   and "last Monday" said after that week's Monday;
 - a word such as "the", "my", "one", "a" or "very" stands right before "last", where "last" can mean
