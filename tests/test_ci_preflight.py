@@ -134,10 +134,16 @@ def test_gate_summary_links_the_first_failed_step():
         pytest.param("head", "head does not match the candidate commit", id="head"),
         pytest.param("evidence", "each check needs observed evidence", id="evidence"),
         pytest.param("dirty", "verify a committed candidate in a clean checkout", id="dirty"),
+        pytest.param(
+            "hidden-untracked", "verify a committed candidate in a clean checkout",
+            id="hidden-untracked",
+        ),
     ],
 )
 def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, change, diagnostic):
-    """red_proofs.toml#contract-preflight-verifies-implementer-brief"""
+    """red_proofs.toml#contract-preflight-verifies-implementer-brief
+    red_proofs.toml#contract-preflight-refuses-hidden-untracked-files
+    """
     repo = tmp_path / "repo"
     repo.mkdir()
 
@@ -171,6 +177,9 @@ def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, cha
         brief["checks"][0]["evidence"] = ""
     elif change == "dirty":
         (repo / "route.py").write_text("pass\npass\n", encoding="utf-8")
+    elif change == "hidden-untracked":
+        git("config", "--file", str(repo / ".git" / "config"), "status.showUntrackedFiles", "no")
+        (repo / "untracked.txt").write_text("local file\n", encoding="utf-8")
     path = tmp_path / "brief.json"
     path.write_text(json.dumps(brief), encoding="utf-8")
     code = preflight.main(["--base", base, "--plan", "--implementer-brief", str(path)], repo)

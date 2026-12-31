@@ -130,7 +130,7 @@ def brief_problem(root: Path, path: Path, head: str, paths: set[str]) -> str | N
         for item in checks
     ):
         return "each check needs observed evidence before the first PR"
-    if subprocess.check_output(["git", "status", "--porcelain"], cwd=root):
+    if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=normal"], cwd=root):
         return "verify a committed candidate in a clean checkout"
     if brief.get("head") != head:
         return "head does not match the candidate commit"
