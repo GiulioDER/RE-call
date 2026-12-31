@@ -1382,12 +1382,8 @@ def test_secret_rule_skips_no_text_that_holds_a_name(text: str) -> None:
         pytest.param('password := "hunter pass" next', "[REDACTED:secret] next", id="walrus"),
         pytest.param("DB_PASSWORD := hunterpass next", "[REDACTED:secret] next", id="walrus-unquoted"),
         pytest.param("DB_PASSWORD ?= hunterpass next", "[REDACTED:secret] next", id="conditional"),
-        pytest.param("DB_PASSWORD += hunterpass next", "[REDACTED:secret] next", id="append"),
         pytest.param('password <- "hunterpass" next', "[REDACTED:secret] next", id="left-arrow"),
         pytest.param("'password' => 'hunterpass', 'user' => 'bob'", "'[REDACTED:secret], 'user' => 'bob'", id="hash-rocket"),
-        pytest.param(f"password => {_KEY} next", "[REDACTED:secret] next", id="hash-rocket-unquoted"),
-        pytest.param('if password == "hunterpass": go', "if [REDACTED:secret] go", id="comparison"),
-        pytest.param("password === 'hunterpass' next", "[REDACTED:secret] next", id="strict-comparison"),
         pytest.param(f"password -> {_KEY} next", "[REDACTED:secret] next", id="arrow"),
         pytest.param(f"password \u2192 {_KEY} next", "[REDACTED:secret] next", id="arrow-sign"),
         pytest.param("**password** := hunterpass next", "**[REDACTED:secret] next", id="marked-label"),
@@ -1398,39 +1394,28 @@ def test_secret_rule_skips_no_text_that_holds_a_name(text: str) -> None:
         pytest.param('"password" := "hunterpass" next', '"[REDACTED:secret] next', id='quoted-name'),
         pytest.param('"password"\t:= "hunterpass" next', '"[REDACTED:secret] next', id='tab-before-the-sign'),
         pytest.param('password :=\n  "hunterpass"\nuser', '[REDACTED:secret]\nuser', id='value-on-the-next-line'),
-        pytest.param('password += 12345678hunter next', '[REDACTED:secret] next', id='append-digits-first'),
-        pytest.param('if token == other: go', 'if [REDACTED:secret] other: go', id='comparison-with-a-name'),
-        pytest.param('token => user next', '[REDACTED:secret] user next', id='arrow-function-or-value'),
-        pytest.param('token => token.trim1(x)', '[REDACTED:secret] token.trim1(x)', id='arrow-function'),
-        pytest.param('token => a1b2c3d4.size >= 3', '[REDACTED:secret] a1b2c3d4.size >= 3', id='arrow-comparison'),
         pytest.param('password :=\r\n  hunterpass', '[REDACTED:secret]', id='walrus-next-line-crlf'),
         pytest.param('password :=\n"hunter pass"', '[REDACTED:secret]', id='walrus-next-line-quoted'),
-        pytest.param('token => abcd1234.hunter789= next', '[REDACTED:secret] next', id='arrow-dotted-token'),
-        pytest.param('password += 12.34hunter next', '[REDACTED:secret] next', id='increment-with-a-fraction'),
         pytest.param("password :=\n'hunter pass'", '[REDACTED:secret]', id='walrus-next-line-single-quoted'),
         pytest.param('password :=\n  hunter== next', '[REDACTED:secret] next', id='walrus-next-line-padded'),
-        pytest.param('token => a1b2c3d4.size == 3', '[REDACTED:secret] a1b2c3d4.size == 3', id='arrow-comparison-equal'),
-        pytest.param('token => a1b2c3d4.size != 3', '[REDACTED:secret] a1b2c3d4.size != 3', id='arrow-comparison-not-equal'),
-        pytest.param('token => a1b2c3d4.size < 3', '[REDACTED:secret] a1b2c3d4.size < 3', id='arrow-comparison-less'),
-        pytest.param('token =>\ta1b2c3d4.size\t== 3', '[REDACTED:secret]\ta1b2c3d4.size\t== 3', id='arrow-comparison-tab'),
         pytest.param('password :=\n  aHVudGVyMjI0Mjg=\nuser', '[REDACTED:secret]\nuser', id='next-line-ends-in-padding'),
         pytest.param('password -> `hunter2242` next', '[REDACTED:secret] next', id='arrow-and-code-value'),
         pytest.param('password := `hunterpass` next', '[REDACTED:secret] next', id='walrus-and-code-value'),
-        pytest.param('token => a1b2c3d4.size>3', '[REDACTED:secret] a1b2c3d4.size>3', id='arrow-comparison-without-blanks'),
         pytest.param('password->"hunterpass" next', '[REDACTED:secret] next', id='arrow-and-quote'),
+        pytest.param('user="a b", password := "$ hunter" next', 'user="a b", [REDACTED:secret] next', id='closed-string-before'),
+        pytest.param("don't set password := '$hunter pass' next", "don't set [REDACTED:secret] next", id='apostrophe-before'),
+        pytest.param('"password" -> "$hunter pass" next', '"[REDACTED:secret] next', id='quoted-name-and-value'),
+        pytest.param('"a\npassword := "$hunter pass" next', '"a\n[REDACTED:secret] next', id='quote-on-the-line-before'),
+        pytest.param('"set password := "hunter pass" next', '"set [REDACTED:secret] next', id='open-quote-and-a-word'),
         pytest.param('password :=\n  aHVudGVyMjI0Mjg=', '[REDACTED:secret]', id='text-ends-in-padding'),
         pytest.param('password :=\n  aHVudGVyMjI0Mjg= \t\nuser', '[REDACTED:secret] \t\nuser', id='padding-then-blanks'),
-        pytest.param('token => a1b2c3d4.size<3', '[REDACTED:secret] a1b2c3d4.size<3', id='arrow-less-without-blanks'),
-        pytest.param('token => a1b2c3d4.size!="b"', '[REDACTED:secret] a1b2c3d4.size!="b"', id='arrow-comparison-with-text'),
-        pytest.param("token => a1b2c3d4.size=='b'", "[REDACTED:secret] a1b2c3d4.size=='b'", id='arrow-comparison-with-quotes'),
-        pytest.param('token => a1b2c3d4.size===other', '[REDACTED:secret] a1b2c3d4.size===other', id='arrow-strict-comparison'),
     ],
 )
 def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str) -> None:
-    """The value is hidden whatever sign stands between it and its name.
+    """The value is hidden after each sign the rule reads between it and its name.
 
-    Proofs: red_proofs.toml#policy-secret-rule-reads-other-separators, #policy-arrow-may-open-a-function,
-    #policy-padding-ends-a-value.
+    Proofs: red_proofs.toml#policy-secret-rule-reads-other-separators, #policy-padding-ends-a-value,
+    #policy-closing-quote-needs-an-open-one, #policy-closing-quote-ends-no-word.
     """
     assert _redact("secret", text) == redacted
 
@@ -1440,10 +1425,14 @@ def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str)
     [
         pytest.param("token -> user, then token \u2192 session", id="arrow-in-prose"),
         pytest.param('TOKEN ?=\nREGISTRY ?= ghcr.io/acme', id='empty-conditional'),
-        pytest.param('token += 1', id='increment'),
+        pytest.param('token += 1; token += ch', id='append'),
+        pytest.param('token -> user\nfor token in tokens: token += line[0]', id='append-beside-an-arrow'),
+        pytest.param('tokens.map((token) => normalizeToken2(token))', id='arrow-function'),
+        pytest.param('The "token ->" operator and the "x" form.', id='sign-in-quotes'),
+        pytest.param('log("set password -> " + name + " changed")', id='sign-at-the-end-of-a-string'),
+        pytest.param("s.startswith('token ->') or s.endswith('x')", id='sign-in-single-quotes'),
         pytest.param('token <- user', id='left-arrow-in-prose'),
         pytest.param('ifdef X\n  TOKEN ?=\n  REGISTRY ?= ghcr.io/acme\nendif', id='empty-indented-conditional'),
-        pytest.param('token += 100 x', id='increment-in-prose'),
         pytest.param('  TOKEN ?=\n  app.name := x', id='empty-conditional-then-dotted'),
         pytest.param('  TOKEN ?=\n  app-name += x', id='empty-conditional-then-hyphen'),
         pytest.param('  TOKEN ?=\n  APP\t= x', id='empty-conditional-then-tab'),
@@ -1453,7 +1442,7 @@ def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str)
         pytest.param('  TOKEN ?=\n  APP+=x', id='empty-conditional-then-append'),
         pytest.param('$this->token->getAuthorizationHeader()', id='member-of-an-object'),
         pytest.param('token->length=5;', id='member-that-is-set'),
-        pytest.param('an empty `TOKEN ?=`, the `token +=` line; (`token ?=`) `token +=`: `token ?=`; `token +=`. Then `token ?=`', id='signs-in-code-marks'),
+        pytest.param('an empty `TOKEN ?=`, the line; (`token ?=`) `token ?=`: `token ?=`; ``token ?=`` | `token ?=`? Then `token ?=`', id='signs-in-code-marks'),
         pytest.param('Rename `token` -> `session_id` in the API.', id='renamed-code-names'),
         pytest.param('the token \u2192 `credentials` field moved', id='arrow-to-a-code-name'),
     ],
@@ -1463,10 +1452,27 @@ def test_secret_rule_takes_no_prose_for_a_separator(text: str) -> None:
 
     Proofs: red_proofs.toml#policy-arrow-needs-a-token-shaped-value, #policy-arrow-to-a-code-name,
     #policy-empty-assignment-keeps-the-next-line, #policy-empty-assignment-keeps-an-indented-setting,
-    #policy-increment-is-no-value, #policy-arrow-of-a-member-is-no-separator,
-    #policy-code-mark-after-a-sign-is-no-value.
+    #policy-arrow-of-a-member-is-no-separator, #policy-closing-quote-is-no-value.
     """
     assert _redact("secret", text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param('token -> user; if token == "@": return', id='comparison'),
+        pytest.param("token -> user; const ok = token === 'if'", id='strict-comparison'),
+        pytest.param('tokens.map(token => normalizeToken2(token))', id='function'),
+        pytest.param("token => typeof token === 'string'", id='function-with-a-comparison'),
+    ],
+)
+def test_secret_rule_reads_no_more_after_a_comparison_or_a_function(text: str) -> None:
+    """A comparison, and `=>` before no quote, are code: the rule reads them as its plain `=` always did.
+
+    Proofs: red_proofs.toml#policy-comparison-is-no-separator, #policy-hash-rocket-needs-a-quoted-value.
+    """
+    plain = {match.span() for match in security_policy._SECRET_ASSIGNMENT.finditer(text)}
+    assert set(security_policy._secret_spans(text)) == plain
 
 
 @pytest.mark.parametrize(
