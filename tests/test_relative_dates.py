@@ -471,12 +471,12 @@ def test_a_time_in_another_sentence_does_not_matter(text: str) -> None:
             id="code-in-the-list",
         ),
         pytest.param("Deploy on 3 May:\n\n```\na\n```\n\n- Ann restarted it yesterday", id="code-between"),
-        pytest.param("Deploy on 3 May:\n\n    make all\n\tmake it\n\n- Ann restarted it yesterday", id="indented-code-between"),
+        pytest.param("Release 1.2:\n\n    make all\n\tmake it\n\n- Ann restarted it yesterday", id="indented-code-between"),
         pytest.param("- Deploy on 3 May:\n\n      make all\n\n  - Ann restarted it yesterday", id="indented-code-in-an-item"),
-        pytest.param("Deploy on 3 May:\n\n    3.12:\n      image: a\n\n- Ann restarted it yesterday", id="time-in-the-code"),
-        pytest.param("## Deploy on 3 May:\n    make all\n\n- Ann restarted it yesterday", id="code-under-a-heading"),
-        pytest.param("## Deploy on 3 May:\n\tmake all\n\tmake it\n\n- Ann restarted it yesterday", id="tabbed-code-under-a-heading"),
-        pytest.param("- ## Deploy on 3 May:\n      make all\n\n  - Ann restarted it yesterday", id="code-under-a-heading-in-an-item"),
+        pytest.param("Release 1.2:\n\n    3.12:\n      image: a\n\n- Ann restarted it yesterday", id="time-in-the-code"),
+        pytest.param("## Release 1.2:\n    make all\n\n- Ann restarted it yesterday", id="code-under-a-heading"),
+        pytest.param("## Release 1.2:\n\tmake all\n\tmake it\n\n- Ann restarted it yesterday", id="tabbed-code-under-a-heading"),
+        pytest.param("- ## Release 1.2:\n      make all\n\n  - Ann restarted it yesterday", id="code-under-a-heading-in-an-item"),
         pytest.param("- Friday:\n  - Ann shipped the parser yesterday", id="item-opens-a-list"),
         pytest.param("Notes for May:\n- Friday:\n  - Ann shipped the parser yesterday", id="item-opens-a-list-in-a-list"),
         pytest.param("  - Friday:\n\t- Ann shipped the parser yesterday", id="item-opens-a-list-tab"),
@@ -515,22 +515,22 @@ def test_a_time_in_another_sentence_does_not_matter(text: str) -> None:
         pytest.param("- Bo is out\n\n    On 3 May:\n\n  - Ann shipped it yesterday", id="paragraph-deeper-than-the-list"),
         pytest.param("- Bo is out\nStandup on 3 May:\n1. Ann shipped it yesterday", id="numbers-right-under-an-item"),
         pytest.param("Standup on 3 May:\n\n    - Bo is\nout\n\n- Ann shipped the parser yesterday", id="lazy-line-in-a-deep-item"),
-        pytest.param("## Standup on 3 May:\n- Ann shipped the parser yesterday", id="heading"),
-        pytest.param("## Standup on 3 May: ##\n- Ann shipped the parser yesterday", id="closed-heading"),
-        pytest.param("Standup on 3 May:\n===\n- Ann shipped the parser yesterday", id="underlined-heading"),
-        pytest.param("Standup on 3 May:\n---\n- Ann shipped the parser yesterday", id="dash-underlined-heading"),
+        pytest.param("## Release 1.2:\n- Ann shipped the parser yesterday", id="heading"),
+        pytest.param("## Release 1.2: ##\n- Ann shipped the parser yesterday", id="closed-heading"),
+        pytest.param("Release 1.2:\n===\n- Ann shipped the parser yesterday", id="underlined-heading"),
+        pytest.param("Release 1.2:\n---\n- Ann shipped the parser yesterday", id="dash-underlined-heading"),
         pytest.param("**Standup on 3 May:**\n- Ann shipped the parser yesterday", id="bold"),
         pytest.param("_Standup on 3 May:_\n- Ann shipped the parser yesterday", id="underscore"),
         pytest.param("Standup on 3 May: \t\n- Ann shipped the parser yesterday", id="blanks-after-the-colon"),
         pytest.param("Standup on 3 May:\u00a0\n- Ann shipped the parser yesterday", id="fixed-blank-after-the-colon"),
         pytest.param("Standup on 3 May:\u2009\n- Ann shipped the parser yesterday", id="thin-blank-after-the-colon"),
-        pytest.param("**Standup on 3 May:\u3000** \n- Ann shipped the parser yesterday", id="wide-blank-after-the-colon"),
+        pytest.param("**Release 1.2:\u3000** \n- Ann shipped the parser yesterday", id="wide-blank-after-the-colon"),
         pytest.param("Friday was calm. The parser:\n- Ann shipped it yesterday", id="sentence-before-in-the-line"),
         pytest.param("Notes from Friday's\nstandup, in short:\n- Ann shipped the parser yesterday", id="wrapped-line"),
         pytest.param("The \"standup\" on 3 May:\n\n- Ann shipped the parser yesterday", id="quotation-in-the-line"),
-        pytest.param("Standup on 3 May:\n\u2022 Bo is out.\n\u2022 Ann shipped the parser yesterday.", id="dots"),
-        pytest.param("Standup on 3 May:\n\u2022Bo is out.\n\u2022Ann shipped the parser yesterday.", id="dots-without-a-blank"),
-        pytest.param("Standup on 3 May:\n\n\u2705 Ann shipped the parser yesterday", id="tick-after-a-blank-line"),
+        pytest.param("Release 1.2:\n\u2022 Bo is out.\n\u2022 Ann shipped the parser yesterday.", id="dots"),
+        pytest.param("Release 1.2:\n\u2022Bo is out.\n\u2022Ann shipped the parser yesterday.", id="dots-without-a-blank"),
+        pytest.param("Release 1.2:\n\n\u2705 Ann shipped the parser yesterday", id="tick-after-a-blank-line"),
         pytest.param("Friday:\n\u2705 Bo is out\n\n\U0001f41b Ann shipped it yesterday", id="emojis-with-a-blank-line-between"),
         pytest.param("Friday:\n\u2014 Bo is out\n\n\u2014 Ann shipped it yesterday", id="dashes-with-a-blank-line-between"),
         pytest.param("Friday:\n... Bo is out\n\n\u2026 Ann shipped it yesterday", id="dots-with-a-blank-line-between"),
@@ -539,13 +539,13 @@ def test_a_time_in_another_sentence_does_not_matter(text: str) -> None:
         pytest.param("Friday:\n**\u2705 Docs are open**\n\n\u2705 Ann shipped it yesterday", id="tick-after-a-bold-item"),
         pytest.param("Friday:\n\u25aa Bo is out\n\n\u25aa Ann shipped it yesterday", id="squares-with-a-blank-line-between"),
         pytest.param("Friday:\n1. Parser\n\n\u25aa Ann shipped it yesterday", id="square-under-a-number-of-the-list"),
-        pytest.param("Standup on 3 May:\n\n\u26a0\ufe0f Bo is out\n\n\u2705 Ann shipped it yesterday", id="two-signs"),
-        pytest.param("Standup on 3 May:\n\n1\ufe0f\u20e3 Ann shipped the parser yesterday", id="number-sign"),
+        pytest.param("Release 1.2:\n\n\u26a0\ufe0f Bo is out\n\n\u2705 Ann shipped it yesterday", id="two-signs"),
+        pytest.param("Release 1.2:\n\n1\ufe0f\u20e3 Ann shipped the parser yesterday", id="number-sign"),
         pytest.param("Standup on 3 May:\n\n-> Ann shipped the parser yesterday", id="arrow"),
-        pytest.param("Standup on 3 May:\n\n[x] Ann shipped the parser yesterday", id="box-without-a-bullet"),
-        pytest.param("Standup on 3 May:\n\na) Bo is out\n\nb) Ann shipped the parser yesterday", id="letters-in-brackets"),
-        pytest.param("Standup on 3 May:\n\nA. Bo is out.\nB. Ann shipped the parser yesterday.", id="capital-letters"),
-        pytest.param("Standup on 3 May:\n\n(1) Bo is out\n\n(12) Ann shipped it yesterday", id="numbers-in-two-brackets"),
+        pytest.param("Release 1.2:\n\n[x] Ann shipped the parser yesterday", id="box-without-a-bullet"),
+        pytest.param("Release 1.2:\n\na) Bo is out\n\nb) Ann shipped the parser yesterday", id="letters-in-brackets"),
+        pytest.param("Release 1.2:\n\nA. Bo is out.\nB. Ann shipped the parser yesterday.", id="capital-letters"),
+        pytest.param("Release 1.2:\n\n(1) Bo is out\n\n(12) Ann shipped it yesterday", id="numbers-in-two-brackets"),
         pytest.param("- Friday:\n  \u2022 Bo is out.\n  \u2022 Ann shipped the parser yesterday.", id="dots-in-an-item"),
         pytest.param("\u2705 Friday:\n- Ann shipped the parser yesterday", id="bullet-under-a-tick"),
         pytest.param("\u2705 Friday:\n1. Ann shipped the parser yesterday", id="number-under-a-tick"),
@@ -566,12 +566,12 @@ def test_a_time_in_another_sentence_does_not_matter(text: str) -> None:
         pytest.param("Standup on 3 May:\n- Bo is out\n\u2705 Ann shipped the parser yesterday", id="tick-right-under-a-bullet"),
         pytest.param("- On 3 May, after the\n  standup:\n  - Ann shipped the parser yesterday", id="day-in-the-first-line-of-an-item"),
         pytest.param("Standup on 3 May,\n\u2014 all of it:\n- Ann shipped the parser yesterday", id="wrapped-at-a-long-dash"),
-        pytest.param("Standup on 3 May:\n:warning: Bo is out.\n:tada: Ann shipped the parser yesterday.", id="emoji-names"),
+        pytest.param("Release 1.2:\n:warning: Bo is out.\n:tada: Ann shipped the parser yesterday.", id="emoji-names"),
         pytest.param("Standup on 3 May:\n**1.** Bo is out.\n**2.** Ann shipped the parser yesterday.", id="bold-numbers"),
         pytest.param("- Bo is out\nNotes from Friday's\nstandup, in short:\n- Ann shipped it yesterday", id="wrapped-line-right-under-an-item"),
         pytest.param("- Friday:\n\U0001f41b Bo is out.\n- 3 May:\n\U0001f680 Cy ate.\n\U0001f41b Ann shipped it yesterday.", id="emojis-under-two-bullets"),
         pytest.param("Standup on 3 May:\n\n1. Bo is out\n\n- Ann shipped the parser yesterday", id="bullet-under-a-number-of-the-list"),
-        pytest.param("Deploy on 3 May:\n\n    make 3.12\n\n- Ann restarted it yesterday", id="number-in-the-code"),
+        pytest.param("Release 1.2:\n\n    make 3.12\n\n- Ann restarted it yesterday", id="number-in-the-code"),
         pytest.param("Standup on 3 May:\n\n\u26a0\ufe0fAnn shipped the parser yesterday", id="sign-without-a-blank"),
         pytest.param("Standup on 3 May:\n\n1.\n\n2. Ann shipped the parser yesterday", id="empty-number"),
         pytest.param("Friday was calm. The parser:\n\u2022 Ann shipped it yesterday", id="dot-in-the-sentence-of-the-line"),
@@ -607,10 +607,10 @@ def test_a_list_under_a_line_that_gives_its_day_is_left_alone(text: str) -> None
         pytest.param("Our plan for May:\n\n---\n\n- We met yesterday.", id="break-between"),
         pytest.param("Our plan for May:\n\n- Bo is out\n\n---\n\n- We met yesterday.", id="break-after"),
         pytest.param("Deploy:\n\n    make all\n\n- We met yesterday.", id="indented-code-under-a-plain-line"),
-        pytest.param("Deploy on 3 May:\n\n   Bo ate.\n\n- We met yesterday.", id="indented-text-between"),
+        pytest.param("Release 1.2:\n\n   Bo ate.\n\n- We met yesterday.", id="indented-text-between"),
         pytest.param("## Deploy\n    make all\n\n- We met yesterday.", id="code-under-a-plain-heading"),
-        pytest.param("## Deploy on 3 May:\n   Bo ate.\n\n- We met yesterday.", id="text-under-a-heading"),
-        pytest.param("Deploy on 3 May:\n\n    make all\n\nBo ate.\n\n- We met yesterday.", id="text-after-indented-code"),
+        pytest.param("## Release 1.2:\n   Bo ate.\n\n- We met yesterday.", id="text-under-a-heading"),
+        pytest.param("Release 1.2:\n\n    make all\n\nBo ate.\n\n- We met yesterday.", id="text-after-indented-code"),
         pytest.param("Bo came on Friday\n\nThe parser:\n- Ann shipped it yesterday", id="time-in-another-paragraph"),
         pytest.param("We ate. Bo came on Friday.\nHe left. The parser:\n- Ann shipped it yesterday", id="time-in-another-line"),
         pytest.param("- Friday:\n- Ann shipped the parser yesterday", id="sibling-with-a-colon"),
@@ -693,7 +693,7 @@ def test_a_list_under_a_line_that_gives_its_day_is_left_alone(text: str) -> None
         pytest.param("Standup on 3 May:\n- Bo is out\n\n<!-- crew -->\n\n- We met yesterday.", id="comment-after"),
         pytest.param("Standup on 3 May:\n- Bo is out\n\n> Cy ate\n\n- We met yesterday.", id="quotation-after"),
         pytest.param("Standup on 3 May:\n- Bo is out\n\n<code>a</code> ran\n\n- We met yesterday.", id="code-after"),
-        pytest.param("Standup on 3 May:\n#1 is done\n-5 degrees\n3.5 km\nWe met.\n\nWe met yesterday.", id="no-items"),
+        pytest.param("Release 1.2:\n#1 is done\n-5 degrees\n3.5 km\nWe met.\n\nWe met yesterday.", id="no-items"),
     ],
 )
 def test_a_list_under_another_line_and_the_text_around_a_list_are_dated(text: str) -> None:
@@ -703,6 +703,139 @@ def test_a_list_under_another_line_and_the_text_around_a_list_are_dated(text: st
     `red_proofs.toml#relative-dates-list-emoji-class`."""
     for form in (text, text.replace("\n", "\r\n")):
         assert [form[item.start:item.end] for item in find_relative_dates(form, SAID)] == ["yesterday"]
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        pytest.param("## 3 May", id="heading"),
+        pytest.param("## 3 May ##", id="closed-heading"),
+        pytest.param("3 May\n-----", id="underlined"),
+        pytest.param("Crew log, 3 May\n===", id="underlined-first-level"),
+        pytest.param("3 May:", id="colon"),
+        pytest.param("3 May", id="only-a-day"),
+        pytest.param("Monday - 3 May", id="only-a-day-with-a-dash"),
+        pytest.param("**Crew, 3 May**", id="bold"),
+        pytest.param("__Crew, 3 May__:", id="bold-colon"),
+        pytest.param("We met Bo. On Monday we agreed:", id="last-sentence"),
+        pytest.param("## Plan for 19 May", id="plan"),
+        pytest.param("## May 3rd", id="month-first"),
+        pytest.param("## Apr. 28", id="month-with-a-stop"),
+        pytest.param("## 28-Apr-2023", id="month-between-dashes"),
+        pytest.param("## 3 of May", id="of"),
+        pytest.param("# 2023-05-03", id="iso"),
+        pytest.param("# 2023-05-03T09:30", id="iso-with-a-time"),
+        pytest.param("## 03.05.2023", id="dots"),
+        pytest.param("## 03.05.23", id="short-year"),
+        pytest.param("## Standup 5/3", id="slash"),
+        pytest.param("## 24/7", id="day-before-month"),
+        pytest.param("## Monday", id="weekday"),
+        pytest.param("## Fri", id="short-weekday"),
+        pytest.param("## Week 18", id="week"),
+        pytest.param("## May 2023", id="month-and-year"),
+        pytest.param("## April, 2023", id="month-comma-year"),
+        pytest.param("## 2023-04", id="year-and-month"),
+        pytest.param("## 04/2023", id="month-slash-year"),
+        pytest.param("## April", id="month"),
+        pytest.param("**April**", id="bold-month"),
+        pytest.param("April:", id="month-colon"),
+        pytest.param("## Wednesday", id="own-weekday-alone"),
+        pytest.param("## Tuesday, 10 May", id="own-day-with-another-weekday"),
+        pytest.param("## 10 May 2022", id="own-day-of-another-year"),
+        pytest.param("## 10 May, notes for Friday", id="own-day-and-another"),
+        pytest.param("## 8-10 May", id="own-day-ends-a-range"),
+        pytest.param("## 8 - 10 May", id="own-day-ends-a-spaced-range"),
+        pytest.param("## May 10-12", id="own-day-opens-a-range"),
+        pytest.param("## 9 and 10 May", id="own-day-of-two"),
+    ],
+)
+def test_text_under_a_title_that_names_another_day_is_left_alone(title: str) -> None:
+    """`red_proofs.toml#relative-dates-title-another-year`, `red_proofs.toml#relative-dates-title-bold-underscores`,
+    `red_proofs.toml#relative-dates-title-dash`, `red_proofs.toml#relative-dates-title-day`,
+    `red_proofs.toml#relative-dates-title-day-before-month`, `red_proofs.toml#relative-dates-title-line`,
+    `red_proofs.toml#relative-dates-title-month`, `red_proofs.toml#relative-dates-title-own-range`,
+    `red_proofs.toml#relative-dates-title-own-spaced-range`, `red_proofs.toml#relative-dates-title-underlined`,
+    `red_proofs.toml#relative-dates-title-weekday-alone`."""
+    text = f"{title}\n\nBo left.\n\nAnn shipped it yesterday."
+    assert _found(text) == []
+    assert _found(text.replace("\n", "\r\n")) == []
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        pytest.param("## 10 May", id="own-day"),
+        pytest.param("# Log 2023-05-10", id="own-iso"),
+        pytest.param("# 2023-05-10T09:30", id="own-iso-with-a-time"),
+        pytest.param("## 10.05.2023", id="own-dots"),
+        pytest.param("## Wednesday, 10 May 2023", id="own-weekday"),
+        pytest.param("## Wed May 10th", id="own-short-weekday"),
+        pytest.param("## 2023-05-10 (10 May)", id="own-day-twice"),
+        pytest.param("## Next steps", id="next"),
+        pytest.param("## Release 1.2", id="version"),
+        pytest.param("## Tests 14/20", id="count"),
+        pytest.param("## May release", id="may-in-a-title"),
+        pytest.param("## April's review", id="name"),
+        pytest.param("May I ask:", id="verb"),
+        pytest.param("For the hike tomorrow, remember:", id="counted-from-the-memo"),
+        pytest.param("We met on Monday. I would check these:", id="day-in-an-earlier-sentence"),
+        pytest.param("We met on 3 May.", id="sentence"),
+        pytest.param("We agreed on the plan for\nFriday.", id="wrapped-sentence"),
+        pytest.param("- 3 May:", id="item"),
+        pytest.param("**Friday:** Bo left.", id="text-after-the-label"),
+    ],
+)
+def test_text_under_another_title_is_dated(title: str) -> None:
+    """`red_proofs.toml#relative-dates-title-count`, `red_proofs.toml#relative-dates-title-item`,
+    `red_proofs.toml#relative-dates-title-last-sentence`, `red_proofs.toml#relative-dates-title-own-day`,
+    `red_proofs.toml#relative-dates-title-own-numbers`, `red_proofs.toml#relative-dates-title-own-weekday`,
+    `red_proofs.toml#relative-dates-title-wrapped-sentence`. The cases that no row names are controls."""
+    text = f"{title}\n\nAnn shipped it yesterday."
+    assert _found(text)[-1:] == [("yesterday", "2023-05-09", "2023-05-09", False)]
+    assert _found(text.replace("\n", "\r\n")) == _found(text)
+
+
+@pytest.mark.parametrize(
+    ("title", "said"), [pytest.param("## Tues 9 May", 9, id="tues"), pytest.param("## Thurs 11 May", 11, id="thurs")]
+)
+def test_the_memos_own_day_is_known_beside_a_longer_short_weekday(title: str, said: int) -> None:
+    """`red_proofs.toml#relative-dates-title-own-day`, `red_proofs.toml#relative-dates-title-own-long-weekday`,
+    `red_proofs.toml#relative-dates-title-own-weekday`."""
+    assert len(_found(f"{title}\n\nAnn shipped it yesterday.", date(2023, 5, said))) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "dates"),
+    [
+        pytest.param("## 3 May\n\n### Parser\n\nAnn shipped it yesterday.", 0, id="lower-heading"),
+        pytest.param("## 3 May\n\n### 10 May\n\nAnn shipped it yesterday.", 0, id="own-day-below"),
+        pytest.param("## 3 May\n\nParser:\n\nAnn shipped it yesterday.", 0, id="label"),
+        pytest.param("## 3 May\n\nBo left.\n\n## Parser\n\nAnn shipped it yesterday.", 1, id="same-level"),
+        pytest.param("### 3 May\n\nBo left.\n\n## Parser\n\nAnn shipped it yesterday.", 1, id="higher-heading"),
+        pytest.param("3 May:\n\nBo left.\n\nParser:\n\nAnn shipped it yesterday.", 0, id="label-after-a-label"),
+        pytest.param("3 May:\n\nBo left.\n\n10 May:\n\nAnn shipped it yesterday.", 1, id="own-day-after-a-label"),
+        pytest.param("3 May:\n\nBo left.\n\n## Parser\n\nAnn shipped it yesterday.", 1, id="heading-after-a-label"),
+        pytest.param("## 3 May\n\nBo left.\n\n## 10 May\n\nAnn shipped it yesterday.", 1, id="own-day-after"),
+        pytest.param("3 May:\n\nBo left.\n\n10 May:\n- Cy is out\n\nAnn shipped it yesterday.", 1, id="own-day-over-a-list"),
+        pytest.param("## 3 May\n\nBo left.\n---\n\nAnn shipped it yesterday.", 0, id="sentence-over-a-rule"),
+        pytest.param("3 May:\n\nWe met on Monday. I would check these:\n\nAnn shipped it yesterday.", 0, id="day-in-an-earlier-sentence"),
+        pytest.param("## 3 May\n\nRun this:\n\n    # install\n    make all\n\nAnn shipped it yesterday.", 0, id="comment-in-indented-code"),
+        pytest.param("## 3 May\n- Ann shipped it yesterday", 0, id="list-under-a-heading"),
+        pytest.param("**3 May**\n- Ann shipped it yesterday", 0, id="list-under-bold"),
+        pytest.param("We met yesterday.\n\n## 3 May\n\nBo left.", 1, id="text-before"),
+        pytest.param("## 3 May\n- Bo is out\n\nAnn shipped it yesterday.", 0, id="text-after-a-list"),
+        pytest.param("Friday:\n- Bo is out\n\nAnn shipped it yesterday.", 1, id="text-after-a-labelled-list"),
+        pytest.param("```\n## 3 May\n```\n\nAnn shipped it yesterday.", 1, id="heading-in-code"),
+    ],
+)
+def test_how_far_a_title_reaches(text: str, dates: int) -> None:
+    """`red_proofs.toml#relative-dates-title-code`, `red_proofs.toml#relative-dates-title-day`,
+    `red_proofs.toml#relative-dates-title-indented`, `red_proofs.toml#relative-dates-title-label`,
+    `red_proofs.toml#relative-dates-title-line`, `red_proofs.toml#relative-dates-title-lower-heading`,
+    `red_proofs.toml#relative-dates-title-over-a-list`, `red_proofs.toml#relative-dates-title-over-a-rule`,
+    `red_proofs.toml#relative-dates-title-own-day`, `red_proofs.toml#relative-dates-title-own-label`,
+    `red_proofs.toml#relative-dates-title-same-level`. The cases that no row names are controls."""
+    assert len(_found(text)) == len(_found(text.replace("\n", "\r\n"))) == dates
 
 
 @pytest.mark.parametrize(

@@ -120,6 +120,19 @@ _LOOSE = re.compile(
     r"|(?P<dash>\u2014)|(?P<dots>\u2026|\.\.))"
 )
 
+_DAY_NUMBER = r"\d{1,2}(?:st|nd|rd|th)?"
+#: A day, a week, or a month with its year, in the title of a section.
+_TITLE_DAY = re.compile(
+    rf"\b(?:(?:{_WEEKDAY})s?|(?-i:Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)|week\s(?:of|\d{{1,2}})"
+    rf"|{_DAY_NUMBER}[\s-](?:of\s)?(?:{_MONTH})|(?:{_MONTH})\.?,?\s(?:{_DAY_NUMBER}|\d{{4}})"
+    r"|\d{4}([-/.])\d{1,2}\1\d{1,2}(?=\b|T\d)|(?:19|20)\d\d-(?:0[1-9]|1[0-2])|\d{1,2}([-/.])\d{1,2}\2\d{4}"
+    r"|\d\d([-/.])\d\d\3\d\d|\d{1,2}/\d{4}|(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])"
+    r"|(?:0?[1-9]|[12]\d|3[01])/(?:0?[1-9]|1[0-2]))(?:\b|(?=T\d))",
+    _FLAGS,
+)
+#: A title that is a month and nothing else. In a longer one, "May" and "April" can be a verb or a name.
+_TITLE_MONTH = re.compile(rf"[\s*_]*(?:{'|'.join(_MONTHS)})[\s*_:]*", _FLAGS)
+
 #: How much text on each side of a phrase its nearest words are looked for in.
 _LOOK = 64
 #: What may stand right before a phrase, and right after it. Anything else (`$`, `=`, `/`, `(` of a
@@ -214,9 +227,12 @@ def find_relative_dates(text: str, said: date) -> tuple[RelativeDate, ...]:
     found = []
     masked = _BLOCK.sub(lambda match: re.sub(r"[^\n]", "`", match.group()), text)
     dated_lists = _dated_lists(masked)
+    dated_sections = _dated_sections(masked, said)
     for start, end in _plain_sentences(masked):
         match = _PHRASE.search(text, start, end)
-        if match is None or bisect(dated_lists, match.start()) % 2 or not _is_plain_phrase(text, match, start, end):
+        if match is None or not _is_plain_phrase(text, match, start, end):
+            continue
+        if any(bisect(turns, match.start()) % 2 for turns in (dated_lists, dated_sections)):
             continue
         resolved = _resolve(match, said)
         if resolved is not None:
@@ -378,6 +394,72 @@ def _dated_lists(text: str) -> list[int]:
             began = start
         above, title = line, bool(line["heading"])
     return turns
+
+
+def _dated_sections(text: str, said: date) -> list[int]:
+    """Where each section under a title that names another day than `said` starts and stops, by turns."""
+    turns: list[int] = []
+    level = 0
+    lines = list(_LINE.finditer(text))
+    for line, below in zip(lines, [*lines[1:], None]):
+        title = line[0].strip()
+        if line["heading"] and _column(line["indent"]) < 4:
+            here, title = line["heading"].count("#"), title.strip("# ")
+        elif line["item"]:
+            continue
+        elif (
+            below and below.start() == line.end() + 1 and re.fullmatch(r"\s*(?:=+|-+)\s*", below[0])
+            and not title.endswith((".", "!", "?"))
+        ):
+            here = 1 if "=" in below[0] else 2
+        elif _stands_as_title(title):
+            here = 7
+            if title.strip("*_").endswith(":"):
+                title = title[max((match.end() for match in _SENTENCE_END.finditer(title)), default=0):]
+                if below and below["item"] and _names_another_day(title, said):
+                    # The list rule leaves this list alone, and the text after the list gets its date.
+                    continue
+            if not _gives_a_title_day(title):
+                continue
+        else:
+            continue
+        if level and here <= level:
+            turns.append(line.start())
+            level = 0
+        if not level and _names_another_day(title, said):
+            turns.append(line.start())
+            level = here
+    return turns
+
+
+def _stands_as_title(line: str) -> bool:
+    """Whether a line that is no heading ends in a colon, is all bold, or holds nothing but a day or a month."""
+    bare = line.strip("*_ ")
+    return (
+        bare.endswith(":")
+        or re.fullmatch(r"(\*\*|__)[^*_]+\1:?", line) is not None
+        or _TITLE_MONTH.fullmatch(line) is not None
+        or not (bare.endswith(".") or _TITLE_DAY.sub("", bare).strip(" ,.:()0123456789-\u2013"))
+    )
+
+
+def _names_another_day(title: str, said: date) -> bool:
+    """Whether `title` names a day, a week or a month, other than the full day `said` with or without its year."""
+    name = _MONTHS[said.month - 1]
+    month, day = rf"{name[:3]}(?:t|{name[3:]})?", rf"0?{said.day}(?:st|nd|rd|th)?"
+    title, found = re.subn(
+        rf"\b(?:{said.year}(?P<cut>[-/.])0?{said.month}(?P=cut){day}|{day}\.0?{said.month}\.{said.year}"
+        rf"|(?:{day}[\s-](?:of\s)?{month}|{month}\.?,?\s{day})(?:,?[\s-]{said.year}|(?!,?[\s-]\d{{4}})))(?:\b|(?=T\d))",
+        "\0", title.replace("_", " "), flags=_FLAGS)
+    if found:
+        weekday = _WEEKDAYS[said.weekday()]
+        title = re.sub(rf"\b(?:{weekday}|{weekday[:3]}(?:s|rs?)?)\b", " ", title, flags=_FLAGS)
+    join = r"(?:\s?[-\u2013/&]\s?|\s(?:and|to)\s)"
+    return _gives_a_title_day(title) or re.search(rf"\d(?:st|nd|rd|th)?{join}\0|\0{join}\d", title) is not None
+
+
+def _gives_a_title_day(title: str) -> bool:
+    return bool(_TITLE_DAY.search(title.replace("_", " ")) or _TITLE_MONTH.fullmatch(title))
 
 
 def _column(before: str) -> int:

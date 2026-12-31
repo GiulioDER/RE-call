@@ -867,6 +867,7 @@ leaves a phrase alone when:
 - it is in a list, and the line right above the list ends in a colon and holds such a sign, itself or in
   the rest of its sentence, as "Standup on 3 May:" over "- Ann shipped the parser yesterday" does; more
   below;
+- it stands under a title that names another day: "## 3 May", "**Monday**" or "## May 2023"; more below;
 - it is a count, and its sentence holds another number or a word such as "about", "over" or "maybe",
   as in "5 or 6 days ago";
 - it is a count right after the word "or", as in "in the nineties or ten years ago";
@@ -937,6 +938,28 @@ This also leaves out correct dates:
   build yesterday" gets no date after "1. Fix the parser", a blank line, and an indented "What may break:"
   with its list.
 
+Text under a title that names another day is left alone, because "yesterday" can mean the day before that day:
+
+- **What a title is.** A heading that begins with "#" or has a line of "=" or "-" right under it, and a line
+  that ends in a colon, is all in bold, or holds nothing but a day. A line that begins like a list item is no
+  title, and neither is a sentence with its full stop over a line of "=" or "-", or a day with a full stop.
+  When a list follows a line with a colon that is no heading, only the rule on lists above applies.
+- **What names another day.** A weekday, a calendar date, "Week 18", a month with its year, or a month and
+  nothing else. The full date of the memo itself does not, when it is written like "10 May", "2023-05-10" or
+  "10.05.2023": said on that day, a phrase gets its date under "## 10 May" and "# Log 2023-05-10", but not
+  under "## Wednesday" or "## May".
+- **How far it reaches.** To the next heading of the same or a higher level. A title that is no heading
+  reaches to the next heading or the next title that names a day, also the day of the memo itself.
+
+This also leaves out correct dates, when the text counts from the day of the memo:
+
+- under a title that is only a plan, such as "## Plan for 19 May";
+- under a lower title in the section of another day or a month: "### Parser" inside "## 3 May", "Parser:"
+  after "3 May:", or "## 10 May" inside "# May 2023";
+- under the memo's own day with slashes ("## 05/10/2023"), whose order cannot be known, with a short year
+  ("## 10.05.23"), or beside another number that can be a day ("## Sprint 4 - 10 May");
+- under words that only look like a day, such as "## Part 1/2", "## Support 24/7" or "## Sun exposure".
+
 So short sentences with one date each, in paragraphs without quotations, are dated best.
 
 Known limits, where a wrong date can be shown:
@@ -944,10 +967,10 @@ Known limits, where a wrong date can be shown:
 - a count of months or years gives one whole calendar month or year, which can end before the day that is
   meant, or begin after it: said on 2023-12-10, "close to a year ago" gets 2022-01-01 to 2022-12-31,
   although it can mean January 2023;
-- a day above a list counts only in the line right above it, or in the rest of that line's sentence, and
-  only when the line ends in a colon. "- Ann shipped it yesterday" gets a date under "Notes from Friday's
-  standup", and also when "Bo took the notes." stands between "Standup on 3 May:" and the list, or
-  between two of its items after a blank line;
+- where no title names another day, a day above a list counts only in the line right above it, or in the rest
+  of that line's sentence, and only when the line ends in a colon. "- Ann shipped it yesterday" gets a date
+  under "Notes from Friday's standup", and also when "Bo took the notes." stands after a blank line between
+  two items of a list under "Standup on 3 May:";
 - some lists under a dated line are not seen as its list, so their items get a date: items with the mark
   and the indent of the line itself ("- Friday:" over "- Ann shipped it yesterday"); a list further left
   than "- Friday:" when that line is indented by four spaces right under plain text; and a list
@@ -965,6 +988,13 @@ Known limits, where a wrong date can be shown:
   came", "✅ Dee shipped it yesterday"). So can a paragraph inside an item of the second list, when the first
   line is indented further than the second: "Dee shipped it yesterday." after "Monday:", "- Ann did it",
   "Friday:", "- Cy came" and a blank line, all indented by two spaces but "Friday:" and "- Cy came";
+- a title names a day only in the forms above, so text gets a date under "## Next steps", "## Release 1.2",
+  "## April plans", "## Jan" and "## Yesterday", under "1. 3 May:" and "📅 3 May:", which begin like an item,
+  and after "Friday: Bo left.", which goes on after its colon. Of a line with a colon only the last sentence
+  counts, so text gets a date after "Standup on Monday. Notes:". Only the line with the colon is read, so text
+  after "On 3 May we met Bo" and "and agreed:" gets one too, and so does text after a blank line under the list
+  of "Standup on 3 May:". A line that ends in a full stop is a sentence and no title, so text gets a date after
+  "3 May." alone on its line and after "Crew log, 3 May." over a line of "=";
 - some marks are not seen, so items with them can get a date: letters or digits in other forms ("1a.",
   "ii.", "1 -", "#1", "[DONE]", "①"), other signs ("ℹ️", ":+1:"), a number right before a word of one letter
   ("2.I left yesterday"), marks such as "a)" or "->" right before a word, and any mark right before a word in
