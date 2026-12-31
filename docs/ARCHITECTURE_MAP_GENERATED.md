@@ -801,8 +801,8 @@ They are observations, not automatic failures.
 | `recall.fact_current_replay` | 3 | 136 |
 | `recall.fact_events` | 3 | 5 |
 | `recall.fact_ledger` | 11 | 140 |
-| `recall.fact_ledger_local` | 6 | 137 |
-| `recall.fact_ledger_records` | 4 | 136 |
+| `recall.fact_ledger_local` | 7 | 137 |
+| `recall.fact_ledger_records` | 5 | 136 |
 | `recall.fact_lock` | 0 | 0 |
 | `recall.fact_observations` | 8 | 130 |
 | `recall.fact_pg` | 0 | 0 |
@@ -853,7 +853,7 @@ They are observations, not automatic failures.
 | `recall.integrations` | 2 | 5 |
 | `recall.integrations.langchain` | 11 | 168 |
 | `recall.integrations.llamaindex` | 11 | 168 |
-| `recall.jsonb_values` | 0 | 0 |
+| `recall.jsonb_values` | 1 | 3 |
 | `recall.lessons` | 6 | 24 |
 | `recall.lineage` | 6 | 20 |
 | `recall.lint` | 7 | 30 |
@@ -863,7 +863,7 @@ They are observations, not automatic failures.
 | `recall.lite.calibration` | 14 | 128 |
 | `recall.lite.calibration_admin` | 8 | 135 |
 | `recall.lite.calibration_serving` | 6 | 88 |
-| `recall.lite.facts` | 12 | 142 |
+| `recall.lite.facts` | 13 | 142 |
 | `recall.lite.graph` | 5 | 89 |
 | `recall.lite.inspect` | 3 | 129 |
 | `recall.lite.memo_requests` | 7 | 58 |
@@ -920,8 +920,8 @@ They are observations, not automatic failures.
 | `recall.provenance_card_hash` | 1 | 4 |
 | `recall.provenance_cards` | 6 | 141 |
 | `recall.provenance_controller` | 11 | 135 |
-| `recall.provenance_json` | 1 | 1 |
-| `recall.provenance_ledger` | 2 | 6 |
+| `recall.provenance_json` | 1 | 4 |
+| `recall.provenance_ledger` | 3 | 6 |
 | `recall.provenance_listing` | 5 | 132 |
 | `recall.provider_metadata` | 0 | 0 |
 | `recall.query_class` | 0 | 0 |

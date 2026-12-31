@@ -11,7 +11,6 @@ the backends apart. Table names and columns are those of the SQLite adapters.
 # ruff: noqa: S608
 from __future__ import annotations
 
-import json
 import sqlite3
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
@@ -50,6 +49,7 @@ from recall.fact_ledger_local import SQLITE_FACT_LEDGER_NO_REPLACE_DDL
 from recall.fact_ledger_records import REDACTION_SESSION_TABLE
 from recall.fact_projection import RetractionPlan
 from recall.fact_events import refuse_foreign_cards
+from recall.jsonb_values import storage_json
 from recall.lite.store import LiteStore
 from recall.observability import get_logger
 from recall.provenance_cards import (
@@ -84,7 +84,7 @@ _log = get_logger("lite.facts")
 
 
 def _json(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    return storage_json(value)
 
 
 def _utc(moment: datetime) -> datetime:
