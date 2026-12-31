@@ -23998,7 +23998,7 @@ recorded = "2026-12-31"
 
 [[proof]]
 id = "relative-dates-fence-length"
-label = "a fence of more than 64 marks closes on itself"
+label = "a fence of 130 marks closes on itself"
 target = "recall/relative_dates.py"
 symbol = "_BLOCK"
 find = "    r\"(?P<fence>`{3,}|~{3,})|<(?P<tag>"
@@ -24024,7 +24024,7 @@ recorded = "2026-12-31"
 
 [[proof]]
 id = "relative-dates-fence-quoted"
-label = "a fence after spaces or quote marks does not end a code block"
+label = "a fence after spaces, tabs or `>` at the start of a line does not end a code block"
 target = "recall/relative_dates.py"
 symbol = "_FENCE_OR_LINE"
 find = "(?P<line>\\n[ \\t>]*)?"
@@ -24161,7 +24161,7 @@ recorded = "2026-12-27"
 
 [[proof]]
 id = "relative-dates-html-end"
-label = "a block of HTML ends where a code block would"
+label = "a closed block of HTML runs to the end of the text"
 target = "recall/relative_dates.py"
 symbol = "_without_blocks"
 find = " if opening[\"fence\"] else opening.end()"

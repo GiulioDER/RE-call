@@ -77,7 +77,7 @@ _COUNT_CHANGED = re.compile(
 _BLOCK = re.compile(
     r"(?P<fence>`{3,}|~{3,})|<(?P<tag>pre|code|blockquote|q)\b.*?(?:</(?P=tag)>|\Z)", re.DOTALL | re.IGNORECASE
 )
-#: A line break, a fence, or a fence that only spaces and `>` part from the line break before it.
+#: A line break, a fence, or a fence that only spaces, tabs and `>` part from the line break before it.
 _FENCE_OR_LINE = re.compile(r"(?P<line>\n[ \t>]*)?(?P<fence>`{3,}|~{3,})|\n")
 _BLANK_LINE = re.compile(r"\n[ \t\r]*\n")
 #: A line indented by four columns counts as code at the start of a paragraph, after a `|` in its
