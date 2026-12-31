@@ -921,7 +921,11 @@ This also leaves out correct dates:
   dashes right under the list does not change this;
 - in a second list with another mark and no line of its own: "- Ann shipped it yesterday" after "Friday:"
   over "1. Bo is out", also after a blank line. A title such as "**1. Parser**" counts as such an item, and
-  "[x]" counts as another mark than "[ ]";
+  "[x]" counts as another mark than "[ ]". So does a divider with spaces in it, such as "--- Parser ---" or
+  "* * *": a list after it without a line of its own, or text right under it, gets no date;
+- in the next item of an outer list, when the dated line follows a blank line and is indented by less than
+  the text of its item: "2. Ann shipped it yesterday" after "1. Topic", a blank line, and "Friday:" over
+  "- Bo is out", both indented by two spaces;
 - in a paragraph that begins like an item, after the list or after a blank line under its first line: "A.
   Smith left yesterday", or "🎉 We shipped it yesterday" after a list of emoji items. Right after that blank
   line `— Ann left yesterday` is left out too. A paragraph that begins with an invisible character or with
@@ -929,7 +933,9 @@ This also leaves out correct dates:
 - in a whole memo that the index stores as one piece, when only an indent after a blank line shows that
   something belongs to such a list: "- Friday:", a blank line, then an indented "- Ann shipped it
   yesterday". The index drops the indent, so the dates cannot be checked, and "We met yesterday" elsewhere
-  in that memo loses its date too.
+  in that memo loses its date too. The lost indent can also hide that a list has ended: "2. We shipped the
+  build yesterday" gets no date after "1. Fix the parser", a blank line, and an indented "What may break:"
+  with its list.
 
 So short sentences with one date each, in paragraphs without quotations, are dated best.
 
@@ -944,16 +950,29 @@ Known limits, where a wrong date can be shown:
   between two of its items after a blank line;
 - some lists under a dated line are not seen as its list, so their items get a date: items with the mark
   and the indent of the line itself ("- Friday:" over "- Ann shipped it yesterday"); a list further left
-  than "- Friday:" when that line is indented by four spaces right under plain text; a list under an item
-  whose day stands above the first wrapped line that is indented by less than the item's text, or not at all
-  ("1. On 3 May we met Bo", then "and agreed:" indented by two spaces; "1️⃣" counts as three characters);
-  and a list under a line with an emoji or an invisible character after its colon;
+  than "- Friday:" when that line is indented by four spaces right under plain text; and a list
+  under a line with an emoji or an invisible character after its colon;
+- a list under a sentence that is wrapped over several lines can get a date when one of the lines is an item
+  or begins like one. The day is not seen when it stands above that line ("Standup on 3 May with Ann and",
+  then "J. Smith:"), or above the first line after it that is indented by less than the item's text, or not
+  at all ("1. On 3 May we met Bo", then "and agreed:" indented by two spaces; "1️⃣" counts as three
+  characters). A line that begins with `–` or `—` hides the day above it only when another line of the
+  sentence follows ("On 3 May we met Bo", `– who was late –`, "and agreed:") or an item stands above it;
+- when a second dated line stands right under the list of a first one, without a blank line between, items of
+  the second list can get a date: after a blank line between two items that begin with an emoji, a long dash
+  or dots ("Monday:", "- Ann did it", "Friday:", "✅ Cy came", a blank line, "✅ Dee shipped it yesterday"),
+  or from an item with the mark of the first line itself ("✅ Monday:", "- Ann did it", "Friday:", "- Cy
+  came", "✅ Dee shipped it yesterday"). So can a paragraph inside an item of the second list, when the first
+  line is indented further than the second: "Dee shipped it yesterday." after "Monday:", "- Ann did it",
+  "Friday:", "- Cy came" and a blank line, all indented by two spaces but "Friday:" and "- Cy came";
 - some marks are not seen, so items with them can get a date: letters or digits in other forms ("1a.",
   "ii.", "1 -", "#1", "[DONE]", "①"), other signs ("ℹ️", ":+1:"), a number right before a word of one letter
-  ("2.I left yesterday"), and marks such as "a)" or "->" right before a word. So can the items under a lone
-  "•";
+  ("2.I left yesterday"), marks such as "a)" or "->" right before a word, and any mark right before a word in
+  bold or italics (`•**Ann** shipped it yesterday`). So can the items under a lone "•";
 - a paragraph inside an item of the list can get a date when a nested item of an earlier list stands right
-  above the dated line, without a blank line between;
+  above the dated line, without a blank line between, or when the dated line is indented further than its
+  list: "Ann shipped it yesterday." after "Standup on 3 May:", both indented by two spaces, with "- Bo is
+  out" at the margin and a blank line between them;
 - an item that begins with an emoji, a long dash or dots after a blank line, in a list that began with
   another kind of mark, is read as a paragraph after the list: "✅ Ann shipped it yesterday" gets a date
   after "Standup on 3 May:", "- Bo is out" and a blank line;
