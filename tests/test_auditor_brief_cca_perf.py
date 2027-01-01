@@ -6,7 +6,12 @@ import json
 from collections.abc import Iterator, Set
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock, call
 
+import pytest
+
+from recall import supersession
+from recall.records import AMBIGUOUS
 from recall.records_files import load_memo_records, match_memo_records
 from recall_hooks import auditor_brief
 
@@ -106,3 +111,56 @@ def test_retracted_candidates_share_one_filename_membership_index(tmp_path: Path
         f"render enumerated {counted.element_visits} filename elements; "
         f"one reusable membership index needs at most {len(names)}"
     )
+
+
+@pytest.mark.parametrize(
+    ("successor", "expected_notice"),
+    [
+        pytest.param(None, "(Lesson cap omitted 3, with unclear supersession)", id="active"),
+        pytest.param("successor.md", "(Lesson cap omitted 3)", id="inactive"),
+    ],
+)
+def test_full_lesson_quota_skips_overflow_window_parsing(
+    monkeypatch: pytest.MonkeyPatch, successor: str | None, expected_notice: str,
+) -> None:
+    """red_proofs.toml#auditor-brief-lesson-overflow-skips-validity-parsing
+
+    red_proofs.toml#auditor-brief-lesson-inactive-overflow-skips-validity-parsing
+    """
+    cap = auditor_brief.MAX_LESSONS
+    anchor = {"file": "example.py", "symbol": "work"}
+    lessons = [
+        {
+            "id": f"example:lesson:{index:02d}",
+            "kind": "lesson",
+            "recall_record": {"date": "2026-10-01", "rule": "Check the lease."},
+            "anchor_match": "exact",
+            "anchor_matches": [{"anchor": anchor, "match": "exact"}],
+            "valid_from": f"2026-10-{index + 1:02d}",
+            "valid_until": None,
+            "superseded_by": successor,
+        }
+        for index in range(cap + 4)
+    ]
+    lessons[-3]["valid_until"] = "2026-10-25"
+    if successor is None:
+        lessons[-2]["superseded_by"] = AMBIGUOUS
+    lessons[-1]["superseded_by"] = "retraction.md"
+    parse_window = Mock(wraps=supersession.parse_window)
+    monkeypatch.setattr(supersession, "parse_window", parse_window)
+
+    block = auditor_brief.render(
+        lessons[::-1], now=datetime(2026, 10, 28, tzinfo=UTC),
+        retraction_files={"retraction.md"},
+    )
+
+    selected = lessons[:cap]
+    lines = block.splitlines()
+    assert [line.split()[1] for line in lines if line.startswith("LESSON ")] == [
+        entry["id"] for entry in selected
+    ]
+    assert lines.count(expected_notice) == 1
+    assert parse_window.call_count == cap
+    assert parse_window.call_args_list == [
+        call(entry["valid_from"], entry["valid_until"]) for entry in selected
+    ]

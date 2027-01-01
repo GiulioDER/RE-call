@@ -1300,6 +1300,80 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "auditor-brief-lesson-cap-from-kind-view"
+label = "lesson selection ignores the cap in the record kind table"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '    lesson_cap = _KIND_VIEW["lesson"][2]'
+replace = '    lesson_cap = MAX_LESSONS'
+tests = ["tests/test_auditor_brief_hook.py::test_brief_uses_the_configured_lesson_cap"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "auditor-brief-lesson-cap-mixed-omissions"
+label = "the brief reports one omission when the cap excludes both in-force and ambiguous lessons"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = 'f"(Lesson cap omitted {omitted_count}{detail})"'
+replace = 'f"(Lesson cap omitted 1{detail})"'
+tests = [
+    "tests/test_auditor_brief_hook.py::test_brief_counts_in_force_and_ambiguous_lesson_overflow",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "auditor-brief-lesson-cap-notice-budget"
+label = "the lesson omission notice pushes the brief past its character cap"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = "        budget -= len(lesson_note) + 1\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[older-ambiguous-and-size-cap]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "auditor-brief-lesson-cap-omissions"
+label = "the brief silently omits matching lessons at the lesson count cap"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = "    if omitted_count:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[newer-ambiguous]",
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[older-ambiguous-and-size-cap]",
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[expired]",
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[in-force]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "auditor-brief-lesson-inactive-overflow-skips-validity-parsing"
+label = "the brief parses superseded lessons even when all remaining lesson slots are held"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = 'if inactive_slots <= 0 or (successor is not None and len(inactive_lessons) >= inactive_slots):'
+replace = 'if inactive_slots <= 0:'
+tests = [
+    "tests/test_auditor_brief_cca_perf.py::test_full_lesson_quota_skips_overflow_window_parsing[inactive]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "auditor-brief-lesson-overflow-skips-validity-parsing"
+label = "the brief parses validity windows for lessons that are already guaranteed to be omitted"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '                omitted_ambiguous |= successor == AMBIGUOUS'
+replace = '''                parse_window(entry.get("valid_from"), entry.get("valid_until"))
+                omitted_ambiguous |= successor == AMBIGUOUS'''
+tests = [
+    "tests/test_auditor_brief_cca_perf.py::test_full_lesson_quota_skips_overflow_window_parsing[active]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "auditor-brief-lessons-before-bugs"
 label = "file history takes the leading slots and crowds out an applicable lesson"
 target = "recall_hooks/auditor_brief_render.py"
