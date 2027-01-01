@@ -23802,6 +23802,18 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-next-line-value-may-start-with-a-symbol"
+label = "an unquoted value on the next line starts with a letter, a digit or `_`"
+target = "recall/security_policy.py"
+symbol = "_VALUE_FOLLOWS"
+find = "\\S|[\\\"'])))"
+replace = "[\\w\\\"']|[\\\"'])))"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[next-line-value-starts-with-a-symbol]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "policy-numbered-token-has-at-most-three-digits"
 label = "a number of four digits after token is read as part of a name"
 target = "recall/security_policy.py"

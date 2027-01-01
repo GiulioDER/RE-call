@@ -132,11 +132,13 @@ under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWO
 after another separator too (`:=`, `?=` and `=>`, see below), the credential of an `Authorization`
 header of any scheme, and the userinfo of a URI.
 
-After `:=` or `?=` the rule reads a value on the same line, and on the next line a quoted one, or an
-indented one that starts with a letter or a digit and does not look like a setting: a name of up to 64
-letters, digits, `_`, `.` or `-`, then `=`, `:=`, `?=` or `+=`, but not `==`. A sign joined to the end
-of the line, as in `APP=`, is taken for the end of a value. So after an empty `TOKEN ?=`, an indented
-line such as `APP=`, `APP: x`, `APP ::= x` or `export APP = x` can lose text at its start. After `=>`
+After `:=` or `?=` the rule reads a value on the same line, and on the next line a quoted one, or most
+indented text that does not look like a setting: a name of up to 64 letters, digits, `_`, `.` or `-`,
+then `=`, `:=`, `?=` or `+=`, but not `==`. A sign joined to the end of the line, as in `APP=`, is taken
+for the end of a value. So after an empty `TOKEN ?=`, an indented line such as `APP=`, `APP: x`,
+`APP ::= x` or `export APP = x` can lose text at its start, and so can an indented comment or command
+line, such as `# set it in the environment` or `@echo done`. A program line such as `token := next()`
+can lose its expression, as `token = next()` can. After `=>`
 the rule reads a quoted value on the same line, and text joined to the sign up to the next blank, `,` or
 `;`: the body of `token=>f(x)` goes, that of `token => f(x)` stays. On the line of any of these signs, a
 quote or code mark followed by a blank or one of `, ; : . ) ] }` may open no value, so a quoted value

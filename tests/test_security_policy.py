@@ -1421,6 +1421,7 @@ def test_secret_rule_skips_no_text_that_holds_a_name(text: str) -> None:
         pytest.param("'password'\t=>\t'zebra4242 pass'", "'[REDACTED:secret]", id='hash-rocket-between-tabs'),
         pytest.param('password :=\r\n  emVicmE0MjQy=\r\nuser', '[REDACTED:secret]\r\nuser', id='next-line-ends-in-padding-crlf'),
         pytest.param('password ?=\n  zebra4242 == x', '[REDACTED:secret] == x', id='next-line-value-before-a-comparison'),
+        pytest.param('password ?=\n  $zebra4242 next', '[REDACTED:secret] next', id='next-line-value-starts-with-a-symbol'),
     ],
 )
 def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str) -> None:
@@ -1429,7 +1430,7 @@ def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str)
     Proofs: red_proofs.toml#policy-secret-rule-reads-other-separators, #policy-padding-ends-a-value,
     #policy-quoted-value-may-start-with-a-symbol, #policy-unmarked-reading-stays-beside-its-rewrite,
     #policy-hash-rocket-may-stand-before-a-tab, #policy-padding-may-end-a-crlf-line,
-    #policy-value-may-stand-before-a-comparison.
+    #policy-value-may-stand-before-a-comparison, #policy-next-line-value-may-start-with-a-symbol.
     """
     assert _redact("secret", text) == redacted
 
