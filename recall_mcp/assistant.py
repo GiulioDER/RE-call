@@ -653,8 +653,8 @@ class AssistantMemos(MemoFolder):
         self, store: LiteStore | PgVectorStore, name: str, memo: str, shadow_store: PgVectorStore | None = None,
         *, withdraw: bool, security_policy: Any, security_context: Any,
     ) -> None:
-        """Refuse, before any write, an erasure of `name`, which `folder_memo` reads as `memo`: when another memory
-        has that name too while the memo is there, and when the caller may not erase the memo."""
+        """Refuse, before any write, an erasure of `name`, read by `folder_memo` as `memo`: when another memory has that
+        name too while the memo is there or is stored at the address typed, and when the caller may not erase the memo."""
         from recall.memory_lifecycle import (
             ErasureNotAuthorized, ErasureRequestInvalid, _erasure_targets, _may_erase_each_by_path, _refused_as_named,
             resolve_erasure_sources,
@@ -662,9 +662,11 @@ class AssistantMemos(MemoFolder):
 
         path, ref, target = self.folder / f"{memo}.md", str(memo_ref(name)), cast(Any, store)
         own, rows, others = self._stored_sources(store, path, shadow_store)
-        full, on_disk = Path(ref).is_absolute(), path.exists()
-        if on_disk or (rows and not full):
+        typed, on_disk = self.index_root / f"{ref}.md", path.exists()
+        linked, full = len(Path(ref).parts) > 1 and typed != path, Path(ref).is_absolute() and typed == path
+        if on_disk or linked or (rows and not full):
             forms = [name, ref, f"{ref}.md", *([] if full else [path.relative_to(self.index_root).as_posix()])]
+            forms += [str(typed), typed.as_uri()] if linked else []
             found = resolve_erasure_sources(target, forms, shadow_store)
             others |= {source for form in forms for source in found.get(form, ())} - own
             listed = sorted(rows | others)
@@ -705,7 +707,7 @@ class AssistantMemos(MemoFolder):
         listed = {source for sources in found.values() for source in sources}
         listed |= memos_recorded_under([store, shadow], [key]).get(key, set())
         own = {*mine, *(source for source in listed if source_location(source) == path.as_posix()
-                        and ("://" not in source or local_path_for(source, resolve=False) == path))}
+                        and (local_path_for(source, resolve=False) if "://" in source else Path(source)) == path)}
         rows = own & {row[0] for each in (store, shadow) if each is not None for row in stored_subject_rows(each, sorted(own))}
 
         def elsewhere(source: str) -> bool:

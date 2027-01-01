@@ -10,6 +10,11 @@
 - A5 a call that keeps the memo because its text is stored under another name has written nothing.
 - A4 the memo's file goes last: a row that arrives while the memo is erased keeps the file, the call fails as
   incomplete, and a repeat finishes.
+- A6 a memory is the memo only when its stored address is written as the memo's path or `file://` URI. One whose
+  address is written in another way is another memory, whatever the address leads to.
+- A7 a path typed through a link asks for the memory stored at that address, where there is one: the call is refused,
+  and the memo is left. With none there it stands for the memo.
+- A8 an address is reported removed only when nothing is stored at it any more.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,7 +31,7 @@ from recall import memory_lifecycle
 from recall.chunk_records import PRUNE_SOURCE_CHUNKS
 from tests.test_assistant_erasure_names import TOOLS, _policy, _tool
 from tests.test_assistant_postgres import promote_local
-from tests.test_exact_address_erasure import COLOUR, KEY, OTHER, SECOND, WALNUT, Memory, kinds, memory as memory
+from tests.test_exact_address_erasure import ALL, COLOUR, KEY, OTHER, SECOND, WALNUT, Memory, kinds, memory as memory
 from tests.test_fact_redaction import CITY
 from tests.test_generations import manager as manager
 from tests.test_stated_facts_postgres import DOOR, body
@@ -215,3 +221,110 @@ def test_a_memory_whose_file_became_a_link_to_the_memo_is_left(memory: Memory, l
     answer = call("recall_withdraw" if tool == "recall_withdraw" else "recall_forget", sources=[memory.by_path])
     assert memory.stored(*both) == [False, True], f"the full path did not erase the memo alone: {answer}"
     assert not answer.startswith("RAISED") and not memory.path.exists(), answer
+
+
+def _link(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        pytest.skip("creating a symlink needs a privilege on Windows")
+
+
+def _through_a_link(memory: Memory, filed: str, *, memo: bool) -> tuple[Path, str]:
+    """A memory of the folder `older`, its `file` being `filed`, whose folder then became a link to the memo folder;
+    the memo itself is stored too if `memo`. The memory's path and its stored address."""
+    other = memory.root / "older/note-0001.md"
+    other.parent.mkdir()
+    other.write_text(f"{WALNUT}\n", encoding="utf-8")
+    memory.path.write_bytes(body(text=COLOUR))
+    if memory.kind == "generation":
+        names = ["garden.md", "older/note-0001.md", *([KEY] if memo else [])]
+        promote_local(memory.generations, memory.root, names, "build-linked")
+        stored = other.as_uri()
+        memory.sql(
+            "UPDATE recall_chunks_v1 SET metadata = metadata || %s::jsonb WHERE tenant_id = %s AND source_uri = %s",
+            json.dumps({"file": filed}), memory.store.tenant, stored,
+        )
+    else:
+        stored = memory.place(str(other), file=filed) and str(other)
+        if memo:
+            memory.remember()
+    other.unlink()
+    other.parent.rmdir()
+    _link(other.parent, memory.path.parent)
+    assert memory.stored(stored, memory.source) == [True, memo], "not the state meant"
+    return other, stored
+
+
+@ALL
+@EACH
+def test_a_memory_whose_address_is_written_otherwise_is_left(memory: Memory, tool: str) -> None:
+    """A6 for an address that reads as the memo's path only when its segments are folded.
+    red_proofs.toml#assistant-memo-owns-an-address-that-folds-to-its-path"""
+    (memory.root / "area/deep").mkdir(parents=True)
+    (memory.root / "area/memos").mkdir()
+    (memory.root / "area" / KEY).write_text(f"{WALNUT}\n", encoding="utf-8")
+    _link(memory.root / "link", memory.root / "area/deep")
+    other = os.path.join(memory.root, "link", "..", "memos", "note-0001.md")
+    memory.path.write_bytes(body(text=COLOUR))
+    memory.remember()
+    memory.place(other, file=KEY)
+    refusal = _by_id(_tool(memory.store), tool)
+    assert memory.stored(other) == [True], f"another memory was erased for the memo: {refusal}"
+    assert refusal.startswith("RAISED ErasureRequestInvalid"), refusal
+    assert (memory.stored(memory.source), memory.path.exists()) == ([True], True), refusal
+
+
+@ALL
+@TOOLS
+@pytest.mark.parametrize("asked", ["full", "short"])
+@pytest.mark.parametrize("on_disk", [True, False], ids=["file", "no-file"])
+def test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory(
+    memory: Memory, on_disk: bool, asked: str, tool: str, field: str
+) -> None:
+    """A7 for a memory filed under its file name alone.
+    red_proofs.toml#assistant-erasure-path-through-a-link-read-as-the-memo
+    red_proofs.toml#assistant-erasure-address-typed-is-not-compared"""
+    other, stored = _through_a_link(memory, "note-0001.md", memo=True)
+    if not on_disk:
+        memory.path.unlink()
+    answer = _tool(memory.store)(tool, sources=[str(other) if asked == "full" else "older/note-0001.md"])
+    assert memory.stored(memory.source, stored) == [True, True], f"the memo was erased for the address typed: {answer}"
+    assert answer.startswith("RAISED ErasureRequestInvalid"), answer
+    assert memory.path.exists() == on_disk, answer
+
+
+@ALL
+@TOOLS
+@pytest.mark.parametrize("asked", ["full", "short"])
+@pytest.mark.parametrize("on_disk", [True, False], ids=["file", "no-file"])
+def test_an_address_that_still_holds_a_memory_is_not_reported_removed(
+    memory: Memory, on_disk: bool, asked: str, tool: str, field: str
+) -> None:
+    """A8 for a memo with no row, with a file or with none, and a memory filed as an index files it.
+    red_proofs.toml#assistant-erasure-address-typed-is-not-compared
+    red_proofs.toml#assistant-erasure-address-typed-is-compared-only-for-a-memo"""
+    other, stored = _through_a_link(memory, "older/note-0001.md", memo=False)
+    if not on_disk:
+        memory.path.unlink()
+    answer = _tool(memory.store)(tool, sources=[str(other) if asked == "full" else "older/note-0001.md"])
+    assert answer.startswith("RAISED ErasureRequestInvalid"), f"a memory still stored was not told of: {answer}"
+    assert (memory.stored(stored), memory.path.exists()) == ([True], on_disk), f"something was erased: {answer}"
+
+
+@ALL
+@TOOLS
+@pytest.mark.parametrize("asked", ["full", "short"])
+def test_a_path_through_a_link_still_stands_for_the_memo(memory: Memory, asked: str, tool: str, field: str) -> None:
+    """A7 and A8 with nothing stored at the address typed. red_proofs.toml#assistant-erasure-memo-is-its-own-rival"""
+    memory.path.write_bytes(body(text=COLOUR))
+    memory.remember()
+    _link(memory.root / "mine", memory.path.parent)
+    typed = str(memory.root / "mine/note-0001.md") if asked == "full" else "mine/note-0001.md"
+    answer = _tool(memory.store)(tool, sources=[typed])
+    assert not answer.startswith("RAISED"), answer
+    said = json.loads(answer)
+    assert (said[field], said["sources_not_found"]) == ([typed], []), answer
+    assert (memory.stored(memory.source), memory.path.exists()) == ([False], False), answer
