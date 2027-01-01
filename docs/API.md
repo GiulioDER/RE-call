@@ -817,8 +817,10 @@ A hit on that memo then carries `dates`:
 }
 ```
 
-`start` and `end` are positions in the hit's `text`, which is returned exactly as stored. A phrase
-has one `date`, or a `first_day` and `last_day`. Nothing else changes: ranking, verdicts, chunk ids,
+`start` and `end` are positions in the text as stored, which is the hit's `text`. They count Unicode
+characters (code points), as Python does. The LangChain and LlamaIndex adapters put a warning in front
+of the text of a hit that is not trusted, so there the positions count from the first character after
+that warning and its line break. A phrase has one `date`, or a `first_day` and `last_day`. Nothing else changes: ranking, verdicts, chunk ids,
 revisions, citations and vectors are the same with the switch on or off, and a passage with no dates
 has no `dates` key. The dates do take room, so a server that packs evidence into a token budget may
 fit fewer passages.
@@ -829,7 +831,7 @@ fit fewer passages.
 | `recall_evidence`, and the prompt built from it | `dates` on an item that has them |
 | `recall_related` | `dates` on an item that has them |
 | `recall search`, `recall demo`, `recall quickstart` and `recall code` | a `dates:` line under a hit that has them; `recall search --evidence` also prints the field |
-| LangChain and LlamaIndex adapters | `recall_dates` in the metadata of a hit that has them; LlamaIndex leaves it out of the text it embeds. `evidence()` and `evidence_prompt()` give `dates` on an item that has them, unless the caller passes its own `policy`, which then decides |
+| LangChain and LlamaIndex adapters | `recall_dates` in the metadata of a hit that has them; LlamaIndex leaves it and `said_at` out of the text it embeds. `evidence()` and `evidence_prompt()` give `dates` on an item that has them, unless the caller passes its own `policy`, which then decides |
 | `EvidencePolicy(relative_dates=True)` | `dates` on the items of `build_evidence_bundle` |
 
 Some surfaces show what memory holds without these dates, even with the switch on: for example
@@ -1062,6 +1064,8 @@ Known limits, where a wrong date can be shown:
 - an item that begins with an emoji, a long dash or dots after a blank line, in a list that began with
   another kind of mark, is read as a paragraph after the list: "✅ Ann shipped it yesterday" gets a date
   after "Standup on 3 May:", "- Bo is out" and a blank line;
+- "last" as a verb can be read as the month, week, year or night before: "Can they last month without pay?"
+  gets the dates of the month before;
 - "last" can also mean final after other words, such as "and" or "to": "our first and last week" and "the
   second to last night" get a date;
 - a word before "last" is not seen when it is in italics, bold or brackets: `the *very* last night` gets a

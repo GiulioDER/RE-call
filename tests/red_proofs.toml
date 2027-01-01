@@ -23646,6 +23646,16 @@ tests = ["tests/test_relative_dates_served.py::test_the_adapters_carry_the_dates
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-adapter-embeds-said-at"
+label = "an adapter puts said_at in the text it embeds"
+target = "recall/integrations/__init__.py"
+symbol = "embedding_excluded_keys"
+find = "    if SAID_AT_KEY in metadata:\n"
+replace = "    if False:\n"
+tests = ["tests/test_relative_dates_served.py::test_the_adapters_do_not_embed_said_at"]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "relative-dates-always-on"
 label = "the switch is ignored"
 target = "recall/relative_dates.py"
@@ -25698,6 +25708,16 @@ tests = [
     "tests/test_relative_dates.py::test_a_phrase_people_read_two_ways_is_left_alone[last-week-said-on-sunday]",
 ]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-unreadable-repeated"
+label = "the warning on a said_at that is no date repeats its value"
+target = "recall/relative_dates.py"
+symbol = "admit_said_at"
+find = '            problem = "it is not a date such as'
+replace = '            problem = f"{value} is not a date such as'
+tests = ["tests/test_relative_dates.py::test_the_warning_does_not_repeat_the_line"]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "relative-dates-utc-day"

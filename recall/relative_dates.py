@@ -206,7 +206,7 @@ def said_day(value: str) -> date:
 
 def admit_said_at(meta: Mapping[str, object], body: str, source: str) -> dict[str, object]:
     """`meta` with its `said_at` kept when it can date the whole of `body`, else dropped with a
-    warning naming `source`. The warning quotes only the `said_at` value, escaped by `repr`."""
+    warning naming `source`. The warning never repeats the `said_at` value."""
     admitted = dict(meta)
     if SAID_AT_KEY not in admitted:
         return admitted
@@ -216,8 +216,8 @@ def admit_said_at(meta: Mapping[str, object], body: str, source: str) -> dict[st
     else:
         try:
             said_day(value)
-        except ValueError as reason:
-            problem = str(reason)
+        except ValueError:
+            problem = "it is not a date such as 2023-05-10, or a time with its offset"
         else:
             if _OTHER_MESSAGE.search(body) is None:
                 return admitted

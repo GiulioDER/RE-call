@@ -1323,8 +1323,8 @@ MAIL_HEADER = "FYI\n\nFrom: Ann\nSent: Monday\nTo: Bo\n\nI came yesterday.\n"
 @pytest.mark.parametrize(
     ("text", "reason"),
     [
-        pytest.param(_memo("said_at: last week"), "expected a date", id="not-a-date"),
-        pytest.param(_memo("said_at: 2023-05-08T10:00:00"), "needs its offset", id="no-offset"),
+        pytest.param(_memo("said_at: last week"), "not a date such as", id="not-a-date"),
+        pytest.param(_memo("said_at: 2023-05-08T10:00:00"), "with its offset", id="no-offset"),
         pytest.param(_memo("said_at: 2023-05-08", "said_at: 2023-05-09"), "more than once", id="twice"),
         pytest.param(_memo("said_at: 2023-05-08", body=REPLY), "another message", id="reply"),
         pytest.param(_memo("said_at: 2023-05-08", body=FORWARD), "another message", id="forward"),
@@ -1338,6 +1338,14 @@ def test_an_unusable_said_at_is_dropped_with_its_reason(
         assert SAID_AT_KEY not in _admitted(text)
     assert "a.md" in caplog.text
     assert reason in caplog.text
+
+
+def test_the_warning_does_not_repeat_the_line(caplog: pytest.LogCaptureFixture) -> None:
+    """`red_proofs.toml#relative-dates-unreadable-repeated`."""
+    with caplog.at_level(logging.WARNING):
+        assert SAID_AT_KEY not in _admitted(_memo("said_at: 2023-05-08 # told to Ann in private"))
+    assert "a.md" in caplog.text
+    assert "Ann" not in caplog.text
 
 
 def test_only_a_top_level_said_at_counts() -> None:

@@ -360,6 +360,12 @@ def test_the_adapters_carry_the_dates_and_do_not_embed_them(monkeypatch: pytest.
     assert RELATIVE_DATES_KEY in embedding_excluded_keys(metadata)
 
 
+def test_the_adapters_do_not_embed_said_at() -> None:
+    """`red_proofs.toml#relative-dates-adapter-embeds-said-at`."""
+    assert SAID_AT_KEY in embedding_excluded_keys({SAID_AT_KEY: "2023-05-10"})
+    assert SAID_AT_KEY not in embedding_excluded_keys({})
+
+
 def test_a_misspelt_switch_is_refused(store: Any, tmp_path: Path) -> None:
     _indexed(store, tmp_path / "mem", "2023-05-10")
     with pytest.raises(ValueError, match=RELATIVE_DATES_ENV):

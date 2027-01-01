@@ -12,7 +12,7 @@ from typing import Any
 
 from recall._env import runtime_environment
 from recall.evidence import EvidencePolicy
-from recall.relative_dates import relative_dates_enabled, served_dates
+from recall.relative_dates import SAID_AT_KEY, relative_dates_enabled, served_dates
 from recall.rule_scope import RULE_SCOPE_KEY
 from recall.types import TrustedHit, TrustedResult
 
@@ -28,12 +28,14 @@ RELATIVE_DATES_KEY = "recall_dates"
 def embedding_excluded_keys(metadata: Mapping[str, object]) -> list[str]:
     """The metadata keys an adapter leaves out of the text its framework embeds.
 
-    A memo's scope and its worked-out dates are for the reader and change no vector, so each is left
-    out where there is one.
+    A memo's scope, its `said_at` and its worked-out dates are for the reader and change no vector, so
+    each is left out where there is one.
     """
     keys = list(UNRENDERED_METADATA_KEYS)
     if RULE_SCOPE_KEY in metadata:
         keys.append(RULE_SCOPE_KEY)
+    if SAID_AT_KEY in metadata:
+        keys.append(SAID_AT_KEY)
     if RELATIVE_DATES_KEY in metadata:
         keys.append(RELATIVE_DATES_KEY)
     return keys
