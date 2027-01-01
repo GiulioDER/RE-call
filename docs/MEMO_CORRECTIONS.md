@@ -132,9 +132,11 @@ The same erasure follows a memo that leaves the index any other way: `recall for
 `recall_forget` tool erase the hashes of every memo they forget, whether or not its file is still on
 disk, and the next index (the server's refresh, `recall lite refresh`, `recall index`) that prunes a
 memo deleted by hand erases them before it deletes the rows. A memo deleted by hand that was never
-indexed is not pruned, so its hashes stay until it is forgotten by name. One case is not covered: on a
-PostgreSQL generation store, the hashes of a memo whose file was deleted by hand before the
-`recall_forget` or `recall_withdraw` call stay in the journal.
+indexed is not pruned, so its hashes stay until it is forgotten by name. A PostgreSQL generation store
+is the exception: there the hashes of a memo go only when `recall_forget`, `recall_withdraw` or
+`recall_forget_memo` erases it by its id or its path while its file is on disk. They stay when the file was
+deleted by hand first, and when the memo is erased by its `file://` address, as `recall forget` and
+`recall withdraw` do in a terminal.
 
 A reservation is not authorship. The ledger records the assistant as author only once its file
 exists, so a file somebody else puts in the folder under a reserved name is never claimed: the

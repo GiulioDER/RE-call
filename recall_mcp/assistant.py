@@ -662,13 +662,15 @@ class AssistantMemos(MemoFolder):
 
         path, ref, target = self.folder / f"{memo}.md", str(memo_ref(name)), cast(Any, store)
         own, rows, others = self._stored_sources(store, path, shadow_store)
-        typed, on_disk = self.index_root / f"{ref}.md", path.exists()
-        linked, full = len(Path(ref).parts) > 1 and typed != path, Path(ref).is_absolute() and typed == path
-        if on_disk or linked or (rows and not full):
-            forms = [name, ref, f"{ref}.md", *([] if full else [path.relative_to(self.index_root).as_posix()])]
-            forms += [str(typed), typed.as_uri()] if linked else []
+        on_disk, full, typed = path.exists(), Path(ref).is_absolute(), self.index_root / Path(ref).parent / path.name
+        by_name = on_disk or bool(rows and not full)
+        key = [] if full else [path.relative_to(self.index_root).as_posix()]
+        forms = [name, ref, f"{ref}.md", *key] if by_name else [name] if full and name not in own else []
+        if len(Path(ref).parts) > 1 and typed.is_absolute() and str(typed) != str(path):
+            forms += [str(typed), typed.as_uri()]
+        if forms:
             found = resolve_erasure_sources(target, forms, shadow_store)
-            others |= {source for form in forms for source in found.get(form, ())} - own
+            others = (others if by_name else set()) | {source for form in forms for source in found.get(form, ())} - own
             listed = sorted(rows | others)
             if others and _may_erase_each_by_path(
                 target, shadow_store, listed, security_policy, security_context, withdraw=withdraw
@@ -693,21 +695,16 @@ class AssistantMemos(MemoFolder):
             raise ErasureRequestInvalid(f"erasure of {name} incomplete: another stored memory holds it. Nothing was erased.")
 
     def _stored_sources(self, store: Any, path: Path, shadow: Any = None) -> tuple[set[str], set[str], set[str]]:
-        """Its full addresses, stored or not; those with rows; the other sources that may hold the memo too."""
-        from recall.fact_retraction import memos_recorded_under, stored_subject_rows
+        """Its two full addresses, stored or not; those with rows; the other sources that may hold the memo too."""
+        from recall.fact_retraction import stored_subject_rows
         from recall.memory_lifecycle import resolve_erasure_sources
-        from recall.object_access import local_path_for
         from recall.uploads import source_location
 
-        key, mine = path.relative_to(self.index_root).as_posix(), [str(path), path.as_uri()]
+        key, own = path.relative_to(self.index_root).as_posix(), {str(path), path.as_uri()}
         # A build files a source under a tail of its path, percent encoded as in its URI.
-        parts = [place.split("/") for place in (path.as_posix(), urlsplit(mine[1]).path)]
+        parts = [place.split("/") for place in (path.as_posix(), urlsplit(path.as_uri()).path)]
         tails = {"/".join(part[n:]) for part in parts for n in range(1, len(part))}
-        found = resolve_erasure_sources(store, [*mine, *tails], shadow)
-        listed = {source for sources in found.values() for source in sources}
-        listed |= memos_recorded_under([store, shadow], [key]).get(key, set())
-        own = {*mine, *(source for source in listed if source_location(source) == path.as_posix()
-                        and (local_path_for(source, resolve=False) if "://" in source else Path(source)) == path)}
+        found = resolve_erasure_sources(store, sorted(tails), shadow)
         rows = own & {row[0] for each in (store, shadow) if each is not None for row in stored_subject_rows(each, sorted(own))}
 
         def elsewhere(source: str) -> bool:

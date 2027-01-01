@@ -794,21 +794,23 @@ id = "assistant-erasure-address-typed-is-compared-only-for-a-memo"
 label = "the address typed is looked for only while the memo itself is there"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos.check_memo_name"
-find = "        if on_disk or linked or (rows and not full):"
-replace = "        if on_disk or (rows and not full):"
+find = "        if len(Path(ref).parts) > 1 and typed"
+replace = "        if by_name and len(Path(ref).parts) > 1 and typed"
 tests = [
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-full-recall_forget-sources_removed-lite]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-full-recall_withdraw-sources_withdrawn-lite]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-short-recall_forget-sources_removed-lite]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-short-recall_withdraw-sources_withdrawn-lite]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-full-recall_forget-sources_removed-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-full-recall_withdraw-sources_withdrawn-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-short-recall_forget-sources_removed-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-short-recall_withdraw-sources_withdrawn-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-full-recall_forget-sources_removed-generation]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-full-recall_withdraw-sources_withdrawn-generation]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-short-recall_forget-sources_removed-generation]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-short-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-full-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-full-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-short-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-short-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-short-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-short-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-short-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-short-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-slash-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-slash-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-slash-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-slash-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-slash-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-slash-recall_withdraw-sources_withdrawn-generation]",
 ]
 recorded = "2027-01-01"
 
@@ -817,29 +819,76 @@ id = "assistant-erasure-address-typed-is-not-compared"
 label = "the address typed is not looked for in the store"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos.check_memo_name"
-find = "            forms += [str(typed), typed.as_uri()] if linked else []\n"
-replace = ""
+find = "            forms += [str(typed), typed.as_uri()]\n"
+replace = "            pass\n"
 tests = [
     "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_forget-sources_removed-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_withdraw-sources_withdrawn-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_forget-sources_removed-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_withdraw-sources_withdrawn-lite]",
     "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_forget-sources_removed-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_withdraw-sources_withdrawn-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_forget-sources_removed-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_withdraw-sources_withdrawn-legacy]",
     "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_withdraw-sources_withdrawn-legacy]",
     "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-slash-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-slash-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-slash-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-slash-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-slash-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-slash-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_forget-sources_removed-legacy]",
     "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_withdraw-sources_withdrawn-legacy]",
     "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_withdraw-sources_withdrawn-generation]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-full-recall_forget-sources_removed-generation]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-full-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-slash-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-slash-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-slash-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-slash-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-slash-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-slash-recall_withdraw-sources_withdrawn-generation]",
     "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-full-recall_forget-sources_removed-generation]",
     "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-full-recall_withdraw-sources_withdrawn-generation]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[file-full-recall_forget-sources_removed-generation]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[file-full-recall_withdraw-sources_withdrawn-generation]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-full-recall_forget-sources_removed-generation]",
-    "tests/test_assistant_exact_addresses.py::test_an_address_that_still_holds_a_memory_is_not_reported_removed[no-file-full-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-full-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-full-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-full-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-full-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-short-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-short-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-short-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-short-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-short-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-short-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-slash-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-slash-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-slash-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-slash-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-slash-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[no-file-slash-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[file-full-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_that_holds_a_memory_is_not_answered_as_not_found[file-full-recall_withdraw-sources_withdrawn-generation]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "assistant-erasure-address-typed-keeps-its-last-separator"
+label = "a path typed with a separator at its end is compared as another address"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "self.index_root / Path(ref).parent / path.name"
+replace = "self.index_root / f\"{ref}.md\""
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-slash-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-slash-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-slash-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-slash-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-slash-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-slash-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-slash-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-slash-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-slash-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-slash-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-slash-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-slash-recall_withdraw-sources_withdrawn-generation]",
 ]
 recorded = "2027-01-01"
 
@@ -1031,19 +1080,61 @@ tests = [
 recorded = "2026-12-31"
 
 [[proof]]
+id = "assistant-erasure-full-path-compared-only-in-its-clean-form"
+label = "a full path is not compared as it was typed once the memo's file is gone"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "[name] if full and name not in own else []"
+replace = "[]"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_is_compared_as_it_was_typed[double-slash-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_is_compared_as_it_was_typed[double-slash-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_is_compared_as_it_was_typed[double-slash-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_is_compared_as_it_was_typed[double-slash-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_is_compared_as_it_was_typed[double-slash-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_is_compared_as_it_was_typed[double-slash-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_is_compared_as_it_was_typed[no-ending-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_is_compared_as_it_was_typed[no-ending-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_is_compared_as_it_was_typed[no-ending-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_is_compared_as_it_was_typed[no-ending-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_is_compared_as_it_was_typed[no-ending-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_is_compared_as_it_was_typed[no-ending-recall_withdraw-sources_withdrawn-generation]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "assistant-erasure-full-path-through-a-link-held-to-the-short-name"
+label = "a full path typed through a link is refused for a memory that only shares the memo's short name"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "path.exists(), Path(ref).is_absolute(), "
+replace = "path.exists(), ref == str(memo_ref(str(path))), "
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_through_a_link_is_answered_as_the_memos_own[file-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_through_a_link_is_answered_as_the_memos_own[file-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_through_a_link_is_answered_as_the_memos_own[no-file-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_through_a_link_is_answered_as_the_memos_own[no-file-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_through_a_link_is_answered_as_the_memos_own[no-file-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_through_a_link_is_answered_as_the_memos_own[no-file-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_through_a_link_is_answered_as_the_memos_own[no-file-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_full_path_through_a_link_is_answered_as_the_memos_own[no-file-recall_withdraw-sources_withdrawn-generation]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "assistant-erasure-id-does-not-ask-for-the-file-name"
 label = "a memo asked for by its id is erased beside a memory filed under its file name"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos.check_memo_name"
-find = ", *([] if full else [path.relative_to(self.index_root).as_posix()])]"
-replace = "]"
+find = "        key = [] if full else [path.relative_to(self.index_root).as_posix()]\n"
+replace = "        key: list[str] = []\n"
 tests = [
     "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-bare-id-recall_forget-sources_removed]",
     "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-bare-id-recall_withdraw-sources_withdrawn]",
     "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-elsewhere-id-recall_forget-sources_removed]",
     "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-elsewhere-id-recall_withdraw-sources_withdrawn]",
 ]
-recorded = "2026-12-31"
+recorded = "2027-01-01"
 
 [[proof]]
 id = "assistant-erasure-link-to-the-memos-file-passed-over"
@@ -1095,8 +1186,8 @@ id = "assistant-erasure-local-uri-not-read-as-its-path"
 label = "a memo's own file:// source counts as another memory"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos._stored_sources"
-find = "        own = {*mine, *(source for source in listed if source_location(source) == path.as_posix()\n                        and (local_path_for(source, resolve=False) if \"://\" in source else Path(source)) == path)}"
-replace = "        own = {str(path)}"
+find = "{str(path), path.as_uri()}\n"
+replace = "{str(path)}\n"
 tests = [
     "tests/test_assistant_erasure_names.py::test_a_generation_of_local_files_knows_the_memo_by_its_path[root-recall_forget-sources_removed]",
     "tests/test_assistant_erasure_names.py::test_a_generation_of_local_files_knows_the_memo_by_its_path[root-recall_withdraw-sources_withdrawn]",
@@ -1129,18 +1220,18 @@ symbol = "AssistantMemos.check_memo_name"
 find = "found.get(form, ())} - own\n"
 replace = "found.get(form, ())}\n"
 tests = [
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[full-recall_forget-sources_removed-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[full-recall_withdraw-sources_withdrawn-lite]",
     "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[short-recall_forget-sources_removed-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[short-recall_withdraw-sources_withdrawn-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[full-recall_forget-sources_removed-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[full-recall_withdraw-sources_withdrawn-legacy]",
     "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[short-recall_forget-sources_removed-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[short-recall_withdraw-sources_withdrawn-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[full-recall_forget-sources_removed-generation]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[full-recall_withdraw-sources_withdrawn-generation]",
     "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[short-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[short-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[short-recall_withdraw-sources_withdrawn-legacy]",
     "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[short-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[slash-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[slash-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[slash-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[slash-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[slash-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_still_stands_for_the_memo[slash-recall_withdraw-sources_withdrawn-generation]",
 ]
 recorded = "2027-01-01"
 
@@ -1149,8 +1240,8 @@ id = "assistant-erasure-memo-judged-by-its-file-alone"
 label = "a memo with rows and no file counts as absent"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos.check_memo_name"
-find = "        if on_disk or linked or (rows and not full):"
-replace = "        if on_disk or linked:"
+find = "        by_name = on_disk or bool(rows and not full)\n"
+replace = "        by_name = on_disk\n"
 tests = [
     "tests/test_assistant_erasure_names.py::test_a_memo_whose_file_is_gone_is_still_told_from_its_namesake[recall_forget-sources_removed]",
     "tests/test_assistant_erasure_names.py::test_a_memo_whose_file_is_gone_is_still_told_from_its_namesake[recall_withdraw-sources_withdrawn]",
@@ -1182,7 +1273,7 @@ id = "assistant-erasure-name-read-without-the-store"
 label = "a name the memo folder knows is erased as its memo whatever else is stored under it"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos.check_memo_name"
-find = "            others |= {source for form in forms for source in found.get(form, ())} - own\n"
+find = "            others = (others if by_name else set()) | {source for form in forms for source in found.get(form, ())} - own\n"
 replace = "            others = set()\n"
 tests = [
     "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001.md-note-0001.md-recall_forget-sources_removed]",
@@ -1195,7 +1286,7 @@ tests = [
     "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[memos/note-0001.md-memos/note-0001.md-recall_withdraw-sources_withdrawn]",
     "tests/test_memo_corrections.py::test_forget_refuses_a_memo_indexed_from_another_path",
 ]
-recorded = "2026-12-31"
+recorded = "2027-01-01"
 
 [[proof]]
 id = "assistant-erasure-names-looked-up-before-they-are-counted"
@@ -1230,7 +1321,7 @@ id = "assistant-erasure-namesake-passed-over-for-the-full-path"
 label = "a memory filed under the memo's name is not counted when the memo is asked for by its full path"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos.check_memo_name"
-find = "            others |= {"
+find = "            others = (others if by_name else set()) | {"
 replace = "            others = {"
 tests = [
     "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-root-False-bare-path-recall_forget-sources_removed]",
@@ -1258,15 +1349,44 @@ tests = [
     "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-memos-False-elsewhere-path-recall_forget-sources_removed]",
     "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-memos-False-elsewhere-path-recall_withdraw-sources_withdrawn]",
 ]
-recorded = "2026-12-31"
+recorded = "2027-01-01"
+
+[[proof]]
+id = "assistant-erasure-namesake-refuses-a-memo-that-is-gone"
+label = "a memo that is gone is refused for a memory that only shares its name, when its path is typed through a link"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "(others if by_name else set()) | {"
+replace = "others | {"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[full-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[full-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[full-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[full-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[full-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[full-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[short-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[short-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[short-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[short-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[short-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[short-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[slash-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[slash-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[slash-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[slash-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[slash-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_finished_erasure_repeated_through_a_link_is_not_found[slash-recall_withdraw-sources_withdrawn-generation]",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "assistant-erasure-one-source-of-the-name-is-the-memo"
 label = "every stored source of the memo's name counts as the memo, whatever address it is"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos._stored_sources"
-find = "        own = {*mine, *(source for source in listed if source_location(source) == path.as_posix()\n                        and (local_path_for(source, resolve=False) if \"://\" in source else Path(source)) == path)}"
-replace = "        own = {*mine, *listed}"
+find = "        found = resolve_erasure_sources(store, sorted(tails), shadow)\n"
+replace = "        found = resolve_erasure_sources(store, sorted(tails), shadow)\n        own |= {source for sources in found.values() for source in sources}\n"
 tests = [
     "tests/test_assistant_erasure_names.py::test_a_memory_in_an_object_store_is_not_taken_for_the_memo[built]",
     "tests/test_assistant_erasure_names.py::test_a_memory_in_an_object_store_is_not_taken_for_the_memo[edited]",
@@ -1302,42 +1422,11 @@ id = "assistant-erasure-only-one-layout-is-looked-up"
 label = "a memory filed under a shorter tail of the memo's path is not looked up"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos._stored_sources"
-find = "[*mine, *tails]"
-replace = "[*mine, key]"
+find = "(store, sorted(tails), shadow)"
+replace = "(store, [key], shadow)"
 tests = [
     "tests/test_assistant_erasure_names.py::test_an_object_store_build_of_the_memo_folder_alone_is_refused_by_every_name[recall_forget-sources_removed]",
     "tests/test_assistant_erasure_names.py::test_an_object_store_build_of_the_memo_folder_alone_is_refused_by_every_name[recall_withdraw-sources_withdrawn]",
-]
-recorded = "2026-12-31"
-
-[[proof]]
-id = "assistant-erasure-path-through-a-link-read-as-the-memo"
-label = "a path typed through a link is read as the memo's own path"
-target = "recall_mcp/assistant.py"
-symbol = "AssistantMemos.check_memo_name"
-find = "        linked, full = len(Path(ref).parts) > 1 and typed != path, Path(ref).is_absolute() and typed == path\n"
-replace = "        linked, full = False, Path(ref).is_absolute()\n"
-tests = [
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_forget-sources_removed-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_withdraw-sources_withdrawn-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-full-recall_forget-sources_removed-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-full-recall_withdraw-sources_withdrawn-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_forget-sources_removed-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_withdraw-sources_withdrawn-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_forget-sources_removed-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_withdraw-sources_withdrawn-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-full-recall_forget-sources_removed-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-full-recall_withdraw-sources_withdrawn-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_forget-sources_removed-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_withdraw-sources_withdrawn-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-full-recall_forget-sources_removed-generation]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-full-recall_withdraw-sources_withdrawn-generation]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_forget-sources_removed-generation]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[file-short-recall_withdraw-sources_withdrawn-generation]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-full-recall_forget-sources_removed-generation]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-full-recall_withdraw-sources_withdrawn-generation]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_forget-sources_removed-generation]",
-    "tests/test_assistant_exact_addresses.py::test_a_path_through_a_link_does_not_erase_the_memo_for_another_memory[no-file-short-recall_withdraw-sources_withdrawn-generation]",
 ]
 recorded = "2027-01-01"
 
@@ -1346,13 +1435,13 @@ id = "assistant-erasure-percent-encoded-name-is-not-looked-up"
 label = "a memory filed percent encoded is not looked up"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos._stored_sources"
-find = "(path.as_posix(), urlsplit(mine[1]).path)"
+find = "(path.as_posix(), urlsplit(path.as_uri()).path)"
 replace = "(path.as_posix(),)"
 tests = [
     "tests/test_assistant_erasure_names.py::test_a_copy_of_a_memo_folder_with_a_space_in_its_name_is_refused_by_every_name[recall_forget-sources_removed]",
     "tests/test_assistant_erasure_names.py::test_a_copy_of_a_memo_folder_with_a_space_in_its_name_is_refused_by_every_name[recall_withdraw-sources_withdrawn]",
 ]
-recorded = "2026-12-31"
+recorded = "2027-01-01"
 
 [[proof]]
 id = "assistant-erasure-policy-asked-about-stored-rows-alone"
@@ -1613,18 +1702,74 @@ id = "assistant-memo-owns-an-address-that-folds-to-its-path"
 label = "a stored address that only folds to the memo's path counts as the memo's own"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos._stored_sources"
-find = "        own = {*mine, *(source for source in listed if source_location(source) == path.as_posix()\n                        and (local_path_for(source, resolve=False) if \"://\" in source else Path(source)) == path)}"
-replace = "        own = {*mine, *(source for source in listed if source_location(source) == path.as_posix()\n                        and (\"://\" not in source or local_path_for(source, resolve=False) == path))}"
+find = "        found = resolve_erasure_sources(store, sorted(tails), shadow)\n"
+replace = "        found = resolve_erasure_sources(store, sorted(tails), shadow)\n        own |= {source for sources in found.values() for source in sources if \"://\" not in source and source_location(source) == path.as_posix()}\n"
 tests = [
-    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[recall_forget-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[recall_withdraw-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[recall_forget_memo-lite]",
-    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[recall_forget-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[recall_withdraw-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[recall_forget_memo-legacy]",
-    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[recall_forget-generation]",
-    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[recall_withdraw-generation]",
-    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[recall_forget_memo-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[another-file-recall_forget-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[another-file-recall_forget-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[another-file-recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[another-file-recall_withdraw-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[another-file-recall_withdraw-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[another-file-recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[another-file-recall_forget_memo-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[another-file-recall_forget_memo-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[another-file-recall_forget_memo-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[the-memo-recall_forget-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[the-memo-recall_forget-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[the-memo-recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[the-memo-recall_withdraw-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[the-memo-recall_withdraw-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[the-memo-recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[the-memo-recall_forget_memo-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[the-memo-recall_forget_memo-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_address_is_written_otherwise_is_left[the-memo-recall_forget_memo-generation]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "assistant-memo-owns-another-spelling-of-its-uri"
+label = "a memory stored under another spelling of the memo's file:// address is erased as the memo"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "        found = resolve_erasure_sources(store, sorted(tails), shadow)\n"
+replace = "        from recall.object_access import local_path_for\n        found = resolve_erasure_sources(store, sorted(tails), shadow)\n        own |= {source for sources in found.values() for source in sources\n                if \"://\" in source and local_path_for(source, resolve=False) == path}\n"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[fragment-recall_forget-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[fragment-recall_forget-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[fragment-recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[fragment-recall_withdraw-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[fragment-recall_withdraw-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[fragment-recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[fragment-recall_forget_memo-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[fragment-recall_forget_memo-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[fragment-recall_forget_memo-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[query-recall_forget-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[query-recall_forget-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[query-recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[query-recall_withdraw-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[query-recall_withdraw-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[query-recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[query-recall_forget_memo-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[query-recall_forget_memo-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[query-recall_forget_memo-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[host-recall_forget-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[host-recall_forget-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[host-recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[host-recall_withdraw-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[host-recall_withdraw-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[host-recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[host-recall_forget_memo-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[host-recall_forget_memo-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[host-recall_forget_memo-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[percent-recall_forget-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[percent-recall_forget-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[percent-recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[percent-recall_withdraw-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[percent-recall_withdraw-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[percent-recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[percent-recall_forget_memo-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[percent-recall_forget_memo-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_at_another_spelling_of_the_memos_uri_is_left[percent-recall_forget_memo-generation]",
 ]
 recorded = "2027-01-01"
 
@@ -1633,8 +1778,8 @@ id = "assistant-memo-owns-what-a-link-leads-to"
 label = "a memory whose file or folder was replaced by a link to the memo is erased as the memo"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos._stored_sources"
-find = "        own = {*mine, *(source for source in listed if source_location(source) == path.as_posix()\n                        and (local_path_for(source, resolve=False) if \"://\" in source else Path(source)) == path)}"
-replace = "        own = {*mine, *(source for source in listed if source_location(source) == path.as_posix())}"
+find = "        found = resolve_erasure_sources(store, sorted(tails), shadow)\n"
+replace = "        found = resolve_erasure_sources(store, sorted(tails), shadow)\n        own |= {source for sources in found.values() for source in sources if \"://\" in source and source_location(source) == path.as_posix()}\n"
 tests = [
     "tests/test_assistant_exact_addresses.py::test_a_memory_whose_file_became_a_link_to_the_memo_is_left[file-recall_forget-generation]",
     "tests/test_assistant_exact_addresses.py::test_a_memory_whose_file_became_a_link_to_the_memo_is_left[file-recall_withdraw-generation]",
