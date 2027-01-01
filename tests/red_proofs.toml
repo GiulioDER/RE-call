@@ -22696,6 +22696,20 @@ tests = ["tests/test_validity_instants.py::test_a_supersession_between_ticks_nev
 recorded = "2026-12-05"
 
 [[proof]]
+id = "policy-arrow-is-no-separator"
+label = "an arrow before a quote is read as an assignment"
+target = "recall/security_policy.py"
+symbol = "_OTHER_SEPARATOR"
+find = "r\"|=>(?="
+replace = "r\"|[-=]>(?="
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-in-a-joined-string]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-in-prose]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-of-a-json-column]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "policy-auth-credential-runs-to-a-delimiter"
 label = "a header credential stops at the first character outside token68"
 target = "recall/security_policy.py"
@@ -22854,6 +22868,38 @@ tests = ["tests/test_security_policy.py::test_a_classification_that_is_a_list_is
 recorded = "2026-12-29"
 
 [[proof]]
+id = "policy-closing-quote-is-no-value"
+label = "the quote that closes a string opens a value"
+target = "recall/security_policy.py"
+symbol = "_OTHER_SEPARATOR"
+find = "(?![ \\t]*[\\\"'`](?:[\\s,;:.)\\]}]|\\Z))"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-at-the-end-of-a-string]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-before-a-joined-name]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-before-each-closing-mark]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-before-punctuation]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-between-blanks]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-in-a-prefixed-string]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-in-quotes]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-in-single-quotes]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[signs-in-code-marks]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "policy-closing-quote-may-follow-a-tab"
+label = "a closing quote after a tab opens a value"
+target = "recall/security_policy.py"
+symbol = "_OTHER_SEPARATOR"
+find = "(?![ \\t]*[\\\"'`]"
+replace = "(?![ ]*[\\\"'`]"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-and-tab-at-the-end-of-a-string]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "policy-code-label-needs-a-token-shaped-value"
 label = "a code label in prose costs the word after it"
 target = "recall/security_policy.py"
@@ -22864,6 +22910,21 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_markup[code-label-in-prose]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-comparison-is-no-separator"
+label = "a comparison and an increment are read as assignments"
+target = "recall/security_policy.py"
+symbol = "_ASSIGNMENT_SIGN"
+find = "_ASSIGNMENT_SIGN = r\"[:?]=\""
+replace = "_ASSIGNMENT_SIGN = r\"(?:[:?+]=|={2,3})\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_no_more_after_a_comparison_or_a_function[comparison]",
+    "tests/test_security_policy.py::test_secret_rule_reads_no_more_after_a_comparison_or_a_function[function-with-a-comparison]",
+    "tests/test_security_policy.py::test_secret_rule_reads_no_more_after_a_comparison_or_a_function[strict-comparison]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[append]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "policy-content-digest-follows-the-rules"
@@ -22918,6 +22979,18 @@ tests = [
     "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-url-query-chain-then-semicolon]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-credential-word-check-is-bounded"
+label = "the check for a credential word reads all the text before each sign"
+target = "recall/security_policy.py"
+symbol = "_follows_a_credential_word"
+find = "text[max(0, at - _NAME_REACH) : at]"
+replace = "text[:at]"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_scans_signs_after_no_credential_word_in_linear_time[signs]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "policy-credential-words-in-use"
@@ -23356,6 +23429,48 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "policy-empty-assignment-keeps-an-indented-setting"
+label = "an indented setting is the value of the one above"
+target = "recall/security_policy.py"
+symbol = "_VALUE_FOLLOWS"
+find = "(?![\\w.-]{1,64}(?:[ \\t]+[:?+]?=(?!=)|[:?+]?=(?!=|[ \\t]*(?:\\r?\\n|\\Z))))"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-append]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-conditional]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-dotted]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-equals]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-hyphen]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-tab]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-walrus]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-indented-conditional]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "policy-empty-assignment-keeps-the-next-line"
+label = "an empty setting takes its value from the next line"
+target = "recall/security_policy.py"
+symbol = "_OTHER_SEPARATOR"
+find = "_ASSIGNMENT_SIGN + _VALUE_FOLLOWS\n"
+replace = "_ASSIGNMENT_SIGN\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-in-a-joined-string]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-in-prose]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[arrow-of-a-json-column]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-append]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-conditional]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-dotted]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-equals]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-hyphen]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-tab]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-walrus]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-indented-conditional]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "policy-empty-assignment-reads-one-link"
 label = "each label of a chain scans the whole chain for its empty end"
 target = "recall/security_policy.py"
@@ -23485,6 +23600,43 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[sessiontoken]",
 ]
 recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-hash-rocket-may-stand-before-a-tab"
+label = "a tab after `=>` hides the value from the rule"
+target = "recall/security_policy.py"
+symbol = "_OTHER_SEPARATOR"
+find = "=>(?=[ \\t]*"
+replace = "=>(?=[ ]*"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[hash-rocket-between-tabs]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "policy-hash-rocket-needs-a-quoted-value"
+label = "the body of an arrow function is a value"
+target = "recall/security_policy.py"
+symbol = "_OTHER_SEPARATOR"
+find = "=>(?=[ \\t]*[\\\"'])"
+replace = "=>"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_no_more_after_a_comparison_or_a_function[function-with-a-comparison]",
+    "tests/test_security_policy.py::test_secret_rule_reads_no_more_after_a_comparison_or_a_function[function]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "policy-hash-rocket-value-is-on-its-line"
+label = "a quoted text on the line after `=>` is a value"
+target = "recall/security_policy.py"
+symbol = "_OTHER_SEPARATOR"
+find = "=>(?=[ \\t]*"
+replace = "=>(?=\\s*"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_no_more_after_a_comparison_or_a_function[function-with-its-body-on-the-next-line]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "policy-keyboard-key-is-a-letter-or-digit"
@@ -23851,7 +24003,7 @@ recorded = "2026-12-30"
 id = "policy-name-may-follow-two-underscores"
 label = "a name after two underscores is not read"
 target = "recall/security_policy.py"
-symbol = "_SECRET_PATTERN"
+symbol = "_NAME_AT_WORD"
 find = "|(?<=\\b__)"
 replace = ""
 tests = [
@@ -23863,13 +24015,25 @@ recorded = "2026-12-30"
 id = "policy-name-may-follow-underscores"
 label = "a leading underscore hides the name"
 target = "recall/security_policy.py"
-symbol = "_SECRET_PATTERN"
+symbol = "_NAME_AT_WORD"
 find = "(?:\\b|(?<=\\b_)|(?<=\\b__))"
 replace = "\\b"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_a_name_after_a_leading_underscore",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-next-line-value-may-start-with-a-symbol"
+label = "an unquoted value on the next line starts with a letter, a digit or `_`"
+target = "recall/security_policy.py"
+symbol = "_VALUE_FOLLOWS"
+find = "\\S|[\\\"'])))"
+replace = "[\\w\\\"']|[\\\"'])))"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[next-line-value-starts-with-a-symbol]",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "policy-numbered-token-has-at-most-three-digits"
@@ -23896,6 +24060,32 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[word-numbered-by-year]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-padding-ends-a-value"
+label = "a value that ends in padding is the name of a setting"
+target = "recall/security_policy.py"
+symbol = "_VALUE_FOLLOWS"
+find = "[:?+]?=(?!=|[ \\t]*(?:\\r?\\n|\\Z))"
+replace = "[:?+]?=(?!=)"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[next-line-ends-in-padding]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[padding-then-blanks]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[text-ends-in-padding]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "policy-padding-may-end-a-crlf-line"
+label = "a value whose padding ends a CRLF line is the name of a setting"
+target = "recall/security_policy.py"
+symbol = "_VALUE_FOLLOWS"
+find = "[ \\t]*(?:\\r?\\n|\\Z)"
+replace = "[ \\t]*(?:\\n|\\Z)"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[next-line-ends-in-padding-crlf]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "policy-pass-after-a-service-is-a-password"
@@ -24117,6 +24307,22 @@ find = "_QUOTED = r\"(?![\\\"']\" + _CREDENTIAL_NAME + r\"[\\\"']\\s*[:=])\" + _
 replace = "_QUOTED = _QUOTED_TEXT"
 tests = ["tests/test_security_policy.py::test_secret_value_ends_before_a_quoted_label[after-an-empty-inner-value]"]
 recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-quoted-value-may-start-with-a-symbol"
+label = "a quote with a symbol after it closes a string"
+target = "recall/security_policy.py"
+symbol = "_OTHER_SEPARATOR"
+find = "[\\\"'`](?:[\\s,;:.)\\]}]|\\Z))"
+replace = "[\\\"'`](?!\\w))"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[apostrophe-before]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[closed-setting-before]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[closed-string-before]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[open-quote-before]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[quoted-name-and-value]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "policy-redaction-applies-a-repeated-name-again"
@@ -24364,7 +24570,7 @@ id = "policy-rules-version-covers-bare-tokens"
 label = "the bare token reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 6"
+find = "_REDACTION_RULES_VERSION = 7"
 replace = "_REDACTION_RULES_VERSION = 5"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[bare-token]",
@@ -24376,7 +24582,7 @@ id = "policy-rules-version-covers-label-markup"
 label = "the label markup reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 6"
+find = "_REDACTION_RULES_VERSION = 7"
 replace = "_REDACTION_RULES_VERSION = 3"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[marked-label]",
@@ -24384,11 +24590,23 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-rules-version-covers-separators"
+label = "the separator reading ships under the old rules version"
+target = "recall/security_policy.py"
+symbol = "_REDACTION_RULES_VERSION"
+find = "_REDACTION_RULES_VERSION = 7"
+replace = "_REDACTION_RULES_VERSION = 6"
+tests = [
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[separator]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "policy-rules-version-covers-the-wider-names"
 label = "the wider names ship under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 6"
+find = "_REDACTION_RULES_VERSION = 7"
 replace = "_REDACTION_RULES_VERSION = 4"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[camel-case-name]",
@@ -24400,7 +24618,7 @@ id = "policy-rules-version-covers-the-wider-secret-rule"
 label = "the wider secret rule ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 6"
+find = "_REDACTION_RULES_VERSION = 7"
 replace = "_REDACTION_RULES_VERSION = 2"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
@@ -24464,6 +24682,29 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted]",
     "tests/test_security_policy.py::test_a_token_that_holds_a_phone_is_hidden_whole[order0]",
     "tests/test_security_policy.py::test_a_token_that_holds_a_phone_is_hidden_whole[order1]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "policy-secret-rule-reads-other-separators"
+label = "the secret rule reads `:` and `=` only"
+target = "recall/security_policy.py"
+symbol = "_with_plain_separators"
+find = "        return _OTHER_SEPARATOR.sub(plain, text)\n"
+replace = "        return text\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[apostrophe-before]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[closed-setting-before]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[closed-string-before]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[conditional]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[dash-before-name-conditional]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[dash-before-name-rocket]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[dash-before-name-walrus]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[hash-rocket]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[leading-underscore]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[marked-label]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[next-line-ends-in-padding]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[open-quote-before]",
 ]
 recorded = "2026-12-31"
 
@@ -24536,6 +24777,30 @@ tests = ["tests/test_cca_hunt_storage_core.py::test_secret_redaction_keeps_a_url
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-setting-name-may-be-long"
+label = "a setting with a long name is the value of the one above"
+target = "recall/security_policy.py"
+symbol = "_VALUE_FOLLOWS"
+find = "{1,64}(?:"
+replace = "{1,12}(?:"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[empty-conditional-then-a-long-name]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "policy-sign-check-tries-a-run-once"
+label = "the search for a sign starts at every blank of a run"
+target = "recall/security_policy.py"
+symbol = "_OTHER_SIGN"
+find = "(?<![ \\t])"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_scans_signs_after_no_credential_word_in_linear_time[blanks]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "policy-sshpass-in-capitals-is-a-password"
 label = "the variable SSHPASS is read as the command"
 target = "recall/security_policy.py"
@@ -24570,6 +24835,18 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_tries_no_name_in_a_text_that_can_hold_none[no-name-word]",
 ]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-unmarked-reading-stays-beside-its-rewrite"
+label = "a rewritten sign shows the value the plain reading hides"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "{text, unmarked, _with_plain_separators(unmarked)}"
+replace = "{text, _with_plain_separators(unmarked)}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[marked-label-before-another-sign]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "policy-uri-authority-ends-at-a-pipe"
@@ -24639,6 +24916,18 @@ tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=secret=]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-value-may-stand-before-a-comparison"
+label = "a value before a comparison is the name of a setting"
+target = "recall/security_policy.py"
+symbol = "_VALUE_FOLLOWS"
+find = "[ \\t]+[:?+]?=(?!=)|"
+replace = "[ \\t]+[:?+]?=|"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[next-line-value-before-a-comparison]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "policy-value-may-start-with-a-delimiter"
