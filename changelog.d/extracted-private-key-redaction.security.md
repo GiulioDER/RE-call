@@ -1,0 +1,1 @@
+* Source policy redaction follows private keys across extracted blocks and recognizes damaged PEMs with a recognizable boundary. Ordinary prose and PDF page headings survive. The new redaction rules version causes eligible sources to be redacted again on their next rebuild.

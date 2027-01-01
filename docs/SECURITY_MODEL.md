@@ -153,14 +153,14 @@ the name and the sign can be replaced while the text after a blank stays; text j
 GitHub, Anthropic, OpenAI, Voyage, npm and PyPI tokens, JWTs, Slack tokens that start with `xoxa-`,
 `xoxb-`, `xoxp-`, `xoxr-` or `xoxs-`, Google keys that start with `AIza` and Stripe keys that start with
 `sk_live_`. Other token types of Slack, Google and Stripe stay readable without a label. A token inside
-or beside markup is not recognized in every spelling. A PEM private key in its usual form is hidden with
-its body when its first and last line stand in the same piece of text. A key cut before its last line,
-or split when a document is divided into blocks (for example over two PDF pages), can stay readable in
-part or whole. A text that quotes both the first and the last line of a private key loses what stands
+or beside markup is not recognized in every spelling. Both ingestion paths read PEM private keys
+across extracted blocks, including consecutive PDF pages. Redaction leaves page headings and block
+provenance in place. A text that quotes both complete boundaries of a private key loses what stands
 between them when that holds 16 or more letters, digits, `+`, `/` or `=` in a row, such as a long
-function name, however far apart the two lines are. When a first line has no last line, runs of 16 or
-more of these characters that directly follow it, also past line breaks and blank lines, are hidden too,
-ordinary text such as part of a path or a long word included. A name with 32 or more letters, digits,
+function name. If either boundary is missing or its dashes are damaged, the rule reads whole encoded
+lines beside a recognizable boundary and hides a body when those lines provide enough evidence.
+Ordinary prose and paths end this scan. Encoded material without a recognizable boundary can stay
+readable. A name with 32 or more letters, digits,
 `-` and `_` after `sk-` or `pa-` (24 or more after `sk-ant-`) can be replaced too, because keys of this
 shape can look like names. The prefix also counts after a hyphen inside a longer name, but not directly
 after a letter or a digit. This holds inside a web address or a file name as well:

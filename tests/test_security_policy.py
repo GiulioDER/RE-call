@@ -1177,10 +1177,6 @@ def test_secret_rule_hides_a_long_name_after_a_key_prefix(text: str, redacted: s
         pytest.param(_pem(label="___ ") + " b", "[REDACTED:secret] b", id="underscores-for-a-label"),
         pytest.param(f"`{_KEY_BEGIN}` is read by normalizeLineEndings, `{_KEY_END}` too", "`[REDACTED:secret]` too",
                      id="long-name-between-both-lines-goes-too"),
-        pytest.param(f"Look for {_KEY_BEGIN}\n/etc/ssl/private/server.key holds it",
-                     "Look for [REDACTED:secret].key holds it", id="path-after-a-lone-first-line-goes-too"),
-        pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}\n\nResponsibilities are listed here.",
-                     "[REDACTED:secret] are listed here.", id="long-word-after-a-cut-key-goes-too"),
     ],
 )
 def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -> None:
@@ -1199,12 +1195,36 @@ def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -
 
 
 @pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(f"Notes before.\n{_KEY_BODY}\n{_KEY_END}\nOrdinary text after.",
+                     "Notes before.\n[REDACTED:secret]\nOrdinary text after.", id="missing-header"),
+        pytest.param(f"{_KEY_BEGIN[:-2]}\n{_KEY_BODY}\n{_KEY_END[:-2]}\nOrdinary text after.",
+                     "[REDACTED:secret]\nOrdinary text after.", id="damaged-delimiters"),
+        pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY}\n\nResponsibilities are listed here.",
+                     "[REDACTED:secret]\n\nResponsibilities are listed here.", id="cut-body-and-prose"),
+        pytest.param(f"Look for {_KEY_BEGIN}\n/etc/ssl/private/server.key holds it",
+                     f"Look for {_KEY_BEGIN}\n/etc/ssl/private/server.key holds it", id="path-in-prose"),
+        pytest.param(f"{_KEY_BEGIN}\nA1BcD2eF\nG3hiJ4kL\n\nOrdinary text after.",
+                     "[REDACTED:secret]\n\nOrdinary text after.", id="short-wrapped-body"),
+    ],
+)
+def test_secret_rule_redacts_damaged_pem_without_eating_prose(text: str, expected: str) -> None:
+    """Proofs: red_proofs.toml#token-span-recognises-damaged-pem,
+    #token-span-keeps-prose-after-a-damaged-key, #token-span-covers-a-cut-key-of-16-a-line.
+    """
+    assert _redact("secret", text) == expected
+
+
+@pytest.mark.parametrize(
     "text",
     [
         pytest.param("The example key is AKIA" + "IOSFODNN7EXAMPLE.", id="documented-example"),
         pytest.param(f"A file that starts with `{_KEY_BEGIN}` is refused.", id="begin-line-in-prose"),
         pytest.param(f"It sits between `{_KEY_BEGIN}` and `{_KEY_END}`.", id="both-lines-in-prose"),
         pytest.param(f"The file starts with\n{_KEY_BEGIN}\nstraightforward text follows.", id="word-after-a-lone-first-line"),
+        pytest.param(f"{_KEY_BEGIN}\nA1BcD2eFG3hiJ4k\nAn ordinary line follows.", id="short-prefix-after-a-lone-first-line"),
+        pytest.param(f"{_KEY_BEGIN.replace('BEGIN ', 'BEGIN EXAMPLE ')}\n{_KEY_BODY}", id="example-pem-label"),
         pytest.param(f"From `{_KEY_BEGIN}` it is straightforward to reach `{_KEY_END}`.", id="word-between-both-lines"),
         pytest.param("Commit 541d5dcd7f0a4b1e8c93d2f6a7b8c9d0e1f2a3b4 fixed it.", id="git-sha"),
     ],
@@ -1214,7 +1234,7 @@ def test_secret_rule_leaves_text_about_tokens_alone(text: str) -> None:
 
     Proofs: red_proofs.toml#token-span-skips-placeholders, #token-span-needs-a-key-body,
     #token-span-skips-a-lone-first-line, #token-span-keeps-a-word-after-a-lone-first-line,
-    #token-span-keeps-a-word-between-both-lines.
+    #token-span-keeps-a-word-between-both-lines, #token-span-skips-example-pem-labels.
     """
     assert _redact("secret", text) == text
 
@@ -1506,6 +1526,7 @@ def test_secret_rule_reads_no_more_after_a_comparison_or_a_function(text: str) -
         pytest.param("accessToken=hunter22", 4, id="camel-case-name"),
         pytest.param(LIVE["a GitHub token"], 5, id="bare-token"),
         pytest.param("password := hunter22", 6, id="separator"),
+        pytest.param(f"\n{_KEY_BODY}\n{_KEY_END}", 7, id="damaged-pem"),
     ],
 )
 def test_text_stored_under_an_older_rules_version_is_redacted_again(
@@ -1515,7 +1536,8 @@ def test_text_stored_under_an_older_rules_version_is_redacted_again(
 
     Proofs: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule,
     #policy-rules-version-covers-label-markup, #policy-rules-version-covers-the-wider-names,
-    #policy-rules-version-covers-bare-tokens, #policy-rules-version-covers-separators.
+    #policy-rules-version-covers-bare-tokens, #policy-rules-version-covers-separators,
+    #policy-rules-version-covers-damaged-pem.
     """
     from recall.lite.store import LiteStore
 
