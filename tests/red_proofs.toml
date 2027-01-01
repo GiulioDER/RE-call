@@ -40157,6 +40157,34 @@ tests = [
 recorded = "2027-01-01"
 
 [[proof]]
+id = "token-span-keeps-the-plain-reader-for-mixed-key-line-breaks"
+label = "a parsed prefix ends a quoted value before a physical line break"
+target = "recall_rules/__init__.py"
+symbol = "_PEM_JSON_VALUE"
+find = '''
+    + r'[ \t]*(?=\\[nr])(?:[^"\\\x00-\x1f]++|\\[^\x00-\x1f])*+)(?="|(?:\\)?\Z)'
+'''
+replace = '''
+    + r'[ \t]*(?=\\[nr])(?:[^"\\\x00-\x1f]++|\\[^\x00-\x1f])*+)'
+'''
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_a_partial_key_in_quoted_text_with_mixed_line_breaks",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "token-span-limits-a-serialized-key-to-its-value"
+label = "the partial PEM scan continues past the closing quote of a JSON value"
+target = "recall_rules/__init__.py"
+symbol = "private_key_spans"
+find = "_damaged_key_spans(text[value_start:value_end])"
+replace = "_damaged_key_spans(text[value_start:])"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_a_partial_key_up_to_the_json_value_boundary",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "token-span-needs-a-key-body"
 label = "the two edge lines of a key in prose count as a key"
 target = "recall_rules/__init__.py"
@@ -40179,6 +40207,54 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted-with-no-end-line]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-reads-a-serialized-key-in-an-array"
+label = "the quoted PEM opening must follow an object field name"
+target = "recall_rules/__init__.py"
+symbol = "_PEM_JSON_VALUE"
+find = '''
+    r'(?<!\\)"(?P<value>'
+'''
+replace = '''
+    r'"[ \t]*:[ \t]*"(?P<value>'
+'''
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_a_partial_key_in_a_serialized_array",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "token-span-reads-a-serialized-key-opening"
+label = "a recognized opening is only read at the beginning of a logical line"
+target = "recall_rules/__init__.py"
+symbol = "private_key_spans"
+find = '''
+    for value_start, value_end in values.items():
+        for start, end in _damaged_key_spans(text[value_start:value_end]):
+            yield value_start + start, value_start + end
+'''
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_a_partial_key_in_a_serialized_document",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "token-span-reads-a-truncated-json-key-value"
+label = "a quoted PEM value needs its closing quote before it can be read"
+target = "recall_rules/__init__.py"
+symbol = "_PEM_JSON_VALUE"
+find = '''
+    + r'[ \t]*(?=\\[nr])(?:[^"\\\x00-\x1f]++|\\[^\x00-\x1f])*+)(?="|(?:\\)?\Z)'
+'''
+replace = '''
+    + r'[ \t]*(?=\\[nr])(?:[^"\\\x00-\x1f]++|\\[^\x00-\x1f])*+)(?=")'
+'''
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_a_partial_key_in_a_truncated_json_value",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "token-span-reads-every-base64-character-of-a-key-with-no-end-line"
@@ -40298,7 +40374,11 @@ id = "token-span-recognises-damaged-pem"
 label = "only fully delimited PEMs are redacted"
 target = "recall_rules/__init__.py"
 symbol = "private_key_spans"
-find = "    yield from _damaged_key_spans(text)\n"
+find = '''
+    for start, end in _damaged_key_spans(text):
+        if start not in values:
+            yield start, end
+'''
 replace = ""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_redacts_damaged_pem_without_eating_prose[cut-body-and-prose]",

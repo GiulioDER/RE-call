@@ -191,6 +191,11 @@ _PEM_PREFIX = r"""[ \t]*(?:>[ \t]*|[-+][ \t]+)*(?:['"`])?"""
 _PEM_DELIMITER = re.compile(
     _PEM_PREFIX + r"""(?P<boundary>-{2,}(?P<edge>BEGIN|END) (?:[A-Z ]+ )?PRIVATE KEY-*)['"`]?[ \t]*"""
 )
+_PEM_JSON_VALUE = re.compile(
+    r'(?<!\\)"(?P<value>'
+    + _KEY_HEADER.pattern
+    + r'[ \t]*(?=\\[nr])(?:[^"\\\x00-\x1f]++|\\[^\x00-\x1f])*+)(?="|(?:\\)?\Z)'
+)
 _PEM_BODY_LINE = re.compile(_PEM_PREFIX + r"""(?P<body>[A-Za-z0-9+/]++={0,2})['"`]?[ \t]*""")
 _PEM_BREAK = re.compile(r"\r\n?|\n|\\r\\n|\\[nr]")
 
@@ -217,13 +222,13 @@ def _token_matches(pattern: re.Pattern[str], reading: str) -> Iterator[tuple[int
             yield match.span(token)
 
 
-def _private_key_end(reading: str, start: int) -> int:
+def _private_key_end(reading: str, start: int, value_end: int | None = None) -> int:
     """Where a complete private key ends, or `start` if there is no complete key.
 
     Search for the last line in the same reading as the first. The next first line stops the
     search. Between explicit boundaries a long run is enough to withhold the enclosed text.
     """
-    edge = _KEY_EDGE.search(reading, start)
+    edge = _KEY_EDGE.search(reading, start) if value_end is None else _KEY_EDGE.search(reading, start, value_end)
     if edge is not None and edge["edge"] == "END":
         return edge.end() if _KEY_RUN.search(reading, start, edge.start()) else start
     return start
@@ -277,12 +282,23 @@ def private_key_spans(text: str) -> Iterator[tuple[int, int]]:
     """Recognized PEM spans, including bodies adjacent to a damaged or lone boundary."""
     if "PRIVATE KEY" not in text:
         return
+    values = {match.start("value"): match.end("value") for match in _PEM_JSON_VALUE.finditer(text)}
     for reading in _token_readings(text):
         for start, first_line in _token_matches(_KEY_HEADER, reading):
-            end = _private_key_end(reading, first_line)
+            value_end = values.get(start)
+            end = (
+                _private_key_end(reading, first_line)
+                if value_end is None
+                else _private_key_end(reading, first_line, value_end)
+            )
             if end != first_line:
                 yield start, end
-    yield from _damaged_key_spans(text)
+    for start, end in _damaged_key_spans(text):
+        if start not in values:
+            yield start, end
+    for value_start, value_end in values.items():
+        for start, end in _damaged_key_spans(text[value_start:value_end]):
+            yield value_start + start, value_start + end
 
 
 def token_spans(text: str) -> Iterator[tuple[int, int]]:

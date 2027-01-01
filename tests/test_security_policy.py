@@ -1194,6 +1194,49 @@ def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -
     assert _redact("secret", text) == redacted
 
 
+def test_secret_rule_redacts_a_partial_key_in_a_serialized_document() -> None:
+    """Proof: red_proofs.toml#token-span-reads-a-serialized-key-opening."""
+    document = {
+        "title": "Build notes.",
+        "attachment": f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}\n",
+        "summary": "Review pending.",
+    }
+    expected = {**document, "attachment": "[REDACTED:secret]\n"}
+    assert _redact("secret", json.dumps(document)) == json.dumps(expected)
+
+
+def test_secret_rule_redacts_a_partial_key_up_to_the_json_value_boundary() -> None:
+    """Proof: red_proofs.toml#token-span-limits-a-serialized-key-to-its-value."""
+    document = {
+        "title": "Build notes.",
+        "attachment": f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}",
+        "summary": "Review pending.",
+    }
+    expected = {**document, "attachment": "[REDACTED:secret]"}
+    assert json.loads(_redact("secret", json.dumps(document))) == expected
+
+
+def test_secret_rule_redacts_a_partial_key_in_a_serialized_array() -> None:
+    """Proof: red_proofs.toml#token-span-reads-a-serialized-key-in-an-array."""
+    document = ["Build notes.", f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}", "Review pending."]
+    expected = ["Build notes.", "[REDACTED:secret]", "Review pending."]
+    assert json.loads(_redact("secret", json.dumps(document))) == expected
+
+
+def test_secret_rule_redacts_a_partial_key_in_a_truncated_json_value() -> None:
+    """Proof: red_proofs.toml#token-span-reads-a-truncated-json-key-value."""
+    document = {"title": "Build notes.", "attachment": f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}"}
+    expected = {**document, "attachment": "[REDACTED:secret]"}
+    assert _redact("secret", json.dumps(document)[:-2]) == json.dumps(expected)[:-2]
+
+
+def test_secret_rule_redacts_a_partial_key_in_quoted_text_with_mixed_line_breaks() -> None:
+    """Proof: red_proofs.toml#token-span-keeps-the-plain-reader-for-mixed-key-line-breaks."""
+    first_line, remaining_lines = _KEY_BODY.split("\n", 1)
+    document = f'Build notes.\n"{_KEY_BEGIN}\\n{first_line}\n{remaining_lines}"\nReview pending.'
+    assert _redact("secret", document) == 'Build notes.\n"[REDACTED:secret]"\nReview pending.'
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [

@@ -159,8 +159,10 @@ provenance in place. A text that quotes both complete boundaries of a private ke
 between them when that holds 16 or more letters, digits, `+`, `/` or `=` in a row, such as a long
 function name. If either boundary is missing or its dashes are damaged, the rule reads whole encoded
 lines beside a recognizable boundary and hides a body when those lines provide enough evidence.
-Ordinary prose and paths end this scan. Encoded material without a recognizable boundary can stay
-readable. A name with 32 or more letters, digits,
+Ordinary prose and paths end this scan. When a JSON string starts with a PEM opening line and an
+escaped line break, the scan stops at its closing quote or the end of the available text.
+Quoted text with physical line breaks uses the normal line scan.
+Encoded material without a recognizable boundary can stay readable. A name with 32 or more letters, digits,
 `-` and `_` after `sk-` or `pa-` (24 or more after `sk-ant-`) can be replaced too, because keys of this
 shape can look like names. The prefix also counts after a hyphen inside a longer name, but not directly
 after a letter or a digit. This holds inside a web address or a file name as well:
