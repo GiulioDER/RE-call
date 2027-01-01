@@ -39,7 +39,7 @@ from recall.evidence import (
     build_evidence_bundle,
     render_evidence_prompt,
 )
-from recall.integrations import result_trust_metadata, trust_metadata
+from recall.integrations import default_evidence_policy, result_trust_metadata, trust_metadata
 from recall.rerank import Reranker
 from recall.retriever import DocumentExpansionPolicy, StructuralExpansionPolicy
 from recall.security_policy import AccessContext, SourceSecurityPolicy
@@ -169,7 +169,7 @@ class RecallRetriever(BaseRetriever):
         a generator, and letting a constructor flag widen it would make "what may be cited" a
         setting rather than a rule.
         """
-        return build_evidence_bundle(self.search_fn(query), policy or EvidencePolicy())
+        return build_evidence_bundle(self.search_fn(query), policy or default_evidence_policy())
 
     def evidence_prompt(
         self, query: str, *, policy: EvidencePolicy | None = None

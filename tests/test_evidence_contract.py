@@ -27,6 +27,7 @@ import pytest
 
 import recall.evidence as evidence_module
 import recall.evidence_contract as evidence_contract
+import recall.relative_dates as relative_dates
 from recall.evidence import (
     EVIDENCE_CLOSE,
     EVIDENCE_OPEN,
@@ -268,10 +269,12 @@ def test_the_bundle_cannot_contain_a_passage_that_was_not_retrieved() -> None:
     search over the source, which made any docstring mentioning `recall.trust` fail the build — and
     it did: adding a comment explaining how the trust layer degrades turned this red for a reason
     that has nothing to do with the property. A guard that fires on prose is not guarding the code.
+
+    Red proof: `red_proofs.toml#relative-dates-reaches-a-store`.
     """
     source = "\n".join(
         Path(module.__file__).read_text(encoding="utf-8")
-        for module in (evidence_module, evidence_contract)
+        for module in (evidence_module, evidence_contract, relative_dates)
     )
     imported: set[str] = set()
     for node in ast.walk(ast.parse(source)):
@@ -294,8 +297,12 @@ def test_the_bundle_cannot_contain_a_passage_that_was_not_retrieved() -> None:
     # separate byte-level assertion below rather than by keeping a guard that cannot fire.
     # `recall.errors` is admitted deliberately: it defines the RecallError base and imports
     # nothing itself, so it cannot smuggle a store in under this allowlist's nose.
+    # `recall.relative_dates` is admitted because it is scanned here too; the two modules it adds,
+    # `recall._env` and `recall.frontmatter`, read settings and text and import no store.
     assert imported <= {"__future__", "json", "collections.abc", "dataclasses", "datetime",
-                        "re", "typing", "recall.types", "recall.errors", "recall.evidence_contract"}, (
+                        "re", "typing", "recall.types", "recall.errors", "recall.evidence_contract",
+                        "recall.relative_dates", "recall._env", "recall.frontmatter",
+                        "bisect", "calendar", "logging"}, (
         f"unexpected import: {imported}"
     )
     # The one thing an AST import walk cannot see, and the only thing the old denylist caught

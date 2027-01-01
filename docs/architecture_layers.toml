@@ -231,6 +231,7 @@ belongs here."""
     "recall.offtopic_queries",
     "recall.provider_metadata",
     "recall.query_text",
+    "recall.relative_dates",
     "recall.rule_scope",
     "recall.schema_target",
     "recall.schemas",

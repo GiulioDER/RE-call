@@ -1033,3 +1033,15 @@ modules = ["recall/task_decisions.py", "recall_mcp/server_task_decisions.py"]
 tests = ["tests/test_task_decisions.py", "tests/test_task_decisions_tool.py"]
 docs = ["docs/API.md"]
 change = ["docs/verify/task-decisions.md", "docs/SECURITY_MODEL.md", "tests/fixtures/mcp_task_decisions_tool_schema.json"]
+
+[[feature]]
+id = "relative-dates"
+area = "Read path"
+name = "Relative dates"
+summary = "Opt-in: return the real dates behind words such as yesterday beside a hit's text, worked out from the memo's said_at."
+kind = "library"
+verify = "docs/verify/relative-dates.md"
+modules = ["recall/relative_dates.py"]
+tests = ["tests/test_relative_dates.py", "tests/test_relative_dates_served.py"]
+docs = ["docs/API.md", "docs/ENVIRONMENT.md"]
+change = ["docs/API.md", "docs/verify/relative-dates.md"]

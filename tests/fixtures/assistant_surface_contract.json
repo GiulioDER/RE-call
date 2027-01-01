@@ -294,7 +294,8 @@
         "superseded_by"
       ],
       "hit_when_stated": [
-        "rule_scope"
+        "rule_scope",
+        "dates"
       ],
       "top_when_present": [
         "upcoming"
@@ -321,6 +322,9 @@
         "text",
         "valid_from",
         "valid_until"
+      ],
+      "item_when_stated": [
+        "dates"
       ],
       "card": [
         "card_id",

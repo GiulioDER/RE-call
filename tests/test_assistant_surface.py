@@ -195,7 +195,9 @@ def _project_evidence(full: dict[str, Any]) -> dict[str, Any]:
 
     return {
         **{k: full.get(k) for k in v["top"]},
-        "items": [row(v["item"], i) for i in full["items"]],
+        "items": [
+            {**row(v["item"], i), **{k: i[k] for k in v["item_when_stated"] if i.get(k)}} for i in full["items"]
+        ],
         "cards": [row(v["card"], c) for c in full["cards"]],
     }
 
@@ -286,6 +288,30 @@ def test_a_stated_scope_is_in_the_compact_view_and_an_absent_one_is_not(
         assert compact == json.dumps(_project_search(full)), "recall_search's compact view is not the contract's projection"
 
     _serve_both(envs, body)
+
+
+def test_the_compact_views_carry_the_dates_of_relative_words(
+    envs: tuple[dict[str, str], dict[str, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red proofs: `red_proofs.toml#relative-dates-compact-hit`,
+    `red_proofs.toml#relative-dates-compact-item`."""
+    monkeypatch.setenv("RECALL_RELATIVE_DATES", "1")
+    (tmp_path / "mem" / "ferry.md").write_text(
+        "---\nsaid_at: 2023-05-10\n---\nThe ferry was repainted yesterday.\n", encoding="utf-8"
+    )
+    switched = tuple({**env, "RECALL_RELATIVE_DATES": "1"} for env in envs)
+
+    async def body(a: Call, p: Call, state: dict[str, Any]) -> None:
+        for tool, rows, project in (
+            ("recall_search", "hits", _project_search), ("recall_evidence", "items", _project_evidence)
+        ):
+            compact = await a(tool, query="ferry was repainted yesterday")
+            row = next(row for row in json.loads(compact)[rows] if row["memo_id"] == "mem/ferry")
+            assert [entry["date"] for entry in row.get("dates", {}).get("phrases", [])] == ["2023-05-09"], row
+            full = json.loads(await p(tool, query="ferry was repainted yesterday"))
+            assert compact == json.dumps(project(full)), tool
+
+    _serve_both(switched, body)
 
 
 def test_evidence_and_facts_answer_in_the_compact_view(envs: tuple[dict[str, str], dict[str, str]]) -> None:
