@@ -566,8 +566,7 @@ def test_a_name_with_no_certain_memo_is_refused(
     """N6 on the legacy table: beside an unindexed memo, a copy of it from another folder; beside an indexed
     one, that copy and a third memory; and the rows of a memo whose file is gone, beside another memory.
     red_proofs.toml#assistant-erasure-one-source-of-the-name-is-the-memo
-    red_proofs.toml#assistant-erasure-memo-judged-by-its-file-alone
-    red_proofs.toml#assistant-memo-with-no-file-erased-by-names"""
+    red_proofs.toml#assistant-erasure-memo-judged-by-its-file-alone"""
     path, digest = _memo_on_the_legacy_table(tmp_path, monkeypatch)
     key, copy, other = "memos/note-0001.md", "/a/copy/memos/note-0001.md", "/another/root/memos/note-0001.md"
     stored = {"copy": {copy: COLOUR}, "copy-and-other": {str(path): COLOUR, copy: COLOUR, other: WALNUT},
@@ -1397,7 +1396,8 @@ def test_a_memo_named_twice_in_one_call_is_erased_once(
     under_policy: bool, tool: str, field: str,
 ) -> None:
     """N4 and N10 for the id and the file name of one memo of a generation, with a source policy written on file
-    names and without one. red_proofs.toml#assistant-erasure-second-spelling-goes-to-the-ordinary-eraser"""
+    names and without one. red_proofs.toml#assistant-erasure-second-spelling-goes-to-the-ordinary-eraser
+    red_proofs.toml#assistant-erasure-one-spelling-is-listed"""
     root = _notes_folder(tmp_path, monkeypatch)
     memo, policy = _write_note(root), _policy({"memos": "local"}) if under_policy else None
     store, address = _indexed("generation", root, request)
@@ -1406,7 +1406,7 @@ def test_a_memo_named_twice_in_one_call_is_erased_once(
     answer = _tool(store, policy)(tool, sources=["note-0001", "note-0001.md"])
     assert not answer.startswith("RAISED"), f"the second name of an erased memo was refused: {answer}"
     said = json.loads(answer)
-    assert "note-0001" in said[field], f"the memo is not listed as erased: {said}"
+    assert said[field] == ["note-0001", "note-0001.md"], f"a name of the erased memo is not listed: {said}"
     assert said["sources_not_found"] == [], f"an erased memo is reported as not found: {said}"
     assert (_texts(store, address(memo)), memo.exists()) == ([], False), f"the memo was not erased: {said}"
 

@@ -1248,6 +1248,12 @@ tests = [
     "tests/test_assistant_erasure_names.py::test_a_name_with_no_certain_memo_is_refused[file-gone-recall_forget-sources_removed]",
     "tests/test_assistant_erasure_names.py::test_a_name_with_no_certain_memo_is_refused[file-gone-recall_withdraw-sources_withdrawn]",
     "tests/test_assistant_erasure_names.py::test_the_refusal_says_how_to_look_and_when_the_memo_is_gone[lite-file-gone]",
+    "tests/test_assistant_exact_addresses.py::test_a_short_path_through_a_link_is_answered_as_the_memos_short_name[recall_forget-sources_removed-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_short_path_through_a_link_is_answered_as_the_memos_short_name[recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_short_path_through_a_link_is_answered_as_the_memos_short_name[recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_short_path_through_a_link_is_answered_as_the_memos_short_name[recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_exact_addresses.py::test_a_short_path_through_a_link_is_answered_as_the_memos_short_name[recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_short_path_through_a_link_is_answered_as_the_memos_short_name[recall_withdraw-sources_withdrawn-generation]",
 ]
 recorded = "2027-01-01"
 
@@ -1418,6 +1424,21 @@ tests = [
 recorded = "2027-01-01"
 
 [[proof]]
+id = "assistant-erasure-one-spelling-is-listed"
+label = "of two names of one memo, the answer lists only the first"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "[name for name in memos if memos[name] == memo]"
+replace = "[name for name in memos if memos[name] == memo][:1]"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_memo_named_twice_in_one_call_is_erased_once[True-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_named_twice_in_one_call_is_erased_once[True-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_named_twice_in_one_call_is_erased_once[False-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_named_twice_in_one_call_is_erased_once[False-recall_withdraw-sources_withdrawn]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "assistant-erasure-only-one-layout-is-looked-up"
 label = "a memory filed under a shorter tail of the memo's path is not looked up"
 target = "recall_mcp/assistant.py"
@@ -1445,7 +1466,7 @@ recorded = "2027-01-01"
 
 [[proof]]
 id = "assistant-erasure-policy-asked-about-stored-rows-alone"
-label = "a memo with no stored row is not judged by the source policy before the erasure is"
+label = "the check before the first write asks the source policy about no memo"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos.check_memo_name"
 find = "                target, sorted(own), shadow_store, security_policy, security_context,\n"
@@ -1540,8 +1561,25 @@ tests = [
 recorded = "2026-12-31"
 
 [[proof]]
+id = "assistant-erasure-refusal-leaves-out-the-memos-address"
+label = "the refusal lists the other memories without the memo's own address"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "            listed = sorted(rows | others)\n"
+replace = "            listed = sorted(others)\n"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[another-folder-lite]",
+    "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[another-folder-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[another-folder-generation]",
+    "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[linked-folder-lite]",
+    "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[linked-folder-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[linked-folder-generation]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "assistant-erasure-second-spelling-goes-to-the-ordinary-eraser"
-label = "the second name of a memo erased in the same call goes to the ordinary eraser"
+label = "a memo named twice in one call is erased twice, and the second pass reports it as not found"
 target = "recall_mcp/server_memory_admin.py"
 symbol = "_erase"
 find = "        for memo in dict.fromkeys(memos.values()):"
@@ -9523,7 +9561,7 @@ recorded = "2026-12-11"
 
 [[proof]]
 id = "exact-erasure-asks-for-the-first-address-alone"
-label = "a repeat asks for the first address the memory can have instead of the one the store holds"
+label = "an erasure asks for the first address the memory can have instead of the one the store holds"
 target = "recall/memory_lifecycle.py"
 symbol = "_preflight_erasure"
 find = "        requested = held_addresses((store, shadow_store), requested) or requested[:1]"
@@ -9618,7 +9656,7 @@ recorded = "2026-12-31"
 
 [[proof]]
 id = "exact-erasure-misses-a-waiting-removal"
-label = "a removal that waits for a person is not found beside a memory filed under its address"
+label = "a removal that waits for a person is not found when no other memory is filed under its address"
 target = "recall/exact_erasure.py"
 symbol = "found_addresses"
 find = "    readers: list[RecordReader] = [lambda store, asked: store.pruned_sources_for_erasure(asked)]"
@@ -40667,6 +40705,23 @@ tests = [
 ]
 db = true
 recorded = "2026-12-23"
+
+[[proof]]
+id = "terminal-forget-erases-by-the-file-name"
+label = "recall forget --yes erases by the last part of the address it was given"
+target = "recall/cli_commands/erasure.py"
+symbol = "_erase"
+find = "names = [*found.targets, *found.unseen]"
+replace = "names = [name.rsplit('/', 1)[-1] for name in (*found.targets, *found.unseen)]"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[another-folder-lite]",
+    "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[another-folder-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[another-folder-generation]",
+    "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[linked-folder-lite]",
+    "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[linked-folder-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[linked-folder-generation]",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "textless-batch-size-current-state"

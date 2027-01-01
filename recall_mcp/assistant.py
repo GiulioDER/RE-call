@@ -555,7 +555,7 @@ class AssistantMemos(MemoFolder):
     ) -> ForgetResult | None:
         """Forget one memo of the folder as `forget` does, its file included, answering in
         `recall_forget`'s form. None for an id that names no memo file here, which the caller
-        forgets by the name it had.
+        forgets by the memo's own full addresses, never by its name.
 
         Unlike `forget` it does not refresh the folder: `recall_forget` stores its receipt and
         releases the write lane first, then queues the upkeep a refresh would have run
@@ -577,7 +577,7 @@ class AssistantMemos(MemoFolder):
     ) -> WithdrawResult | None:
         """Withdraw one memo of the folder (`withdraw_memory`) as `forget` forgets one, its file
         included, so the next refresh does not index it again. None for an id that names no memo
-        file here, which the caller withdraws by the name it had. It does not refresh the folder,
+        file here, which the caller withdraws by its own full addresses. It does not refresh the folder,
         for `forget_result`'s reason."""
         result = self._erase_memo(
             store, memo_id, withdraw=True, security_policy=security_policy, security_context=security_context,

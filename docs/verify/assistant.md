@@ -14,6 +14,7 @@ Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
 python -m pytest -q tests/test_assistant_surface.py
+python -m pytest -q tests/test_assistant_exact_addresses.py -k "letter_case or drives_current_folder"
 ```
 
 ## Evidence

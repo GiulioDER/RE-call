@@ -34,6 +34,8 @@ also refuses before inventory metadata is read.
   the memo must be allowed.
 - **By file name:** the name given and every name that decides the memo must be allowed. A rule that denies only the
   path does not stop it.
+- **A memo of the assistant's folder:** with `RECALL_ASSISTANT_MEMOS` set, the MCP erasure tools read a short name of
+  such a memo as its full address, so the rules for a full path apply.
 - **All or nothing:** one denied name refuses the whole call before anything is deleted, in the preview without
   `--yes` too.
 - **What to write in the policy:** write rules on root-relative file names, and deny a memo's names as well as its

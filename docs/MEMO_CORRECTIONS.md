@@ -112,7 +112,8 @@ including an interrupted request whose file was published but whose final journa
 cancellation cannot be saved, forgetting raises before erasing anything and leaves the file present;
 if the erasure itself fails, the cancellation is undone. A crash while publishing can leave a staging file (`.recall-memo-*.tmp`) beside the memos;
 the next write or forget under the write lane removes it. A memo that was published but never
-indexed (a crash after publication with no refresh since) is forgotten the same way, rather than refused.
+indexed (a crash after publication with no refresh since) is forgotten the same way, unless another
+stored memory has its name or its text, or the source policy does not let the caller erase it.
 A prepared request without a published
 memo can finish after rechecking correction preconditions; use explicit forgetting for deletion, since
 a direct filesystem deletion in that interrupted state cannot be distinguished from non-publication.
@@ -133,8 +134,9 @@ The same erasure follows a memo that leaves the index any other way: `recall for
 disk, and the next index (the server's refresh, `recall lite refresh`, `recall index`) that prunes a
 memo deleted by hand erases them before it deletes the rows. A memo deleted by hand that was never
 indexed is not pruned, so its hashes stay until it is forgotten by name. A PostgreSQL generation store
-is the exception: there the hashes of a memo go only when `recall_forget`, `recall_withdraw` or
-`recall_forget_memo` erases it by its id or its path while its file is on disk. They stay when the file was
+is the exception for a memo stored under its `file://` address: its hashes go only when `recall_forget` or
+`recall_withdraw` erases it by its id or its path, or `recall_forget_memo` by its id, while its file is on
+disk. They stay when the file was
 deleted by hand first, and when the memo is erased by its `file://` address, as `recall forget` and
 `recall withdraw` do in a terminal.
 
