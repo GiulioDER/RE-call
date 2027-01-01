@@ -102,8 +102,9 @@ _SENTENCE_END = re.compile(
     r"(?:(?<!\b[A-Z])(?<!\b[A-Z][a-z])(?<!\b[A-Z][a-z]{2})(?<!\b[A-Z][a-z]{3})\.|[!?\u2026])[)\]*_]*"
     r"(?=\s+(?![\sa-z0-9]))|\n(?=[ \t]*(?:[-*+]|\d+[.)]|#+)\s)"
 )
-#: The last stop of letters with stops ("p.m."). It ends no sentence, but a title is still cut there: read whole, a
-#: line that only mentions the memo's own day before "p.m." would end the section of another day.
+#: The last stop of letters with stops ("p.m."). It ends no sentence, but a title with a colon and the sentence above
+#: a list are still cut there. Such a title read whole, that only mentions the memo's own day before "p.m.", would end
+#: the section of another day.
 _LETTERS_STOP = re.compile(r"(?<=(?<![A-Za-z])[A-Za-z]\.[a-z])\.")
 _HEADING = re.compile(r"[ \t]*#{1,6}[ \t]")
 #: A line that is not blank and not masked code. A list item is an empty one; or starts with signs and a blank,

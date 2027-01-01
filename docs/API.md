@@ -863,8 +863,9 @@ leaves a phrase alone when:
 
 - its sentence holds another sign of time: a weekday, a month, a year, "today", "last", "next", "3:30",
   or a second phrase from the table. "We met yesterday and left last week" gets no date; "We met
-  yesterday. We left last week." gets two. The stop of "p.m." or "e.g." does not end a sentence, so the
-  next sentence counts too: "On Monday we stopped at 5 p.m. We left yesterday." gets no date;
+  yesterday. We left last week." gets two. The stop of "p.m." or "e.g." does not end a sentence here, so
+  the next sentence counts too: "On Monday we stopped at 5 p.m. We left yesterday." gets no date, and
+  neither does "The call is at 3:30 p.m. We shipped the parser yesterday.", where it would have been right;
 - it is in a list, and the line right above the list ends in a colon and holds such a sign, itself or in
   the rest of its sentence, as "Standup on 3 May:" over "- Ann shipped the parser yesterday" does; more
   below;
@@ -991,7 +992,9 @@ Known limits, where a wrong date can be shown:
 - where no title names another day, a day above a list counts only in the line right above it, or in the rest
   of that line's sentence, and only when the line ends in a colon. "- Ann shipped it yesterday" gets a date
   under "Notes from Friday's standup", and also when "Bo took the notes." stands after a blank line between
-  two items of a list under "Standup on 3 May:";
+  two items of a list under "Standup on 3 May:". Above a list the stop of "p.m." or "e.g." does end a sentence
+  unless a small letter or a digit follows, so "- Cy left yesterday" gets a date under the two lines "On
+  Monday at 3 p.m. Ann met Bo" and "and they agreed:";
 - some lists under a dated line are not seen as its list, so their items get a date: items with the mark
   and the indent of the line itself ("- Friday:" over "- Ann shipped it yesterday"); a list further left
   than "- Friday:" when that line is indented by four spaces right under plain text; and a list
@@ -1044,7 +1047,8 @@ Known limits, where a wrong date can be shown:
 - dots, an ellipsis, a question mark, an exclamation mark or the full stop of an abbreviation inside a
   sentence can be taken for its end, which hides the words on the other side: "The . . . day after tomorrow
   is free", "The [ ... ] day after tomorrow is free", "The… [...] day after tomorrow is free", "The first
-  working (?) (day after tomorrow) is free" and "Any etc. (day after tomorrow) is free" get a date;
+  working (?) (day after tomorrow) is free" and "Any etc. (day after tomorrow) is free" get a date, and so
+  does "On Monday at 3 pm. Anna said that he had left yesterday.";
 - beside a count, a word such as "zero" is not seen as a number: "It broke zero to three days ago" gets a
   date. Before the count, "or" is not seen in capitals, right after an underscore, or with a mark or another
   word between it and the count: "in the nineties _or ten years ago, I think_", "in the nineties or, ten years
