@@ -158,7 +158,7 @@ STATED_FACT_SCHEMA: dict[str, Any] = {
 }
 
 #: The compact view, in the order a model reads it. Absent fields are written as null, except
-#: `upcoming` and a hit's `rule_scope`, which are left out.
+#: `upcoming`, a hit's `rule_scope` and a hit's or an item's `dates`, which are left out.
 SEARCH_FIELDS = (
     "decision_state", "abstained", "reason", "advice", "evidence", "refresh_warning", "pending_supersessions",
     "unknown_term_check", "unknown_terms", "historical", "query_support", "calibration_coverage",
@@ -839,6 +839,7 @@ class AssistantMemos(MemoFolder):
                     "valid_until": h.get("valid_until"),
                     "superseded_by": h.get("superseded_by"),
                     **({"rule_scope": h["rule_scope"]} if h.get("rule_scope") else {}),
+                    **({"dates": h["dates"]} if h.get("dates") else {}),
                 }
                 for h in payload.get("hits", [])
             ],
@@ -857,6 +858,7 @@ class AssistantMemos(MemoFolder):
                     "text": i["text"],
                     "valid_from": i.get("valid_from"),
                     "valid_until": i.get("valid_until"),
+                    **({"dates": i["dates"]} if i.get("dates") else {}),
                 }
                 for i in payload.get("items", [])
             ],

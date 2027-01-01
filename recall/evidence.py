@@ -24,6 +24,7 @@ from recall.evidence_contract import (
     validate_answer as validate_answer,
     validate_premise_answer as validate_premise_answer,
 )
+from recall.relative_dates import served_dates
 from recall.types import (
     CalibrationCoverage as CalibrationCoverage,
     Chunk,
@@ -70,6 +71,8 @@ class EvidencePolicy:
     selection_mode: Literal["prefix", "beam"] = "prefix"
     beam_width: int = 4
     include_cards: bool = True
+    #: Give each item the `dates` of its relative date phrases (`recall.relative_dates`).
+    relative_dates: bool = False
 
     def __post_init__(self) -> None:
         if self.max_items < 1:
@@ -301,6 +304,8 @@ def _item_payload(item: EvidenceItem) -> dict[str, object]:
         payload[key] = value.isoformat() if isinstance(value, datetime) else None
     if payload["snapshot_format"] is None:
         del payload["snapshot_format"]  # Only snapshot-checked evidence carries it; other prompts are unchanged.
+    if payload["dates"] is None:
+        del payload["dates"]
     return payload
 
 
@@ -344,10 +349,12 @@ def _user_message(query: str, items: tuple[EvidenceItem, ...]) -> str:
     return f"{EVIDENCE_OPEN}{_encode(data)}{EVIDENCE_CLOSE}"
 
 
-def _compact_item_payload(item: EvidenceItem) -> dict[str, str]:
-    payload = {"chunk_id": item.chunk_id, "text": item.text}
+def _compact_item_payload(item: EvidenceItem) -> dict[str, object]:
+    payload: dict[str, object] = {"chunk_id": item.chunk_id, "text": item.text}
     if item.snapshot_format is not None:
         payload["snapshot_format"] = item.snapshot_format
+    if item.dates is not None:
+        payload["dates"] = item.dates
     return payload
 
 
@@ -499,6 +506,7 @@ class _Packet:
 
     tokenizer: Tokenizer
     max_items: int
+    relative_dates: bool = False
     hits: list[TrustedHit] = field(default_factory=list)
     chosen: set[str] = field(default_factory=set)
     fragments: list[str] = field(default_factory=list)
@@ -523,7 +531,7 @@ class _Packet:
         # A neighbour can share a chunk id with a ranked hit yet carry other scores, so a cached
         # price is reused only for the same hit object.
         if entry is None or entry[0] is not hit:
-            fragment = _encode(_item_payload(_evidence_item(hit)))
+            fragment = _encode(_item_payload(_evidence_item(hit, self.relative_dates)))
             entry = hit, fragment, self.tokenizer.count_tokens(f"[{fragment}]")
             self.priced[cid] = entry
         _, fragment, alone = entry
@@ -546,6 +554,7 @@ def build_query_aware_evidence_bundle(
     tokenizer: Tokenizer,
     neighbours: Callable[[TrustedHit], Sequence[TrustedHit]],
     minimum_neighbour_tokens: int = 1,
+    relative_dates: bool = False,
 ) -> tuple[EvidenceBundle, tuple[TrustedHit, ...]]:
     """Protect ranked evidence and independently trusted neighbours before query-aware backfill.
 
@@ -565,7 +574,7 @@ def build_query_aware_evidence_bundle(
     A result with ranked trusted hits of which none fits is reported as
     `evidence_budget_exhausted` with `no_supporting_evidence`, not with the stock reason.
     """
-    policy = EvidencePolicy(max_items=max_items)
+    policy = EvidencePolicy(max_items=max_items, relative_dates=relative_dates)
     if result.abstained:
         return build_evidence_bundle(result, policy), ()
 
@@ -576,7 +585,7 @@ def build_query_aware_evidence_bundle(
     ranked = list(ranked_by_id.values())
     if not ranked:
         return build_evidence_bundle(result, policy), ()
-    packet = _Packet(tokenizer, max_items)
+    packet = _Packet(tokenizer, max_items, relative_dates)
 
     for hit in ranked:
         if not packet.admit(hit, _ANCHOR_TOKENS):
@@ -642,7 +651,7 @@ def build_query_aware_evidence_bundle(
     return bundle, tuple(added_neighbours)
 
 
-def _evidence_item(hit: TrustedHit) -> EvidenceItem:
+def _evidence_item(hit: TrustedHit, relative_dates: bool = False) -> EvidenceItem:
     return EvidenceItem(
         chunk_id=hit.chunk.id,
         text=hit.chunk.text,
@@ -654,6 +663,7 @@ def _evidence_item(hit: TrustedHit) -> EvidenceItem:
         cosine=hit.cosine,
         confidence=hit.confidence,
         authority=hit.authority,
+        dates=served_dates(hit.chunk.metadata, hit.chunk.text) if relative_dates else None,
     )
 
 
@@ -795,7 +805,7 @@ def _budgeted_items(
         if len(selected) >= policy.max_items:
             excluded += _left_out(trusted[position:], (), "max_items")
             break
-        item = _evidence_item(hit)
+        item = _evidence_item(hit, policy.relative_dates)
         if policy.max_tokens is not None:
             # Allocated INSIDE the branch that reads it. Both shipped callers leave `max_tokens`
             # unset, so building this tuple unconditionally was an O(n^2) sequence of allocations

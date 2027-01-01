@@ -11,7 +11,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from time import monotonic
-from typing import Literal
+from typing import Any, Literal, cast
 
 from recall.evidence import EvidenceBundle, EvidenceItem, Exclusion
 from recall.support_model import QuerySupport
@@ -123,6 +123,16 @@ def _date_format(conn: sqlite3.Connection, table: str, column: str, deadline: fl
     return None
 
 
+def _move_dates(dates: dict[str, object], removed_at: int, length: int) -> dict[str, object]:
+    """A copy of an item's `dates` for its text without the `length` characters at `removed_at`."""
+    phrases = cast("list[dict[str, Any]]", dates["phrases"])
+    return {**dates, "phrases": [
+        {**phrase, "start": phrase["start"] - length, "end": phrase["end"] - length}
+        if phrase["start"] > removed_at else phrase
+        for phrase in phrases
+    ]}
+
+
 def _check(
     conn: sqlite3.Connection,
     item: EvidenceItem,
@@ -160,7 +170,9 @@ def _check(
         return checked, SnapshotRuleCheck(item.chunk_id, "format_verified", observed)
     start, end = declaration.span()
     text = f"{header}\n{body[:start]}{body[end:]}"
-    corrected = replace(item, text=text, snapshot_format=observed)
+    removed_at = len(header) + 1 + start
+    dates = None if item.dates is None else _move_dates(item.dates, removed_at, end - start)
+    corrected = replace(item, text=text, snapshot_format=observed, dates=dates)
     return corrected, SnapshotRuleCheck(item.chunk_id, "format_corrected", observed)
 
 

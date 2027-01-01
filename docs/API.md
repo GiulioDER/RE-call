@@ -870,6 +870,356 @@ file and the reason. A line is bad when:
 The text is untrusted, like the rest of the memo: see
 [SECURITY_MODEL.md](SECURITY_MODEL.md#a-memos-scope-is-untrusted-text).
 
+## Relative dates
+
+A memo that says "yesterday" is hard to use a year later. With `RECALL_RELATIVE_DATES=1`, RE-call
+works out the real dates of such words and returns them beside the text of a search hit or an
+evidence item. It is off by default.
+
+State `said_at` only on memos in which people talk about their own days. On general chat with pasted
+text, more than half of the dates it showed in our measurement were wrong (30 of 50), because RE-call
+cannot tell whose days the words count from.
+
+The memo states the day its words were written or spoken in its front matter:
+
+```markdown
+---
+said_at: 2023-05-10
+---
+We repaired the harbour crane yesterday. We ordered a spare cable two months ago.
+```
+
+A hit on that memo then carries `dates`:
+
+```json
+{
+  "said_at": "2023-05-10",
+  "note": "RE-call worked these dates out from `said_at`, the day the memory says it was written or spoken. They are not part of the stored text.",
+  "phrases": [
+    {"words": "yesterday", "start": 30, "end": 39, "date": "2023-05-09"},
+    {"words": "two months ago", "start": 66, "end": 80, "first_day": "2023-03-01", "last_day": "2023-03-31", "approximate": true}
+  ]
+}
+```
+
+`start` and `end` are positions in the text as stored, which is the hit's `text`. They count Unicode
+characters (code points), as Python does. The LangChain and LlamaIndex adapters put a warning in front
+of the text of a hit that is not trusted, so there the positions count from the first character after
+that warning and its line break.
+
+A phrase has one `date`, or a `first_day` and `last_day`. Nothing else changes: ranking, verdicts,
+chunk ids, revisions, citations and vectors are the same with the switch on or off, and a passage with
+no dates has no `dates` key. The dates do take room, so a server that packs evidence into a token
+budget may fit fewer passages.
+
+The `said_at` line itself is stored and passed on with the switch off too. It is in the metadata the
+LangChain and LlamaIndex adapters give, LlamaIndex shows it to the model, and the chunk nodes of the
+reasoning graph carry it, which changes that graph's fingerprint. A memo without the line is unchanged.
+An upgrade alone changes nothing here: no memo is indexed again and no stored graph is rebuilt for it. Once a
+memo with the line is indexed again, the next query works out its cached reasoning again, once in each process.
+
+| Where | What it shows |
+|---|---|
+| `recall_search`, full and compact answers | `dates` on a hit that has them |
+| `recall_evidence`, and the prompt built from it | `dates` on an item that has them |
+| `recall_related` | `dates` on an item that has them |
+| `recall search`, `recall demo`, `recall quickstart` and `recall code` | a `dates:` line under a hit that has them; `recall search --evidence` also prints the field |
+| LangChain and LlamaIndex adapters | `recall_dates` in the metadata of a hit that has them; LlamaIndex leaves it and `said_at` out of the text it embeds. `evidence()` and `evidence_prompt()` give `dates` on an item that has them, unless the caller passes its own `policy`, which then decides |
+| `EvidencePolicy(relative_dates=True)` | `dates` on the items of `build_evidence_bundle` |
+
+Some surfaces show what memory holds without these dates, even with the switch on: for example
+facts, audit records, reasoning answers (`recall_reasoning_query` and `recall reasoning query`),
+`recall_sql_plan`, `recall_task_decisions`, the hooks and the dashboard.
+
+The Hermes and OpenCode plugins do not pass the switch to the server they start, so they show no
+dates.
+
+A reader that cannot take a separate field can use `recall.relative_dates.with_brackets(text, said)`,
+which returns a copy such as `yesterday [= 2023-05-09]`, or `two weeks ago [≈ 2023-04-26]` for an
+approximate date.
+
+### What is dated
+
+| Words | Date |
+|---|---|
+| yesterday, last night, tomorrow, the day before yesterday, the day after tomorrow | that day |
+| three days ago, two weeks ago | that day, approximate |
+| two months ago, three years ago | that whole month or year, approximate |
+| last week | Monday to Sunday of the week before |
+| last weekend | the Saturday and Sunday before this week |
+| last month, last year | the whole calendar month or year before |
+| last Friday | the Friday of the week before |
+
+Counts run from one to twelve in words and to 99 in digits. The words must be English.
+
+RE-call would rather show no date than a wrong one. It looks for signs that a date could be wrong and
+does not try to understand the sentence, so it also leaves out many dates a person would get right. It
+leaves a phrase alone when:
+
+- its sentence holds another sign of time: a weekday, a month, a year, "today", "last", "next", "3:30",
+  "2nd", a word such as "hour", "day" or "week", as in "We worked one hour yesterday", or a second phrase
+  from the table. "We met yesterday and left last week" gets no date; "We met yesterday. We left last
+  week." gets two. The stop of "p.m." or "e.g." does not end a sentence here, so the next sentence
+  counts too: "On Monday we stopped at 5 p.m. We left yesterday." gets no date, and neither does
+  "The call is at 3:30 p.m. We shipped the parser yesterday.", where it would have been right;
+  more on where a sentence ends below;
+- it is in a list, and the line right above the list ends in a colon and holds such a sign, itself or in
+  the rest of its sentence, as "Standup on 3 May:" over "- Ann shipped the parser yesterday" does; more
+  below;
+- it stands under a title that names another day: "## 3 May", "**Monday**" or "## May 2023"; more below;
+- it is a count, and its sentence holds another number or a word such as "about", "over" or "maybe",
+  as in "5 or 6 days ago";
+- it is a count right after the word "or", as in "in the nineties or ten years ago", or right before it,
+  also with a mark between them, as in "ten years ago, or in the nineties". This also leaves out "two days
+  ago, or so he says" and "two days ago, or_total was wrong";
+- its paragraph holds one of the quotation marks `"`, `“`, `”`, `„`, `‟`, `«`, `»` and `‘`, a backtick, an
+  apostrophe outside a word ("my parents' house"), a line that starts with `>`, or a code block, or it
+  follows a quotation in double marks (`"` or `“`) that was not closed, which a lone mark such as the one in
+  `27"` also looks like. A line indented by four spaces or a tab counts as code at the start of a paragraph,
+  after a `|` in its paragraph, and under a heading, a line of digits, or a line with `<` or `>`. So does text
+  with a wide gap, such as five spaces, after its list marker. Some indented prose is left out too, because it
+  looks like code;
+- a block of code (opened by three or more backticks or tildes) or of quoted HTML (`<pre>`, `<code>`, `<q>`,
+  `<blockquote>`) without an end stands before it, also where a sentence only names the mark or the tag, as
+  in "Use the `<code>` tag.": no date is shown after that sentence, also when a closed block such as
+  `<code>make</code>` follows, unless an end tag of that kind without its opening tag follows. A later block of
+  code can end a mark, see the known limits below;
+- people read it two ways: "next Friday", "this week", "a few days ago", "last week" said on a Sunday,
+  and "last Monday" said after that week's Monday;
+- a word such as "the", "my", "one", "a" or "very" stands right before "last", where "last" can mean
+  final. This also leaves out ordinary sentences such as "I liked this one last night", and a "last
+  night" in small letters right under a plain title or a list item that ends in such a word, such as
+  `- # Phase one`;
+- "day after tomorrow" or "day before yesterday" stands without "the" right before it and is not seen to
+  open its sentence, as in "any day after tomorrow". This also leaves out "See you day after tomorrow", and
+  the phrase in small letters in most places where other text stands before it in its paragraph, as in "We
+  rest. day after tomorrow we paint";
+- it is in a title such as "Last Week Tonight", or the passage gives its day another weekday, as in
+  "We hike tomorrow. Will it be busy, since it's a Saturday?" when it is not;
+- the memo was cut into pieces for the index, and the piece alone would show a date that the whole
+  memo does not. No date is shown for that piece. Words that stand several times in the memo count only when
+  every place where the piece can stand shows the date, and at more than 50 such places no date is shown.
+  A chunker of your own that repeats text across a blank line, or that changes or leaves out text, can lose
+  the dates of that piece and of every later one.
+
+Where a sentence ends decides which signs of time count for a phrase. Leave a blank line after a heading:
+right under "## May notes", "The crane broke yesterday." gets no date. A sentence goes on:
+
+- past a full stop after a short name, a capital and up to three small letters from a to z: "We left last
+  week with Anna. We met Bob yesterday." gets no date, with "Joanna" or "IBM" it gets two;
+- before a small letter or a digit: "We met yesterday. 3 people left last week." gets no date;
+- past a line break, unless a blank line, a heading, or an item starts there: "-", "*", "+" or a number such
+  as "1." or "1)", with a space after it.
+
+A list under a line that gives its day is left alone as a whole:
+
+- **What belongs to it.** Its nested lists, the paragraphs inside its items, and plain text right under its
+  last item. Blank lines and code blocks between the line and the list do not matter.
+- **What a list item is.** A line that begins with a sign such as "-", "•", "✅" or "->" and a space, with a
+  number or a letter and its sign, such as "1.", "a)", "(1)" or "**1.**", or with the name of an emoji such
+  as ":tada:". After some of them the space can be missing, as in "-Ann", "•Ann" and "1.Ann". A line that
+  begins with "#", ">", "|", "=", "<" or a backtick is no item.
+- **Where it ends.** At a heading and, after a blank line, at plain text, unless an indent makes them a part
+  of an item. Also at the next item of the list that the line itself is in: "✅ Ann shipped it yesterday"
+  gets a date after "✅ Friday:" and "- Bo is out". An item with another mark right under such a line
+  belongs to it, as "- Ann shipped it yesterday" does under "✅ Friday:". After a blank line, a line that
+  begins with an emoji such as "🎉", a long dash or dots, also in bold, is plain text too, unless the list
+  itself began with a mark of that kind.
+
+This also leaves out correct dates:
+
+- in a list under any line with a colon and a sign of time: "Done today:", "Next steps:", "What may
+  break:" ("may" counts as the month), "Release 1.2:", "PR 1976:" (four digits count as a year), and
+  "Fixed:" when "## Release 1.2" or "Date: 3 May" stands right above it, without a blank line between. The
+  end of a wrapped item does the same: "Bo:" right under "1. Cy is out until" and "Friday or later". So
+  does a line that begins with a dash: `– Parser:` right under "We met on Friday";
+- in a section that begins with an emoji, also in bold, after a list with emoji items: "🚀 Launch:" over
+  "✅ Ann shipped it yesterday", after "📅 Friday:" over "✅ Bo is out". Without a blank line between the two
+  sections, this also happens when the items begin with "-";
+- under a label, or in other plain text, right under the list, without a blank line between: "Parser:"
+  over "- Ann shipped it yesterday", or "We met yesterday", after "Friday:" over "- Bo is out". A line of
+  dashes right under the list does not change this;
+- in a second list with another mark and no line of its own: "- Ann shipped it yesterday" after "Friday:"
+  over "1. Bo is out", also after a blank line. A title such as "**1. Parser**" counts as such an item, and
+  "[x]" counts as another mark than "[ ]". So does a divider with spaces in it, such as "--- Parser ---" or
+  "* * *": a list after it without a line of its own, or text right under it, gets no date;
+- in the next item of an outer list, when the dated line follows a blank line and is indented by less than
+  the text of its item: "2. Ann shipped it yesterday" after "1. Topic", a blank line, and "Friday:" over
+  "- Bo is out", both indented by two spaces;
+- in a paragraph that begins like an item, after the list or after a blank line under its first line: "A.
+  Smith left yesterday", or "🎉 We shipped it yesterday" after a list of emoji items. Right after that blank
+  line `— Ann left yesterday` is left out too. A paragraph that begins with an invisible character or with
+  “ is also read as an item, and the list after it as a part of the same list;
+- in a whole memo that the index stores as one piece, when only an indent after a blank line shows that
+  something belongs to such a list: "- Friday:", a blank line, then an indented "- Ann shipped it
+  yesterday". The index drops the indent, so the dates cannot be checked, and "We met yesterday" elsewhere
+  in that memo loses its date too. The lost indent can also hide that a list has ended: "2. We shipped the
+  build yesterday" gets no date after "1. Fix the parser", a blank line, and an indented "What may break:"
+  with its list.
+
+Text under a title that names another day is left alone, because "yesterday" can mean the day before that day:
+
+- **What a title is.** A heading that begins with "#" or has a line of "=" or "-" right under it, and a line
+  that ends in a colon, is all in bold, or holds nothing but a day or a month. A line that begins like a list
+  item is no title, unless the item itself is a heading with "#", as in "- ## 3 May". Neither is a sentence
+  with its full stop, "?" or "!" over a line of "=" or "-", or a day with a full stop.
+  When a list follows a line with a colon that is no heading, only the rule on lists above applies.
+- **What names another day.** A weekday, a calendar date, "Week 18", a month with its year, or a month and
+  nothing else. The full date of the memo itself does not, when it is written like "10 May", "2023-05-10" or
+  "10.05.2023": said on that day, a phrase gets its date under "## 10 May" and "# Log 2023-05-10", but not
+  under "## Wednesday" or "## May".
+- **How far it reaches.** To the next heading of the same or a higher level. A title that is no heading
+  reaches to the next heading or the next title that names a day, also the day of the memo itself.
+
+This also leaves out correct dates, when the text counts from the day of the memo:
+
+- under a title that is only a plan, such as "## Plan for 19 May";
+- under a lower title in the section of another day or a month: "### Parser" inside "## 3 May", "Parser:"
+  after "3 May:", or "## 10 May" inside "# May 2023";
+- under the memo's own day with slashes ("## 05/10/2023"), whose order cannot be known, with a short year
+  ("## 10.05.23"), or beside another number that can be a day ("## Sprint 4 - 10 May"), or with the month
+  first and right behind any number but a clock time such as "10:30" or "9am" ("## 2023 May 10", "## Q2 May 10");
+- under words that only look like a day, such as "## Part 1/2", "## Support 24/7" or "## Sun exposure".
+
+So short sentences with one date each, in paragraphs without quotations, are dated best.
+
+Known limits, where a wrong date can be shown:
+
+- a count of months or years gives one whole calendar month or year, which can end before the day that is
+  meant, or begin after it: said on 2023-12-10, "close to a year ago" gets 2022-01-01 to 2022-12-31,
+  although it can mean January 2023;
+- a quotation of several paragraphs, such as a letter copied into a memo, is followed only from one straight
+  (`"`) or curly (`“`) double mark to the next. A paragraph inside it that holds no mark itself gets a date when
+  the quotation stands between other marks: single ones (`'Dear Bo`), `« »` or `„ “`. So it does between double
+  marks when the text holds one more of them, as in `27"`, or when each paragraph repeats the mark;
+- a quotation between marks that are not named above, such as `‹ ›`, is not seen:
+  `‹I broke the crane yesterday.›` gets a date;
+- a block of code ends at the first line that begins with its mark, also when the line is indented, begins
+  with `>`, or goes on after the mark. So a Markdown example that shows a block of its own is taken to end
+  there, and what follows inside it can get a date. The same happens when the first line of a block holds
+  the mark twice. A mark that a sentence only names, or a block of code without an end, can also take its end
+  from a later block: a mark that is not repeated on its own line ends at the next line that begins with it,
+  such as the first line of a real block of code. The text of that block, and of later blocks with the same
+  mark, can then get a date;
+- a block of quoted HTML ends where as many tags of its kind are closed as were opened. An end tag without
+  its opening tag, such as a `</q>` that a sentence only names, ends it too early, and the rest of the
+  quotation can get a date. When that end tag stands in a block of code, so can the rest of that block and the
+  text of later blocks with the same mark. After a sentence that only names an opening tag, all text up to such
+  an end tag counts as quoted: a title of another day, such as "## 3 May", or a dated line above a list is not
+  seen there, and the text below the end tag can get a wrong date. A tag whose name goes on with a hyphen, such
+  as `<code-block>`, counts as an opening `<code>` that its own end tag does not close, so the dates after it
+  can be left out;
+- where no title names another day, a day above a list counts only in the line right above it, or in the rest
+  of that line's sentence, and only when the line ends in a colon. "- Ann shipped it yesterday" gets a date
+  under "Notes from Friday's standup", and also when "Bo took the notes." stands after a blank line between
+  two items of a list under "Standup on 3 May:". Above a list the stop of "p.m." or "e.g." does end a sentence
+  unless a small letter or a digit follows, or a sign such as a comma stands right behind the stop, so "- Cy
+  left yesterday" gets a date under the two lines "On Monday at 3 p.m. Ann met Bo" and "and they agreed:";
+- some lists under a dated line are not seen as its list, so their items get a date: items with the mark
+  and the indent of the line itself ("- Friday:" over "- Ann shipped it yesterday"); a list further left
+  than "- Friday:" when that line is indented by four spaces right under plain text; and a list
+  under a line with an emoji or an invisible character after its colon;
+- a list under a sentence that is wrapped over several lines can get a date when one of the lines is an item
+  or begins like one. The day is not seen when it stands above that line ("Standup on 3 May with Ann and",
+  then "J. Smith:"), or above the first line after it that is indented by less than the item's text, or not
+  at all ("1. On 3 May we met Bo", then "and agreed:" indented by two spaces; "1️⃣" counts as three
+  characters). A line that begins with `–` or `—` hides the day above it only when another line of the
+  sentence follows ("On 3 May we met Bo", `– who was late –`, "and agreed:") or an item stands above it;
+- when a second dated line stands right under the list of a first one, without a blank line between, items of
+  the second list can get a date: after a blank line between two items that begin with an emoji, a long dash
+  or dots ("Monday:", "- Ann did it", "Friday:", "✅ Cy came", a blank line, "✅ Dee shipped it yesterday"),
+  or from an item with the mark of the first line itself ("✅ Monday:", "- Ann did it", "Friday:", "- Cy
+  came", "✅ Dee shipped it yesterday"). So can a paragraph inside an item of the second list, when the first
+  line is indented further than the second: "Dee shipped it yesterday." after "Monday:", "- Ann did it",
+  "Friday:", "- Cy came" and a blank line, all indented by two spaces but "Friday:" and "- Cy came";
+- a title names a day only in the forms above, so text gets a date under "## Next steps", "## Release 1.2",
+  "## April plans", "## Jan" and "## Yesterday", under "1. 3 May:" and "📅 3 May:", which begin like an item,
+  each with a blank line after it, and after "Friday: Bo left.", which goes on after its colon. Of a
+  line with a colon only the last sentence counts, so text gets a date after "Standup on Monday. Notes:" and,
+  below a blank line, after "Standup on Monday at 3 p.m. Notes:". Only the line with the colon is read, so
+  text below a blank line gets one too after "On 3 May we met Bo" and "and agreed:", and so does text after a
+  blank line under the list of "Standup on 3 May:". A line that ends in a full stop is a sentence and no
+  title, so text below a blank line gets a date after "3 May." alone on its line and after "Crew log, 3 May."
+  over a line of "=". So does text under a title that ends in "?" or "!" over such a line ("What did we do on
+  3 May?");
+- some spellings of a day in a title are not seen, so text under them gets a date: "## 20230503",
+  "## 3-5-23", "## May-2023", "## 2023/04", "## 04.2023", "## April (2023)", "- ## May", "## Weeks 18-19",
+  "## Week #18", "## W18", "***Crew, 3 May***", and "## 3 May" with two spaces or a no-break space before
+  "May". So are these on a line without "#", bold or a colon: `Monday — 3 May`, "Monday/Tuesday", "3 to 5
+  May" and "2023-05-03T09:30";
+- a title with the memo's own day can count as that day although it also names another day or another year, for
+  example in "## 2022 10 May", "## 2022, 10 May", "## 2022, May 10", "## 10 May 22", "## 10 May (2022)",
+  "## 9, 10 May", "## May 10, 11", "## 9 or 10 May", "## 9 through 10 May", "## May 10 until 12", `## 8—10 May`,
+  "## 09.-10.05.2023" and "## Wed 3 - Wed 10 May";
+- a day such as "05-03-23" is not seen above a list or in a sentence: "We met Bo on 05-03-23 and he left
+  yesterday." gets a date;
+- a section under a dated title can end too early, so the text after it gets a date: at a list item that is
+  wrapped onto a second line right over a line of "-", at a heading inside an item ("- # Phase one"), at a
+  line of "-" right under a table, a line that starts with `>` or a line of HTML, and at a bold line with a
+  blank before its closing stars (`**On 10 May the demo is off. Notes: **`), which is read whole;
+- some marks are not seen, so items with them can get a date: letters or digits in other forms ("1a.",
+  "ii.", "1 -", "#1", "[DONE]", "①"), other signs ("ℹ️", ":+1:"), a number right before a word of one letter
+  ("2.I left yesterday"), marks such as "a)" or "->" right before a word, and any mark right before a word in
+  bold or italics (`•**Ann** shipped it yesterday`). So can the items under a lone "•";
+- a paragraph inside an item of the list can get a date when a nested item of an earlier list stands right
+  above the dated line, without a blank line between, or when the dated line is indented further than its
+  list: "Ann shipped it yesterday." after "Standup on 3 May:", both indented by two spaces, with "- Bo is
+  out" at the margin and a blank line between them;
+- an item that begins with an emoji, a long dash or dots after a blank line, in a list that began with
+  another kind of mark, is read as a paragraph after the list: "✅ Ann shipped it yesterday" gets a date
+  after "Standup on 3 May:", "- Bo is out" and a blank line;
+- when a source policy (`RECALL_SOURCE_POLICY_FILE`) redacts secrets, a day right behind a word such as
+  "Password:" is hidden as if it were the secret, and no longer counts as a day. So text gets a date under
+  "## Password: 3 May", which is stored as "## [REDACTED:secret] May";
+- "last" as a verb can be read as the month, week, year or night before: "Can they last month without pay?"
+  gets the dates of the month before;
+- "last" can also mean final after other words, such as "and" or "to": "our first and last week" and "the
+  second to last night" get a date;
+- a word before "last" is not seen when it is in italics, bold or brackets: `the *very* last night` gets a
+  date;
+- "Last night", "Day after tomorrow" or "Day before yesterday" with a capital letter at the start of a line
+  is taken as the start of a sentence, even when the line above ends in "one" or "any" and the sentence
+  runs on;
+- a word that is left out is not seen: "[...] day after tomorrow is free" gets a date;
+- dots, an ellipsis, a question mark, an exclamation mark or the full stop of an abbreviation inside a
+  sentence can be taken for its end, which hides the words on the other side: "The . . . day after tomorrow
+  is free", "The [ ... ] day after tomorrow is free", "The… [...] day after tomorrow is free", "The first
+  working (?) (day after tomorrow) is free" and "Any etc. (day after tomorrow) is free" get a date, and so
+  do "On Monday at 3 pm. Anna said that he had left yesterday." and "On Monday _Dr. Bo_ said that he had left
+  yesterday.";
+- beside a count, a word such as "zero" is not seen as a number: "It broke zero to three days ago" gets a
+  date. Before the count, "or" is not seen in capitals, right after an underscore, or with a mark or another
+  word between it and the count: "in the nineties _or ten years ago, I think_", "in the nineties or, ten years
+  ago" and "in the nineties or even ten years ago" get a date. After the count it is not seen in capitals
+  behind a mark, behind another word, or where it opens the next sentence: "ten years ago, OR in the nineties",
+  "ten years ago, I think, or in the nineties" and "Ten years ago. Or in the nineties." get a date;
+- beside a phrase that is not a count, such as "yesterday" or "last month", "or" is not seen, before or after
+  it, when a mark or another word stands between them: "It broke yesterday, or in the night before.", "She
+  moved last month _or_ in the spring." and "It broke in the night or maybe yesterday." get a date, and so
+  does "We left yesterday, or so I think.", where it is right;
+- a piece of a memo that was cut for the index shows these wrong dates too. When the piece alone would
+  show a date that the whole memo does not, it shows no date at all.
+
+A pasted article, a mail thread, a story or a sample letter also uses these words, and its days are not
+the author's. RE-call cannot tell, and most dates it worked out on such text would be wrong. State
+`said_at` only on memos in which people talk about their own days, and leave it off general chat,
+pasted documents, fiction and templates.
+
+### The `said_at` line
+
+- It is at the top level of the front matter of a markdown file, once.
+- It is a date, or a time with its offset such as `2023-05-08T23:30:00-05:00`. The day is the one
+  written, in the writer's own offset.
+- Nothing stands in for it. `valid_from` says when a claim starts to hold, and the time of indexing
+  says nothing about when words were said, so a memo without `said_at` gets no dates.
+- A bad line is left out with a warning that names the file. So is a good one in a memo that holds
+  another message below its own text, such as a forwarded mail, because those words were said on
+  another day.
+- `said_at` is stored when a memo is indexed. A memo indexed by an earlier version of RE-call gets
+  its dates after it changes and is indexed again.
+
+RE-call does not check that `said_at` is true. It is the author's word, like the rest of the memo.
+
 ## Stability Boundary
 
 Benchmark harnesses under `benchmarks/`, result builders under `results/`, and experimental code

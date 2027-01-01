@@ -67,6 +67,7 @@ from recall.index_pruning import (
 )
 from recall.observability import get_logger
 from recall.records import admit_record
+from recall.relative_dates import admit_said_at, said_at_by_piece
 from recall.rule_scope import admit_rule_scope
 from recall.sparse import SparseEncoderProtocol, store_sparse_vectors
 from recall.store import PgVectorStore
@@ -1053,6 +1054,7 @@ class Indexer(_IndexPruning):
             document = parse_document(raw)
             meta = admit_rule_scope(admit_record(document.meta, str(f)), str(f))
             body = document.human_body
+            meta = admit_said_at(meta, body, str(f))
             try:
                 validity_bounds(meta)
             except ValueError as exc:
@@ -1106,6 +1108,7 @@ class Indexer(_IndexPruning):
             structured = []
             embedding_texts = raw_chunks
             chunk_metadata = [metadata for _, metadata in content_blocks]
+        piece_meta = said_at_by_piece(meta, body, raw_chunks)
         shadow_structured: list[StructuredChunk] = []
         shadow_embedding_texts: list[str] = []
         if self._shadow is not None:
@@ -1142,7 +1145,7 @@ class Indexer(_IndexPruning):
                 **({EMBEDDING_TEXT_DIGEST_KEY: text_digest(embedding_text)}
                    if embedding_text != raw_chunks[i] else {}),
                 **extra_metadata,
-                **self.apply_provenance(meta),
+                **self.apply_provenance(piece_meta[i]),
                 **({"lite_embedding_fingerprint": self._lite_embedding_fingerprint}
                    if self._lite_embedding_fingerprint is not None and embedder is self._embedder else {}),
                 **({"file": rel[f], "security_policy_digest": self._security_policy.digest}
