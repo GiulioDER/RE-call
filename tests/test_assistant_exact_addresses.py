@@ -456,6 +456,42 @@ def test_a_full_path_is_compared_as_it_was_typed(memory: Memory, typed: str, too
     assert memory.stored(memory.source) == [True], f"the memo was erased for a refused path: {answer}"
 
 
+def _forget_in_a_terminal(memory: Memory, monkeypatch: pytest.MonkeyPatch, address: str) -> str:
+    where = {
+        "lite": ["--dsn", f"sqlite:///{(memory.root.parent / 'store.db').as_posix()}"],
+        "legacy": ["--dsn", TEST_DSN, "--table", getattr(memory.store, "table", "")],
+        "generation": ["--serving-dsn", TEST_DSN],
+    }[memory.kind]
+    if memory.kind == "generation":
+        monkeypatch.setenv("RECALL_INDEX_MODE", "generation")
+    return run_cli(["--embedder", "hashing", *where, "--tenant", memory.store.tenant, "forget", address, "--yes"])
+
+
+@ALL
+def test_every_address_a_refusal_prints_can_be_typed_as_it_stands(
+    memory: Memory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A10 for addresses that hold a backslash: of a Windows path, of a network share, and one or two in a folder's name.
+    A line break in an address stays escaped. red_proofs.toml#assistant-erasure-refusal-doubles-a-backslash
+    red_proofs.toml#assistant-erasure-refusal-prints-a-line-break"""
+    typed = [r"C:\Notes\new\note-0001.md", r"\\server\share\note-0001.md", r"/other/a\b/note-0001.md", r"/other/a\\b/note-0001.md"]
+    broken = "/other/a\nb/note-0001.md"
+    memory.path.write_bytes(body(text=COLOUR))
+    memory.remember()
+    for address in [*typed, broken]:
+        memory.place(address, file="note-0001.md")
+    refusal = _tool(memory.store)("recall_forget", sources=["note-0001"])
+    assert refusal.startswith("RAISED ErasureRequestInvalid"), refusal
+    assert memory.stored(memory.source, *typed, broken) == [True] * 6, refusal
+    assert "\n" not in refusal and r"'/other/a\nb/note-0001.md'" in refusal, f"a line break is printed: {refusal!r}"
+    printed = re.findall("'([^']+)'", refusal.partition("the stored memories [")[2].partition("]")[0])
+    assert sorted(printed) == sorted([memory.source, *typed, r"/other/a\nb/note-0001.md"]), f"not as stored: {refusal}"
+    for count, address in enumerate(typed, 1):
+        said = _forget_in_a_terminal(memory, monkeypatch, address)
+        assert memory.stored(*typed) == [False] * count + [True] * (4 - count), f"not that memory alone: {said}"
+    assert memory.stored(memory.source, broken) == [True, True] and memory.path.exists(), "the memo was erased too"
+
+
 @ALL
 @pytest.mark.parametrize("beside", ["another-folder", "linked-folder"])
 def test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints(
@@ -478,15 +514,7 @@ def test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints(
     printed = re.findall("'([^']+)'", refusal.partition("the stored memories [")[2].partition("]")[0])
     assert sorted(printed) == sorted([memory.source, other]), f"the refusal does not print both addresses: {refusal}"
 
-    where = {
-        "lite": ["--dsn", f"sqlite:///{(memory.root.parent / 'store.db').as_posix()}"],
-        "legacy": ["--dsn", TEST_DSN, "--table", getattr(memory.store, "table", "")],
-        "generation": ["--serving-dsn", TEST_DSN],
-    }[memory.kind]
-    if memory.kind == "generation":
-        monkeypatch.setenv("RECALL_INDEX_MODE", "generation")
-    said = run_cli(["--embedder", "hashing", *where, "--tenant", memory.store.tenant, "forget",
-                    next(address for address in printed if address != other), "--yes"])
+    said = _forget_in_a_terminal(memory, monkeypatch, next(address for address in printed if address != other))
     assert memory.stored(memory.source, other) == [False, True], f"not the memo alone: {said}"
     assert "EXIT" not in said and "RAISED" not in said, said
     memory.path.unlink()

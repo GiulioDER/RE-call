@@ -1531,6 +1531,20 @@ tests = [
 recorded = "2026-12-31"
 
 [[proof]]
+id = "assistant-erasure-refusal-doubles-a-backslash"
+label = "the refusal prints each backslash of an address twice"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = ".replace(\"\\\\\\\\\", \"\\\\\")"
+replace = ""
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_every_address_a_refusal_prints_can_be_typed_as_it_stands[lite]",
+    "tests/test_assistant_exact_addresses.py::test_every_address_a_refusal_prints_can_be_typed_as_it_stands[legacy]",
+    "tests/test_assistant_exact_addresses.py::test_every_address_a_refusal_prints_can_be_typed_as_it_stands[generation]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "assistant-erasure-refusal-hides-when-the-memo-is-gone"
 label = "the refusal does not say when the memo is gone"
 target = "recall_mcp/assistant.py"
@@ -1574,6 +1588,20 @@ tests = [
     "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[linked-folder-lite]",
     "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[linked-folder-legacy]",
     "tests/test_assistant_exact_addresses.py::test_the_terminal_erases_the_memo_by_the_address_a_refusal_prints[linked-folder-generation]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "assistant-erasure-refusal-prints-a-line-break"
+label = "the refusal prints a line break of an address as it is"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = ".replace(\"\\\\\\\\\", \"\\\\\")"
+replace = ".replace(\"\\\\\\\\\", \"\\\\\").replace(\"\\\\n\", \"\\n\")"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_every_address_a_refusal_prints_can_be_typed_as_it_stands[lite]",
+    "tests/test_assistant_exact_addresses.py::test_every_address_a_refusal_prints_can_be_typed_as_it_stands[legacy]",
+    "tests/test_assistant_exact_addresses.py::test_every_address_a_refusal_prints_can_be_typed_as_it_stands[generation]",
 ]
 recorded = "2027-01-01"
 

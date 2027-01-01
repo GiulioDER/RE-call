@@ -94,7 +94,8 @@ withdraws a stored memo that has it.
 
 **What a refusal shows.** It shows a denied name only if the caller typed it, or typed the memo's path or another of
 its present names. The refusal of a shared name lists the full paths only to a caller who may erase each by its path.
-Any other refusal gives only what the caller typed. Two things still show: that an allowed name cannot be used alone,
+Any other refusal gives only what the caller typed, and for a memo of the assistant folder that another stored
+memory holds it. Two things still show: that an allowed name cannot be used alone,
 and that a memo is or was stored at a path a rule allows.
 
 **Known limits**:

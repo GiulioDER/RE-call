@@ -675,13 +675,13 @@ class AssistantMemos(MemoFolder):
             if others and _may_erase_each_by_path(
                 target, shadow_store, listed, security_policy, security_context, withdraw=withdraw
             ):
-                raise ErasureRequestInvalid(
+                raise ErasureRequestInvalid((
                     f"source {name!r} is ambiguous: it fits the memo {str(path)!r} and the stored memories {listed!r}. "
                     "Nothing was erased. RE-call cannot tell which one is meant, and a listed memory may be this memo "
                     "or another one. Look at each first (see recall_forget_memo in docs/API.md); `recall forget` with "
                     "its address erases only that one. The memo is gone once each address that holds it is erased and "
                     "its file is deleted."
-                )
+                ).replace("\\\\", "\\"))
             if others:
                 raise _refused_as_named(name)
         try:
