@@ -20,6 +20,7 @@ from recall._env import (
     activate_runtime_environment,
     reset_runtime_environment,
     runtime_environment as runtime_environment,
+    upcoming_evidence_enabled,
 )
 from recall.application.jira_config import (
     jira_exact_id_base as jira_exact_id_base,
@@ -144,7 +145,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_EVAL_CLOCK", "Core runtime", "lite only: a file holding one ISO 8601 time with an offset, read as now on every call, for evaluations that replay simulated days"),
     EnvironmentSpec("RECALL_PRINCIPAL", "Core runtime", "local source authorization principal", "cli"),
     EnvironmentSpec("RECALL_CLEARANCE", "Core runtime", "local source authorization clearance", "internal"),
-    EnvironmentSpec("RECALL_EGRESS_ALLOWED", "Core runtime", "allow local source egress", "0"),
+    EnvironmentSpec("RECALL_EGRESS_ALLOWED", "Core runtime", "with a source policy, set egress permission for access contexts built from the environment, affecting source reads and hosted features", "0"),
     EnvironmentSpec("RECALL_FEDERATION_MODE", "Retrieval", "off, shadow, or active specialist federation", _FEDERATION_DEFAULTS.mode),
     EnvironmentSpec("RECALL_FEDERATION_MAX_LEGS", "Retrieval", "maximum federation legs", str(_FEDERATION_DEFAULTS.max_legs)),
     EnvironmentSpec("RECALL_FEDERATION_MAX_CONCURRENCY", "Retrieval", "maximum federation workers", str(_FEDERATION_DEFAULTS.max_concurrency)),
@@ -301,6 +302,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_TEXTUAL_EVIDENCE_PACKING", "Retrieval", "off, original or voyage for one approved tenant", "off"),
     EnvironmentSpec("RECALL_TEXTUAL_EVIDENCE_TENANT", "Retrieval", "exact tenant approved for compact evidence"),
     EnvironmentSpec("RECALL_SEARCH_EVIDENCE", "Retrieval", "on, or off (also 0, false or no) to drop recall_search's evidence and historical fields and their citation advice", "on"),
+    EnvironmentSpec("RECALL_UPCOMING_EVIDENCE", "Retrieval", "on to list recall_search's relevant, certified hits whose period has not started under upcoming (docs/API.md says which are left out), with advice on using them, or off; needs RECALL_SEARCH_EVIDENCE", "on"),
     EnvironmentSpec("RECALL_PAGED_EVIDENCE", "Retrieval", "off, or on to return the profile's paged evidence depth for PDF and PPTX results when k is unset", "off"),
     EnvironmentSpec("RECALL_QUERY_AWARE_EVIDENCE", "Retrieval", "off, or on to enable budgeted query-aware MCP evidence packing", "off"),
     EnvironmentSpec("RECALL_REPAIR_RULES", "Retrieval", "off or shadow repair rule selection", "off"),
@@ -451,6 +453,7 @@ def _validate_feature_options(source: Mapping[str, str]) -> None:
     # The request path's own parser, so startup admits exactly what a request accepts.
     paged_evidence_mode(source.get("RECALL_PAGED_EVIDENCE"))
     query_aware_evidence_enabled(source)
+    upcoming_evidence_enabled(source)
 
 
 def _validate_source_link_options(source: Mapping[str, str]) -> None:

@@ -224,6 +224,14 @@ Cleanup permanently retracts a fact only when no remaining generation holds its 
 For a tenant, the final evidence check and retraction run together. Publishing fresh or reused
 chunks for that tenant waits until this part of cleanup finishes.
 
+`gc` records in the audit trail the chunk ids and file names each memo loses, never its text, so
+that a later erasure can tell [which memo a fact came
+from](PROVENANCE_CONTROLLER.md#which-memo-a-file-name-stands-for). `gc` and an erasure of the same
+tenant wait for each other, up to 300 seconds. If the erasure lasts longer, `gc` collects nothing
+and says so; run it again when the erasure has ended. Once it has deleted generations, `gc` can wait
+again, up to 300 seconds, before it retracts their facts. If that second wait runs out, the
+generations stay deleted, `gc` prints a warning, and the next `gc` retries the retraction.
+
 To keep one generation past both limits, for an experiment pinned to it, hold it. A held
 generation is never collected and takes none of the `--retain-previous` places; the hold is an
 audit event naming its actor and reason, `generation list` marks it `held=`, and `gc` names it.

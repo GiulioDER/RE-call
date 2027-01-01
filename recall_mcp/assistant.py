@@ -48,6 +48,7 @@ from recall._env import strict_bool
 from recall.declared_keys import STATED_KEY_SUCCESSOR_RULE, settle_precondition, settle_target
 from recall.lite import LiteStore
 from recall.lite.assistant_memos import ASSISTANT_AUTHOR, MEMO_ID, MemoFolder
+from recall.memory_lifecycle_results import unmatched_sources_summary
 
 from recall.application.models import ForgetResult, WithdrawResult
 
@@ -154,8 +155,8 @@ STATED_FACT_SCHEMA: dict[str, Any] = {
     "required": ["subject", "predicate", "object"],
 }
 
-#: The compact view, in the order a model reads it. Absent fields are written as null, except a
-#: hit's `rule_scope` and a hit's or an item's `dates`, which are left out.
+#: The compact view, in the order a model reads it. Absent fields are written as null, except
+#: `upcoming`, a hit's `rule_scope` and a hit's or an item's `dates`, which are left out.
 SEARCH_FIELDS = (
     "decision_state", "abstained", "reason", "advice", "evidence", "refresh_warning", "pending_supersessions",
     "unknown_term_check", "unknown_terms", "historical", "query_support", "calibration_coverage",
@@ -505,30 +506,39 @@ class AssistantMemos(MemoFolder):
         never indexed (a crash after publication, no refresh since): it is deleted, and its request
         cancelled, like any other. The answer's fields are the pinned
         contract's; a completed forget has erased the values too (`forget_memory`). A forget whose
-        erasure elsewhere (the embedding cache, the atomic rescue) was incomplete adds `warning`,
-        `forget_memory`'s message, which says what is left.
+        erasure elsewhere (the embedding cache, the atomic rescue) was incomplete adds a
+        `warning` saying what is left.
         """
         with self._lane(store, "forget"):
             result = self._erase_memo(
                 store, memo_id, withdraw=False, security_policy=security_policy, security_context=security_context,
             )
             if result is not None and isinstance(store, LiteStore):
-                self.refresh(
-                    store,
-                    embedder,
-                    security_policy=security_policy,
-                    security_context=refresh_context if refresh_context is not None else security_context,
-                    **refresh_kwargs,
-                )
+                try:
+                    self.refresh(
+                        store,
+                        embedder,
+                        security_policy=security_policy,
+                        security_context=refresh_context if refresh_context is not None else security_context,
+                        **refresh_kwargs,
+                    )
+                except Exception:  # BROAD-CATCH: error-translation
+                    if not result.cleanup_incomplete:
+                        raise
+                    result.message += " WARNING: the follow-up refresh failed after the memo was deleted."
         if result is None:
             return {"deleted": 0}
         assert isinstance(result, ForgetResult)
         answer: dict[str, Any] = {"deleted": 1, "memo_id": memo_id, "facts_retracted": result.facts_retracted}
-        if " WARNING: " in result.message or " NOTE: " in result.message:
+        if result.cleanup_incomplete or " WARNING: " in result.message or " NOTE: " in result.message:
             # The rows and the file are gone, but something else the forget erases (the embedding
             # cache, the atomic rescue) may still hold the text; the message is the only place
             # that says what is left and where, and a re-run finds no rows (CCA STAKES-001).
-            answer["warning"] = result.message
+            warning = result.message
+            if result.sources_not_found and not result.sources_removed:
+                detail = warning.removeprefix(unmatched_sources_summary(result.sources_not_found))
+                warning = "Deleted the memo file. No indexed chunks matched." + detail
+            answer["warning"] = warning
         return answer
 
     def forget_result(
@@ -612,7 +622,9 @@ class AssistantMemos(MemoFolder):
             except BaseException:
                 self.restore_requests(previous)
                 raise
-            self.unlink_cancelled(path, previous)
+            if not self.unlink_cancelled(path, previous):
+                result.cleanup_incomplete = True
+                result.message += " WARNING: staged memo cleanup failed. Staging files may still hold memo text."
         return result
 
     def folder_memo(self, value: object) -> str | None:
@@ -740,6 +752,7 @@ class AssistantMemos(MemoFolder):
         """`recall_search`'s answer in the compact view."""
         return {
             **{k: payload.get(k) for k in SEARCH_FIELDS},
+            **({"upcoming": payload["upcoming"]} if payload.get("upcoming") else {}),
             **self._held(payload),
             "hits": [
                 {

@@ -27,6 +27,7 @@ from recall.lite import LiteStore, LiteWriterBusy
 from recall.lite.refresh import client_reason
 from recall.lite.refresh import read_state as read_refresh_state
 from recall.observability import METRICS
+from recall.security_policy import AccessContext, SourceSecurityPolicy, stored_subject
 from recall.source_status import source_status
 from recall.store import PgVectorStore
 from recall.supersession_hold import HeldSupersession, SupersessionNotHeld
@@ -52,6 +53,7 @@ from recall_mcp.server_common import (
     _ToolDeps,
     _caller_may_read,
     _mutation_fingerprint,
+    _quoted,
     _release_mutation_reservation,
     _runtime_settings_for,
     shows_form,
@@ -354,9 +356,12 @@ def _register_recall_forget(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         (an erased successor keeps its validity window, which bounds what it hides).
         A fact with evidence in a memo that survives stays. On a lite store or the legacy table a
         memo whose file was deleted from disk, and pruned by the next index, counts as surviving:
-        its fact is hidden until the file comes back, unless this call names that memo too (a
-        memo pruned before 0.15.0 left no record and counts as forgotten). A name that matches nothing still
-        completes the erasure of facts it supplied, so re-run a forget that reported a failure.
+        its fact is hidden until the file comes back, unless this call names that memo too, by its
+        file name if no other memo had that name, otherwise by its full source path (a memo pruned
+        before 0.15.0 left no record and counts as forgotten). Named that way, a memo already gone
+        still has the facts it supplied erased, so re-run a forget that reported a failure. On a
+        generation store a memo that generation gc removed counts as surviving too, for a fact gc
+        itself did not retract, unless RE-call 0.19.2 or older collected it, which left no record.
         Whatever a forgotten memory superseded stays retired; for a memory that was a mistake,
         and should give back what it replaced, use `recall_withdraw` instead.
 
@@ -401,8 +406,12 @@ def _register_recall_withdraw(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         accepted on its evidence alone is withdrawn and stops retiring what it superseded, and the
         values it supplied are erased as `recall_forget` erases them. A fact another memory still
         states stays current and can keep retiring that value; naming every memory that states it
-        in one call takes them all back. A memory forgotten earlier can be withdrawn by the name it
-        had. Scoped to the caller's tenant.
+        in one call takes them all back. A memory forgotten earlier can be withdrawn by its file name
+        if no other memory had that name, otherwise by its full source path. On every store the facts of a
+        memory already forgotten are decided by its memory name, so withdrawing any memory that had
+        that name, by its full source path too, can also withdraw them, under a source policy only
+        when a memory is recorded under that name and the caller may erase each one. Scoped to the
+        caller's tenant.
 
         Args:
             sources: one or more source values to withdraw, exactly as they appear in
@@ -426,22 +435,42 @@ class SupersessionApproval(BaseModel):
 #: How much of the claiming memory the dialog quotes.
 _APPROVAL_EXCERPT = 400
 
+#: Fixed text, so the answer never carries the principal this server judged.
+_POLICY_OPERATOR_NOTE = (
+    "A source policy applies. The command judges its own caller: set the server's "
+    "RECALL_SOURCE_POLICY_FILE and a RECALL_PRINCIPAL the policy admits (default `cli`), with "
+    "RECALL_CLEARANCE and RECALL_EGRESS_ALLOWED if its rules need them. Set RECALL_EGRESS_ALLOWED "
+    "for this command only: it also lets other commands send text the policy covers to hosted models."
+)
 
-def _approval_question(store: PgVectorStore, claim: HeldSupersession) -> str:
-    """What the dialog asks, with the opening of the text the approval would put in force."""
+
+def _approval_question(
+    store: PgVectorStore, claim: HeldSupersession,
+    policy: SourceSecurityPolicy | None, access: AccessContext | None,
+) -> str:
+    """What the dialog asks, then the opening of the text the approval would put in force.
+
+    Under a policy only text indexed under it is quoted: an older generation can hold the same
+    revision as it was before a redaction rule.
+    """
     excerpt = next((
-        text[:_APPROVAL_EXCERPT] for text, metadata in store.texts_for_sources([claim.source])
+        quoted for text, metadata in store.texts_for_sources([claim.source])
         if claim.revision
         and metadata.get("content_hash") == claim.revision
-        and text[:_APPROVAL_EXCERPT].strip()
+        and (policy is None or access is not None
+             and policy.allows_stored(*stored_subject(claim.source, metadata), access))
+        and (quoted := _quoted(text[:_APPROVAL_EXCERPT]))
     ), "")
     if not excerpt:
         raise ToolError(json.dumps({"error": "approval_excerpt_unavailable"}))
-    older = ", ".join(dict.fromkeys(claim.targets))
+    older = "\n".join(_quoted(target) for target in dict.fromkeys(claim.targets))
     return (
-        f"An agent wrote {claim.file}, which claims to replace: {older}\n\n"
-        f"{claim.file} says: {excerpt}\n\n"
-        "If you approve, search stops serving the older memory as current."
+        "Should a newer memory, written through an agent's tool, replace an older one? "
+        "If you approve, search stops serving the older memory as current.\n\n"
+        "Every line marked > below comes from the newer memory.\n\n"
+        f"The newer memory:\n{_quoted(claim.file)}\n\n"
+        f"It claims to replace:\n{older}\n\n"
+        f"Its text, {_APPROVAL_EXCERPT} characters at most:\n{excerpt}"
     )
 
 
@@ -477,9 +506,10 @@ def _register_recall_approve_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -
         if not _caller_may_read(state):
             # The dialog reaches the caller's client with the memory's text in it.
             raise PermissionError(f"this tool also needs the {SCOPE_READ!r} scope")
-        if state.get("source_security_policy") is not None:
-            raise ToolError(json.dumps({"error": "approval_unavailable_under_source_policy"}))
-        claims = await _to_thread(lambda: held_supersessions_named(store, source))
+        policy, access = state.get("source_security_policy"), deps.access_context(state, store)
+        claims = await _to_thread(
+            lambda: held_supersessions_named(store, source, security_policy=policy, access_context=access)
+        )
         if not claims:
             raise ToolError(json.dumps({"error": "no_held_supersession", "source": source}, sort_keys=True))
         if len({claim.source for claim in claims}) > 1:
@@ -494,12 +524,14 @@ def _register_recall_approve_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -
         if not isinstance(store, GenerationStore) and (table := getattr(store, "table", None)) is not None:
             operator_context["table"] = table
         handoff = {"person_runs": "recall supersession list", "operator_context": operator_context}
+        if policy is not None:
+            handoff["operator_note"] = _POLICY_OPERATOR_NOTE
         if _runtime_settings_for(state).transport != "stdio" or not shows_form(ctx):
             return json.dumps({"decision": "not_asked", **asked, **handoff})
         if len(claims) != 1:
             raise ToolError(json.dumps({"error": "ambiguous_revision"}))
         claim = claims[0]
-        question = await _to_thread(lambda: _approval_question(store, claim))
+        question = await _to_thread(lambda: _approval_question(store, claim, policy, access))
         reply = await ctx.elicit(question, SupersessionApproval)
         if reply.action != "accept" or not reply.data.approve:
             return json.dumps({"decision": "not_approved", **asked, **handoff})

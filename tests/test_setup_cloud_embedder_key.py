@@ -50,7 +50,7 @@ def fake_openai_sdk(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             return types.SimpleNamespace(data=[item] * len(request["input"]))
 
     class _OpenAI:
-        def __init__(self, *, api_key: str, base_url: str, max_retries: int) -> None:
+        def __init__(self, *, api_key: str, base_url: str, max_retries: int, http_client: Any) -> None:
             seen["api_key"] = api_key
             seen["base_url"] = base_url
             self.embeddings = _Embeddings()

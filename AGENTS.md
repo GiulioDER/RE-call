@@ -1,5 +1,18 @@
 # RE-call agent map
 
+## Before coding and before the first PR
+
+Before editing, write the [implementer brief](docs/verify/repo-gates.md#implementer-brief)
+in the task record outside the checkout. Name the invariant, where it applies, the planned
+paths, and the checks at the actual entry point. Answer only the
+[questions for your kind of change](docs/verify/repo-gates.md#questions-by-kind-of-change).
+When a check comes from RE-call evidence, keep its source and stated memo scope. Use the exception
+form only after saying where the rule holds.
+
+Before opening the first PR, compare the brief with the committed candidate and its target
+branch. Recheck any newly affected routes, record the observed results, and run the
+implementer brief check in the linked recipe. Complete the PR checklist from that result.
+
 **To build a feature:** run `python scripts/new <kind> <id>` and copy the example it names. Touch every
 place it lists and run `python scripts/check` until it passes.
 **To fix a defect:** fix it, then run `python scripts/check`. Read the rest of this file only when one
@@ -119,6 +132,9 @@ when `grimp` is installed, and runs every gate marked `scripts/check` below, sid
 whose tool is missing is named in a note and left to CI; `pip install -e ".[dev,analysis]"` installs
 them all. Follow a failure's `fix:` instruction. Types and tests have their own commands.
 
+Before pushing a pull request, also run `python scripts/contract_preflight.py` from the checkout
+root. It selects fast contract tests by changed path. Use `--plan` to see the selection first.
+
 | Gate | CI job | Locally |
 |---|---|---|
 | Lint | `test` | `scripts/check`, or `python -m ruff check .` (never `ruff format`) |
@@ -126,6 +142,7 @@ them all. Follow a failure's `fix:` instruction. Types and tests have their own 
 | Tests | `test` | `python -m pytest tests/ -q -n 3`, against the checkout's own database (`CLAUDE.md`) |
 | Documents | `docs` | `scripts/check` |
 | Escape comments | `comment-ratchet` | `scripts/check` |
+| Unconfined paths | `unconfined-paths` | `scripts/check` |
 | Module size | `module-size` | `scripts/check` |
 | Function length | `function-length` | `scripts/check` |
 | Ratchet rises | `ratchet-rise` | `scripts/check` prints a note; in CI a size baseline may rise only with the owner's `ratchet-rise-approved` label |

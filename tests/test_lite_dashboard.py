@@ -44,7 +44,7 @@ from typing import Any
 import pytest
 
 from recall.cli_commands.dashboard_cmd import _database
-from recall.dashboard.db import DashboardDB
+from recall.dashboard.db import SEARCH_EVENTS, DashboardDB
 from recall.dashboard.lite_db import file_tenant
 from recall.dashboard.server import DashboardApp
 from tests.test_lite_calibration import _NOUNS, _word, _write_memos
@@ -195,6 +195,28 @@ def test_one_memory_counts_all_reports_and_lists_the_newest_from_one_scan(
     assert "used 101" in page and "What agents reported · 100" in page
     assert "matching task 000" not in page and "unrelated task" not in page
     assert page.index("matching task 100") < page.index("matching task 001")
+
+
+@pytest.mark.parametrize(
+    "types", [SEARCH_EVENTS, ("use_report",), ("stale_report",)], ids=["searches", "use-reports", "stale-reports"]
+)
+def test_the_newest_events_are_found_through_the_index_by_time(tmp_path: Path, types: tuple[str, ...]) -> None:
+    """An index that holds no time makes a page of the newest events read every event of the type (CCA FA-1-1 of
+    run 20261227T143000Z, `red_proofs.toml#dashboard-newest-events-read-every-event`)."""
+    from recall.dashboard import lite_db
+    from recall.lite import LiteStore
+
+    path = tmp_path / "memory.db"
+    LiteStore(path, dim=2, tenant="acme").close()
+    traced: list[str] = []
+    with lite_db.connect("sqlite:///" + path.as_posix()) as c:
+        c.set_trace_callback(traced.append)
+        assert list(lite_db._events(c, "acme", types, limit=100)) == []
+        c.set_trace_callback(None)
+        [statement] = [sql for sql in traced if "audit_events" in sql]
+        plan = [str(row[-1]) for row in c.execute(f"EXPLAIN QUERY PLAN {statement}")]
+
+    assert any("audit_events_lookup (event_type=?)" in step for step in plan), plan
 
 
 def test_lite_overview_counts_searches_without_reading_payloads(

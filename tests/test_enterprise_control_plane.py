@@ -113,6 +113,9 @@ def test_set_route_establishes_tenant_before_forced_rls_write() -> None:
         def __init__(self, rows=()):
             self._rows = rows
 
+        def fetchone(self):
+            return next(iter(self._rows), None)
+
         def fetchall(self):
             return self._rows
 

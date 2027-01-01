@@ -180,7 +180,7 @@ def lite_dsn_path(dsn: str) -> Path:
 
 
 def erase_note(store: object, vacuum_command: str | None = None) -> str:
-    """Report a failed one-time VACUUM or a blocked checkpoint after Lite erasure."""
+    """Report incomplete SQLite cleanup after Lite erasure."""
     notes: list[str] = []
     if getattr(store, "erase_vacuum_failed", False):
         notes.append(
@@ -197,6 +197,8 @@ def erase_note(store: object, vacuum_command: str | None = None) -> str:
             notes.append(f"{status} that truncates the log.")
         else:
             notes.append(f"{status}; run `{vacuum_command}` once other readers close.")
+    if getattr(store, "erase_finalization_failed", False):
+        notes.append("SQLite erasure finalization failed, so deleted text may remain on disk.")
     return " ".join(notes)
 
 
@@ -296,6 +298,7 @@ class LiteStore(
         self._lock = threading.RLock()
         #: Set by `erasing()`: True when its closing checkpoint was blocked by a reader.
         self.erase_checkpoint_blocked = False
+        self.erase_finalization_failed = False
         #: Set by `erasing()`: True when its one-time VACUUM failed after the erasure committed.
         self.erase_vacuum_failed = False
         _require_sqlite()
@@ -654,17 +657,6 @@ class LiteStore(
             (PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, json.dumps(list(sources))),
         )
         return latest_chunk_records(rows)
-
-    def forgotten_source_chunks(self, sources: Sequence[str]) -> set[str]:
-        """Recover the chunk ids recorded before these exact sources were forgotten."""
-        if not sources:
-            return set()
-        rows = self._metadata_values(
-            "SELECT payload FROM audit_events WHERE event_type = ? "
-            "AND source_uri IN (SELECT value FROM json_each(?))", (FORGET_SOURCE_CHUNKS, json.dumps(list(sources))),
-        )
-        return {chunk for (payload,) in rows for chunk in json.loads(payload).get("chunk_ids", ())
-                if isinstance(chunk, str)}
 
     def ensure_schema(self, script: str) -> None:
         """Run `IF NOT EXISTS` DDL for a table another `recall.lite` module owns (facts, receipts).

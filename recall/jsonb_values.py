@@ -1,4 +1,4 @@
-"""Preserve immutable provenance identities across PostgreSQL numeric normalization.
+"""Serialize provenance data and preserve its numeric spelling in PostgreSQL.
 
 JSONB expands exponent numbers and drops negative zero. A storage-only companion
 keeps the original JSON spelling when that would change a Python float's identity.
@@ -9,10 +9,31 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+from recall.evidence_identity import canonical_mapping
+
 _ORIGINAL = "__recall_json"
+
+
+def json_storage_value(value: object) -> object:
+    """Return the JSON form of provenance data, refusing keys that would lose a value."""
+    if isinstance(value, Mapping):
+        return canonical_mapping(value, json_storage_value)
+    if isinstance(value, (list, tuple)):
+        return [json_storage_value(item) for item in value]
+    if isinstance(value, datetime):
+        raise TypeError("datetime is not a JSON value in provenance data")
+    return value
+
+
+def storage_json(value: object, *, allow_nan: bool = True) -> str:
+    """Keep the compact, sorted spelling used by the local stores."""
+    return json.dumps(
+        json_storage_value(value), ensure_ascii=False, separators=(",", ":"), allow_nan=allow_nan
+    )
 
 
 def _needs_original(value: Any) -> bool:
@@ -36,9 +57,9 @@ def encode_jsonb(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Add the original numeric spelling only to payloads JSONB would alter."""
     if _ORIGINAL in payload:
         raise ValueError("reserved provenance storage field")
-    result = dict(payload)
-    if _needs_original(payload):
-        result[_ORIGINAL] = _spelling(payload)
+    result = canonical_mapping(payload, json_storage_value)
+    if _needs_original(result):
+        result[_ORIGINAL] = _spelling(result)
     return result
 
 

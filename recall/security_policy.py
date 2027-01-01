@@ -6,13 +6,14 @@ import hashlib
 import json
 import os
 import re
+from bisect import bisect_right
 from dataclasses import dataclass, field, replace
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Literal, Protocol, TypeVar, get_args, runtime_checkable
 
 from recall._env import strict_bool
 from recall.source_scope import Scope, _normalize_path
-from recall_rules import secrets_in
+from recall_rules import secrets_in, token_spans
 
 if TYPE_CHECKING:
     from recall.rerank_base import Reranker
@@ -45,8 +46,8 @@ class SourceRule:
     #: file uses (`"principals": []`), and the opposite of `purposes`, where empty admits none.
     principals: frozenset[str] = field(default_factory=frozenset)
     purposes: frozenset[str] = field(default_factory=lambda: frozenset({"retrieval"}))
-    #: Applied in this order, which can change the output when two patterns overlap, so the
-    #: order is part of both policy digests.
+    #: The order does not change the stored text. `digest` holds it: a stored chunk is readable only
+    #: under the `digest` it was written with. `content_digest` holds it too, for rebuilds only.
     redactions: tuple[str, ...] = ()
     #: Despite the name, True RESTRICTS the source: reading it then requires a caller whose
     #: `AccessContext.egress_allowed` is True. False leaves egress unchecked for this source.
@@ -74,31 +75,125 @@ _CLASSIFICATIONS: tuple[Classification, ...] = get_args(Classification)
 _CLEARANCE_ORDER: dict[Classification, int] = {
     level: rank for rank, level in enumerate(_CLASSIFICATIONS)
 }
-#: The word that makes a name a credential. `pgpassword` because libpq's own variable has no
-#: separator before the word (`PGPASSWORD=`), so the prefix rule below never reached it.
 #: `/etc/passwd:` and `/usr/bin/passwd:` name the file and the command, not a credential.
-_CREDENTIAL_WORD = r"(?:api[_ -]?key|token|secret|pgpassword|password|(?<!/etc/|/bin/)passwd)"
+_ACCOUNT_FILE_WORD = r"(?<!/etc/|/bin/)passwd"
+#: The words that make a `key` a credential.
+_KEY_WORD = r"(?:api|private|access|account)"
+#: Marks that end Markdown or HTML emphasis or code around a label: `**Password:** x`,
+#: `` `api_key`: x ``, `<b>Token</b>: x`.
+_CLOSING_MARK = r"(?:[*_~`]{1,6}|</(?:b|strong|i|em|code|u)>)"
+#: What stands between a name and its value: the separator, and the mark that closes a bold label.
+_VALUE_LEAD = r"[\"']?\s*(?::?=|:)(?:" + _CLOSING_MARK + r"(?=\s))?\s*"
+#: The quotes a guard below knows around a value: plain, or escaped in a JSON or source string.
+_VALUE_QUOTES = tuple(escape + quote for escape in ("", r"\\", r"\\\\") for quote in "\"'`")
+_QUOTE = r"(?:" + r"|".join(_VALUE_QUOTES) + r")"
+#: A backslash that belongs to a path, not to an escaped quote.
+_PATH_BACKSLASH = r"\\(?!\\?[\"'`])"
+
+
+def _in_quotes(value: str) -> str:
+    """The pattern `value` closed by the quote that opened it, escaped the same way."""
+    return r"(?:" + r"|".join(quote + value + quote for quote in _VALUE_QUOTES) + r")"
+
+
+#: Where a whole value ends.
+_VALUE_END = r"(?:[\s,;]|\Z)"
+#: A variable or command that names a directory, alone or before a slash.
+_DIRECTORY_NAME = r"(?:`pwd`|%cd%|\$\w{0,40}(?:dir|cwd|pwd|path|root|home))"
+#: What a path may start with before a backslash: also a drive or a server.
+_DIRECTORY_ROOT = r"(?:~|\.{1,2}|[a-z]:|\\{2,4}[\w.-]{1,64}|" + _DIRECTORY_NAME + r")"
+#: A directory only when it is the whole value, since a password may start like it.
+_WHOLE_DIRECTORY = (
+    r"(?:~|\.{1,2}|" + _DIRECTORY_NAME + r"|[\w.]{0,40}(?:cwd|getwd)\(\)(?:\.\w{1,20}\(\)){0,3})"
+)
+#: What stands after `PWD:` when it is no password: the start of a path or a variable, also after an
+#: opening HTML tag; a path between bold marks (`**/a/path**`); a root
+#: whose backslash stands before a plain closing quote (`"C:\"`, or `"C:\\"` in JSON); a whole
+#: directory, closed by the quote that opened it; or an error message of the `pwd` command.
+_DIRECTORY_VALUE = (
+    r"(?:(?:<(?:b|strong|i|em|code|u)>)?"
+    + _QUOTE + r"?(?:\$(?:[({]|(?-i:[A-Z]))|" + _DIRECTORY_ROOT + _PATH_BACKSLASH +
+    r"|(?:~|\.{1,2}|[a-z]:|" + _DIRECTORY_NAME + r")?/)"
+    r"|[\"'`]?" + _DIRECTORY_ROOT + r"\\{1,2}[\"'`](?!\w)"
+    r"|" + _in_quotes(_WHOLE_DIRECTORY) + r"[\"'`)\]}]{0,3}" + _VALUE_END +
+    r"|" + _WHOLE_DIRECTORY + _QUOTE + r"{0,2}[)\]}]{0,3}" + _VALUE_END +
+    r"|\*\*(?:~|\.{1,2}|[a-z]:|" + _DIRECTORY_NAME + r")?/[^\s*]{0,200}\*\*" + _VALUE_END +
+    r"|(?:too many arguments|command not found|write error|error retrieving current directory"
+    r"|ignoring non-option arguments)(?!\w))"
+)
+#: The services whose `pass` is a password. `pass` alone counts passed tests or names a step
+#: (`first_pass`). `.pgpass:` names a file, `sshpass:` a command, and nginx's `proxy_pass` takes a URL.
+_PASS_SERVICES = (
+    "db", "database", "sql", "mysql", "mssql", r"(?<!\.)pg", "postgres", "mongo", "redis", "smtp", "imap",
+    "mail", "email", "ftp", "sftp", r"ssh(?!(?-i:pass))", "ldap",
+    r"proxy(?!_?pass" + _VALUE_LEAD + _QUOTE + r"?https?://)", "admin", "root", "user",
+)
+#: HTML's `accesskey="s"` names a key of the keyboard: one character, or none, closed by the quote that
+#: opened it, or one letter or digit without quotes. Between escaped quotes it is no quote and no backslash.
+_KEYBOARD_KEY = (
+    r"accesskey" + _VALUE_LEAD + r"(?:\"[^\s\"]?\"|'[^\s']?'|`[^\s`]?`|"
+    + _in_quotes(r"[^\s\\\"'`]?") + r"|\w" + _QUOTE + r"?)"
+    r"(?:/?>|[)\]}]{0,3}" + _VALUE_END + r")"
+)
+#: The words that make a name a credential, each under a part that every spelling of it holds. A text,
+#: or a run of word characters, without one of these parts is skipped before the names are tried.
+#: `PWD` is also the working directory, so a directory after it is no password.
+_CREDENTIAL_WORDS = {
+    "key": r"(?!" + _KEYBOARD_KEY + r")" + _KEY_WORD + r"[_ -]?key",
+    "token": r"token",
+    "secret": r"secret",
+    "pass": r"passwords?|passphrase|" + _ACCOUNT_FILE_WORD + r"|(?:" + r"|".join(_PASS_SERVICES) + r")_?pass",
+    "pwd": r"pwd(?!" + _VALUE_LEAD + _DIRECTORY_VALUE + r")",
+}
+_CREDENTIAL_WORD = r"(?:" + r"|".join(_CREDENTIAL_WORDS.values()) + r")"
 #: A credential name: the word with an optional prefix (`OPENAI_API_KEY`, `DB_PASSWORD`: `_` is a
 #: word character, so a bare `\b` never matched inside one) and an optional suffix from a closed
 #: list that must END in key, token, secret or value (`AWS_SECRET_ACCESS_KEY`), or `_id`
-#: straight after secret (`CLIENT_SECRET_ID`). So a setting such as `token_count: 5`,
-#: `token_id: 12` or `password_auth: enabled` stays readable. Bounded, so the check below,
-#: which runs at every character of a value, stays linear.
+#: straight after secret (`CLIENT_SECRET_ID`), or base after secret key (`secret_key_base`,
+#: `secretKeyBase`). A number may follow (`DB_PASSWORD_2`), but `token1` and `token_2` are words of
+#: a text, so a numbered token needs a prefix (`GH_TOKEN_2`), and a number of four digits after
+#: `token` is mostly a length (`max_token2048`). So a setting such as `token_count: 5`, `token_id: 12` or
+#: `password_auth: enabled` stays readable. Bounded, so the check below, which runs at every character
+#: of a value, stays linear.
 _CREDENTIAL_SUFFIX = (
+    r"(?:(?:[_ -]?(?:access|private|signing|client|session|refresh|auth)){0,4}"
+    r"[_ -]?(?:key|token|secret|value)|(?<=secret)_id)?(?:(?<=secret_key)_base|(?<=secretkey)base)?"
+    r"(?:(?<!token)_?[0-9]{1,4}|(?:(?<=[a-z0-9]token)|(?<=[a-z0-9]_token))_?[0-9]{1,3})?"
+)
+#: A prefix written without `_`. In any case: letters and digits before password, secret,
+#: passphrase or a key (`PGPASSWORD`, `openaiApiKey`), and access, auth, refresh or session before
+#: token (`authtoken`). By its capital: `Token` (`csrfToken`, `APIToken`), and `Pwd` or `Passwd` after
+#: a small letter or a digit (`dbPwd`), since `OLDPWD` is a directory and `htpasswd` a file.
+_GLUED_PREFIX = (
+    r"(?:[a-z0-9]{1,48}(?=password|secret|passphrase|" + _KEY_WORD + r"key"
+    r"|(?-i:Token|(?<=[a-z0-9])(?:Pwd|Passwd)))"
+    r"|(?:access|auth|refresh|session)(?=token))?"
+)
+_CREDENTIAL_NAME = (
+    r"_{0,2}(?:[a-z0-9]{1,48}_{1,2}){0,12}" + _GLUED_PREFIX + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
+)
+#: Where a match STARTS the words joined by `_` are unbounded. A match starts at a word start or after
+#: at most two leading underscores, so each run is tried at most three times and that scan is linear.
+#: A prefix written without `_` is capped at 48 characters, and the stop check above is bounded.
+#: The lookahead tries a word only when the word of a credential stands in it, which most do not.
+_CREDENTIAL_NAME_START = (
+    r"(?=\w*(?:" + r"|".join(_CREDENTIAL_WORDS) + r"|" + _KEY_WORD + r"[ -]key))"
+    r"(?:[a-z0-9]+_{1,2})*" + _GLUED_PREFIX + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
+)
+#: The names this rule read before version 5. A wider name can split a value in another place, so
+#: the narrower reading stays beside the wider one and nothing it hides is shown.
+_EARLIER_WORD = r"(?:api[_ -]?key|token|secret|(?:pg)?password|" + _ACCOUNT_FILE_WORD + r")"
+_EARLIER_SUFFIX = (
     r"(?:(?:_(?:access|private|signing|client|session|refresh|auth)){0,4}_(?:key|token|secret|value)"
     r"|(?<=secret)_id)?"
 )
-_CREDENTIAL_NAME = r"(?:[a-z0-9]{1,48}_){0,12}" + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
-#: Where a match STARTS the prefix is unbounded, as it always was: the `\b` before it sits only
-#: at the start of a word run, so that scan is linear. Only the stop check below is bounded.
-_CREDENTIAL_NAME_START = r"(?:[a-z0-9]+_)*" + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
-#: Where a value must stop: at the start of another credential assignment glued to it
-#: (`password=abc&token=xyz`, `password':a}token =x`), so that one is matched on its own and
-#: its value is redacted too, instead of being swallowed as part of the first value.
-#: `(?<!\w)` mirrors the `\b` a credential name starts at, so a value stops only where a
-#: match of its own can begin.
-_VALUE_CHAR = r"(?:(?!(?<!\w)" + _CREDENTIAL_NAME + r"[\"']?\s*[:=])[^\s,;])"
-_QUOTED = r"(?:\"[^\"\n]*\"|'[^'\n]*')"
+_EARLIER_NAME = r"(?:[a-z0-9]{1,48}_){0,12}" + _EARLIER_WORD + _EARLIER_SUFFIX
+_EARLIER_NAME_START = (
+    r"(?=\w*(?:key|token|secret|passw|api[ -]key))(?:[a-z0-9]+_)*" + _EARLIER_WORD + _EARLIER_SUFFIX
+)
+_QUOTED_TEXT = r"(?:\"[^\"\n]*\"|'[^'\n]*')"
+#: A quoted text that is itself the next label (`'token': ''&"api_key": "x"`) is no part of a value.
+_QUOTED = r"(?![\"']" + _CREDENTIAL_NAME + r"[\"']\s*[:=])" + _QUOTED_TEXT
 #: A value may start with `,` or `;` (`password=,x`), but the same character ends an EMPTY field,
 #: so it counts only when a value follows it: not a blank (`f(token=, x)`, an INI `; comment`), a
 #: closing quote or bracket, or the next field's name (`Password=;Server=db`, while `==` is base64
@@ -119,31 +214,53 @@ def credential_value(run: str) -> str:
     return rf"(?:{_LEADING_DELIMITER})?(?:{run})(?:(?<==){_LEADING_DELIMITER}(?:{run}))*+"
 
 
-#: A value that is itself an empty assignment (`token=secret=`), on the label's own line so that
-#: nested empty YAML keys stay. Only the last link of a chain is empty: one followed by a value,
-#: on the next line included, is matched on its own together with that value.
-_EMPTY_ASSIGNMENT = (
-    r"[ \t]*+" + _CREDENTIAL_NAME + r"[\"']?[ \t]*+[:=](?!\s*+[^\s,;]|" + _LEADING_DELIMITER + r")"
-)
-_SECRET_PATTERN = (
-    r"(?i)(?:\b" + _CREDENTIAL_NAME_START + r"[\"']?\s*[:=](?:" + _EMPTY_ASSIGNMENT
-    + r"|(?:" + _LEADING_DELIMITER + r"|\s*)"
-    # A value that STARTS with a quote is a run of closed quoted segments and ordinary
-    # characters (`TOKEN="abc"'def'` is abcdef to a shell). Any other value is the old unquoted
-    # run: a quote after it is the closing quote of the string it sits in
-    # (`"content": "set TOKEN=abc",`), and pairing that with the next field's quote would erase
-    # the fields that follow.
-    + r"(?:" + _QUOTED + r"(?:" + _QUOTED + r"|(?![\"'])" + _VALUE_CHAR + r")*" + _VALUE_CHAR + r"*"
-    + r"|" + _VALUE_CHAR + r"+))"
-    # A bare bearer value is redacted only when it is token shaped: 16 or more token characters,
-    # at least one a digit. "The bearer of bad news" is prose, and a redaction cannot be undone
-    # in the stored text. Accepted: a 16+ character hyphenated phrase with a digit after
-    # "bearer" ("bearer 2024-annual-report-x") is redacted too. Narrowing that away also missed
-    # real keys (`sk-proj-...`, `sk-ant-...`) and a few percent of random tokens.
-    + r"|\bbearer\s+(?=[a-z0-9._~+/=-]*[0-9])"
-    + r"[a-z0-9._~+/=-]{16,})"
-)
+#: A credential name where a word starts, after one or two leading underscores too.
+_NAME_AT_WORD = r"(?:\b|(?<=\b_)|(?<=\b__))" + _CREDENTIAL_NAME_START
+
+
+def _secret_pattern(name: str, start: str, quoted: str) -> str:
+    """The pattern of a credential assignment, or of a bare bearer value.
+
+    `start` is a credential name where a match begins, `name` the bounded one a value stops at, and
+    `quoted` a quoted segment of a value.
+    """
+    # Where a value must stop: at the start of another credential assignment glued to it
+    # (`password=abc&token=xyz`, `password':a}token =x`), so that one is matched on its own and
+    # its value is redacted too, instead of being swallowed as part of the first value.
+    # `(?<!\w)` mirrors the `\b` a credential name starts at, so a value stops only where a
+    # match of its own can begin.
+    value_char = r"(?:(?!(?<!\w)" + name + r"[\"']?\s*[:=])[^\s,;])"
+    # A value that is itself an empty assignment (`token=secret=`), on the label's own line so that
+    # nested empty YAML keys stay. Only the last link of a chain is empty: one followed by a value,
+    # on the next line included, is matched on its own together with that value.
+    empty_assignment = (
+        r"[ \t]*+" + name + r"[\"']?[ \t]*+[:=](?!\s*+[^\s,;]|" + _LEADING_DELIMITER + r")"
+    )
+    return (
+        r"(?i)(?:" + start + r"(?P<label_quote>[\"'])?\s*[:=](?:" + empty_assignment
+        + r"|(?:" + _LEADING_DELIMITER + r"|\s*)"
+        # A value that STARTS with a quote is a run of closed quoted segments and ordinary
+        # characters (`TOKEN="abc"'def'` is abcdef to a shell). Any other value is the old unquoted
+        # run: a quote after it is the closing quote of the string it sits in
+        # (`"content": "set TOKEN=abc",`), and pairing that with the next field's quote would erase
+        # the fields that follow.
+        + r"(?:(?P<quoted>" + quoted + r"(?:" + quoted + r"|(?![\"'])" + value_char + r")*" + value_char + r"*)"
+        + r"|" + value_char + r"+))"
+        # A bare bearer value is redacted only when it is token shaped: 16 or more token characters,
+        # at least one a digit. "The bearer of bad news" is prose, and a redaction cannot be undone
+        # in the stored text. Accepted: a 16+ character hyphenated phrase with a digit after
+        # "bearer" ("bearer 2024-annual-report-x") is redacted too. Narrowing that away also missed
+        # real keys (`sk-proj-...`, `sk-ant-...`) and a few percent of random tokens.
+        + r"|\bbearer\s+(?=[a-z0-9._~+/=-]*[0-9])"
+        + r"[a-z0-9._~+/=-]{16,})"
+    )
+
+
+_SECRET_PATTERN = _secret_pattern(_CREDENTIAL_NAME, _NAME_AT_WORD, _QUOTED)
 _SECRET_ASSIGNMENT = re.compile(_SECRET_PATTERN)
+_EARLIER_ASSIGNMENT = re.compile(
+    _secret_pattern(_EARLIER_NAME, r"\b" + _EARLIER_NAME_START, _QUOTED_TEXT)
+)
 
 #: An authorization header names no key, so its value is read by the credentials grammar of
 #: RFC 9110 section 11.4: a scheme, then a token68 or a list of `name=value` parameters. Reading
@@ -197,6 +314,7 @@ def _auth_credential_end(text: str, start: int, end: int) -> tuple[int, int] | N
 
 def _authorization_spans(text: str) -> Iterator[tuple[int, int]]:
     """Each authorization credential; a quoted value is redacted to its own closing quote."""
+    line_end = -1
     for label in _AUTH_LABEL.finditer(text):
         start = label.end()
         quote = text[start : start + 1]
@@ -208,8 +326,11 @@ def _authorization_spans(text: str) -> Iterator[tuple[int, int]]:
             if span is not None:
                 yield span[0], close.end()
             continue
-        line_end = text.find("\n", start)
-        span = _auth_credential_end(text, start, len(text) if line_end < 0 else line_end)
+        if start > line_end:
+            line_end = text.find("\n", start)
+            if line_end < 0:
+                line_end = len(text)
+        span = _auth_credential_end(text, start, line_end)
         if span is not None:
             yield span
 
@@ -251,10 +372,155 @@ def _userinfo_spans(text: str) -> Iterator[tuple[int, int]]:
             yield start, at
 
 
+def _marked_label(start: str) -> re.Pattern[str]:
+    """The pattern of a label, named by `start` or an authorization header, with the marks around it."""
+    return re.compile(
+        r"(?i)\b(?P<lead>_*+)(?:" + start + r"|authorization)(?P<inner>"
+        + _CLOSING_MARK + r")?[\"']?[ \t]*[:=](?P<outer>" + _CLOSING_MARK + r")?"
+    )
+
+
+_MARKED_LABEL = _marked_label(_CREDENTIAL_NAME_START)
+_EARLIER_MARKED_LABEL = _marked_label(_EARLIER_NAME_START)
+#: How far back on its line a label's opening mark may stand.
+_OPENING_MARK_REACH = 200
+#: `` `token=` parameter `` is prose about a name, and a paragraph under a label is mostly prose, so
+#: after a code mark that closes past the separator, or a blank line, only a quoted or token shaped
+#: word is a value. In a paragraph a code fence line is no value unless its tildes close on it, and
+#: backticks quote one word only.
+_CERTAIN_WORD = r"(?=[^\s,;]{0,40}[0-9=])[^\s,;]{8}|[^\s,;]{24}"
+_CERTAIN_VALUE = re.compile(r"[ \t]*(?:[\"'`]|" + _CERTAIN_WORD + r")")
+_PARAGRAPH_VALUE = re.compile(
+    r"(?!(?:`{3,}+[^`\r\n]*+|~{3,}+(?![^\r\n]*~{3})[^\r\n]*+)(?:\r?\n|\Z))"
+    r"(?:[\"']|`++[^\s`]++`|`*+(?:" + _CERTAIN_WORD + r"))"
+)
+_LABEL_PARAGRAPH_BREAK = re.compile(r"[ \t]*+\r?\n[ \t]*+\r?\n\s*+")
+
+
+def _without_label_marks(text: str, labels: re.Pattern[str]) -> str:
+    """`text` with the marks around each label of `labels` blanked, every offset unchanged.
+
+    A mark counts only when its opening form stands earlier on the line, within
+    `_OPENING_MARK_REACH`, so a masked `password=***` keeps its value.
+    """
+
+    def blank(label: re.Match[str]) -> str:
+        name = label.end("lead")
+        before = text[max(0, name - _OPENING_MARK_REACH) : name].rpartition("\n")[2].lower()
+        marked = label.group()
+        plain = marked
+        for group in ("inner", "outer"):
+            mark = label.group(group)
+            if mark is None or (f"<{mark[2:-1].lower()}" if mark[0] == "<" else mark[::-1]) not in before:
+                continue
+            if group == "outer" and "`" in mark and not _CERTAIN_VALUE.match(text, label.end()):
+                continue
+            start = label.start(group) - label.start()
+            plain = plain[:start] + " " * len(mark) + plain[start + len(mark) :]
+        if plain == marked:
+            return plain
+        if label["outer"] is None or plain.endswith(" "):
+            gap = _LABEL_PARAGRAPH_BREAK.match(text, label.end())
+            if gap and not _PARAGRAPH_VALUE.match(text, gap.end()):
+                return marked
+        lead = len(label["lead"])
+        return " " * lead + plain[lead:]
+
+    return labels.sub(blank, text)
+
+
+#: What may follow a sign that stands at the end of its line: an indented or a quoted value. Anything
+#: else is the next setting, as after an empty `TOKEN ?=`, and so is an indented `name =`. An `=` that
+#: ends its line right after a word is the padding of a value.
+_VALUE_FOLLOWS = (
+    r"(?=[^\S\r\n]*(?:\S|\r?\n(?:[^\S\r\n]+"
+    r"(?![\w.-]{1,64}(?:[ \t]+[:?+]?=(?!=)|[:?+]?=(?!=|[ \t]*(?:\r?\n|\Z))))\S|[\"'])))"
+)
+#: How far before a separator the credential word of a name ends at most: no name goes on longer.
+_NAME_REACH = 96
+_ASSIGNMENT_SIGN = r"[:?]="
+#: A sign other than `:` or `=` between a credential name and its value. After `=>` only a quoted value
+#: counts, since `token => token.trim()` is a function. A quote or code mark with a blank or closing
+#: punctuation after it closes a string that holds the name (`"token ?="`), so it opens no value.
+_OTHER_SEPARATOR = re.compile(
+    r"(?i)" + _NAME_AT_WORD + r"[\"']?[ \t]*(?P<sign>"
+    + _ASSIGNMENT_SIGN + _VALUE_FOLLOWS
+    + r"|=>(?=[ \t]*[\"']))"
+    r"(?![ \t]*[\"'`](?:[\s,;:.)\]}]|\Z))"
+)
+#: Every sign `_OTHER_SEPARATOR` reads, with the blanks before it.
+_OTHER_SIGN = re.compile(r"(?<![ \t])[ \t]*(?:" + _ASSIGNMENT_SIGN + r"|=>)")
+
+
+def _follows_a_credential_word(text: str, at: int) -> bool:
+    """Whether a credential word stands shortly before `at`, a cheap test before a search for a name."""
+    before = text[max(0, at - _NAME_REACH) : at].casefold()
+    return any(word in before for word in _CREDENTIAL_WORDS)
+
+
+def _with_plain_separators(text: str) -> str:
+    """`text` with the sign between a credential name and its value written `=`, offsets unchanged."""
+
+    def plain(match: re.Match[str]) -> str:
+        sign = match["sign"]
+        return match.group()[: -len(sign)] + "=".rjust(len(sign))
+
+    if any(_follows_a_credential_word(text, sign.start()) for sign in _OTHER_SIGN.finditer(text)):
+        return _OTHER_SEPARATOR.sub(plain, text)
+    return text
+
+
+#: Each credential name, and each header the rule reads, holds one of these. Text with none skips the
+#: patterns that try every word of it. `author` stands for the header `authorization`: the patterns also
+#: match the Turkish forms of its `i`, which case folding keeps apart.
+_NAME_WORDS = (*_CREDENTIAL_WORDS, "bearer", "author")
+
+
+def _assignment_spans(text: str) -> Iterator[tuple[int, int]]:
+    """Each credential assignment, and each one that starts inside a quoted part of another's value.
+
+    `"db password": "x"` after `passwords:` is a value that holds a label of its own. An inner label
+    counts only when a quote closes it before its separator, so `"Enter your token:", "user"` holds
+    none; the search goes on inside its quoted value, where a later label may be closed. After a label
+    that counts, it goes on at the end of its value. Neither `position` nor `inner` goes back, and
+    each step starts past the label before it.
+    """
+    position = 0
+    inner: re.Match[str] | None = None
+    for outer in _SECRET_ASSIGNMENT.finditer(text):
+        yield outer.span()
+        if outer["quoted"] is None:
+            continue
+        position = max(position, outer.start("quoted"))
+        while position < outer.end():
+            if inner is None or inner.start() < position:
+                inner = _SECRET_ASSIGNMENT.search(text, position)
+            if inner is None or inner.start() >= outer.end():
+                break
+            if inner["label_quote"] is not None:
+                yield inner.span()
+            elif inner["quoted"] is not None:
+                position = inner.start("quoted")
+                continue
+            position = inner.end()
+
+
 def _secret_spans(text: str) -> Iterator[tuple[int, int]]:
-    yield from (match.span() for match in _SECRET_ASSIGNMENT.finditer(text))
-    yield from _authorization_spans(text)
     yield from _userinfo_spans(text)
+    yield from token_spans(text)
+    folded = text.casefold()
+    if not any(word in folded for word in _NAME_WORDS):
+        return
+    unmarked = _without_label_marks(text, _MARKED_LABEL)
+    # `unmarked` stays beside its rewritten form, so no rewritten sign can show what it hides.
+    readings = {text, unmarked, _with_plain_separators(unmarked)}
+    earlier_readings = {text, _without_label_marks(text, _EARLIER_MARKED_LABEL)}
+    for reading in readings:
+        yield from _assignment_spans(reading)
+    for reading in earlier_readings:
+        yield from (match.span() for match in _EARLIER_ASSIGNMENT.finditer(reading))
+    for reading in readings | earlier_readings:
+        yield from _authorization_spans(reading)
 
 
 def contains_credential(text: str) -> bool:
@@ -289,7 +555,13 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: 2: the phone rule keeps dates, the secret rule reads any authorization scheme and URI userinfo.
 #: 3: the secret rule reads `passwd`, a value starting with `,` or `;`, and an empty assignment
 #: as a value.
-_REDACTION_RULES_VERSION = 3
+#: 4: the secret rule reads a label through the Markdown or HTML marks around it.
+#: Also 4, which no release held before: the rules of a policy hide the same text in every order.
+#: 5: the secret rule reads camelCase, numbered and further credential names, and ends a value at a
+#: quoted credential label.
+#: 6: the secret rule reads bare tokens and private keys.
+#: 7: the secret rule reads separators other than `:` and `=`.
+_REDACTION_RULES_VERSION = 7
 #: The last alternative steps over a whole run of address characters that holds no address, so each
 #: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
 #: at the first word character of its run, or right where the previous address ended inside it.
@@ -329,9 +601,94 @@ def splice_spans(text: str, spans: Iterable[tuple[int, int]], marker: str) -> st
     return "".join(pieces) + text[done:]
 
 
-def _redacted(text: str, name: str) -> str:
-    """`text` with every span the named rule finds replaced."""
-    return splice_spans(text, _REDACTIONS[name](text), f"[REDACTED:{name}]")
+#: A span of the original text and the rule that hides it.
+_Hidden = tuple[int, int, str]
+#: The rule that names a span two rules share, strongest first.
+_MARKER_ORDER = ("secret", "email", "phone")
+
+
+def _joined(spans: Iterable[_Hidden], name_of: Callable[[str, str], str]) -> tuple[_Hidden, ...]:
+    """`spans`, in start order, with those that overlap made one, named by `name_of` of both names.
+
+    Spans that only touch become one when the same rule found both.
+    """
+    joined: list[_Hidden] = []
+    for start, end, name in spans:
+        if start >= end:
+            continue
+        if joined and (start < joined[-1][1] or (start == joined[-1][1] and name == joined[-1][2])):
+            first, last, kept = joined[-1]
+            joined[-1] = (first, max(last, end), name_of(kept, name))
+        else:
+            joined.append((start, end, name))
+    return tuple(joined)
+
+
+def _marked_text(text: str, hidden: Iterable[_Hidden]) -> tuple[str, list[tuple[int, int, int, int]]]:
+    """`text` with each hidden span as its rule's marker, and where each marker stands.
+
+    A marker is `(start, end)` in the returned text, then `(start, end)` of what it hides in `text`.
+    """
+    pieces: list[str] = []
+    markers: list[tuple[int, int, int, int]] = []
+    done = length = 0
+    for start, end, name in hidden:
+        marker = f"[REDACTED:{name}]"
+        pieces.extend((text[done:start], marker))
+        length += start - done + len(marker)
+        markers.append((length - len(marker), length, start, end))
+        done = end
+    return "".join(pieces) + text[done:], markers
+
+
+def _hidden_in_every_order(text: str, names: Iterable[str]) -> Iterator[_Hidden]:
+    """Every span of `text` that applying the named rules one after another hides, in any order.
+
+    One rule can cut a value another rule needs whole, or leave a marker that makes another rule
+    match more, so neither one order nor each rule on `text` alone finds everything. A name given
+    twice is applied twice.
+    """
+    found: dict[tuple[str, str], tuple[_Hidden, ...]] = {}
+    pending: list[tuple[tuple[_Hidden, ...], tuple[str, ...]]] = [((), tuple(sorted(names)))]
+    seen = set(pending)
+    while pending:
+        hidden, left = pending.pop()
+        view, markers = _marked_text(text, hidden)
+        starts = [marker[0] for marker in markers]
+
+        def original(position: int, side: int) -> int:
+            """Where the character at `position` of `view` starts (0) or ends (1) in `text`."""
+            index = bisect_right(starts, position) - 1
+            if index < 0:
+                return position + side
+            _, marker_end, *covered = markers[index]
+            return covered[side] if position < marker_end else position - marker_end + covered[1] + side
+
+        for name in left:
+            if (view, name) not in found:
+                spans = sorted((start, end, name) for start, end in _REDACTIONS[name](view))
+                found[view, name] = _joined(spans, lambda kept, _other: kept)
+            new = [(original(start, 0), original(end - 1, 1), name) for start, end, _ in found[view, name]]
+            yield from new
+            # A stable sort: where a new span covers exactly one old marker, the new rule names it.
+            both = sorted([*new, *hidden], key=lambda span: (span[0], -span[1]))
+            rest = list(left)
+            rest.remove(name)
+            state = (_joined(both, lambda kept, _other: kept), tuple(rest))
+            if state[1] and state not in seen:
+                seen.add(state)
+                pending.append(state)
+
+
+def _redacted(text: str, *names: str) -> str:
+    """`text` with every span the named rules hide replaced, the same whatever order they are named in."""
+    hidden = _joined(
+        sorted(_hidden_in_every_order(text, names)),
+        lambda kept, other: min(kept, other, key=_MARKER_ORDER.index),
+    )
+    return _marked_text(text, hidden)[0]
+
+
 #: The only keys a policy file may use. An unknown key is refused rather than ignored, because
 #: every rule default is the permissive one: a misspelled `classification` silently became
 #: `internal`, and a misspelled `allow_egress` silently dropped the egress requirement.
@@ -375,6 +732,12 @@ def _strict_bool(raw: object, *, field_name: str) -> bool:
     raise ValueError(f"{field_name} must be a boolean")
 
 
+def stored_subject(source: str, metadata: Mapping[str, object]) -> tuple[str, str | None]:
+    """The name a stored row is authorized by, and the digest of the policy it was indexed under."""
+    file, digest = metadata.get("file"), metadata.get("security_policy_digest")
+    return file if isinstance(file, str) and file else source, digest if isinstance(digest, str) else None
+
+
 class SourceSecurityPolicy:
     """A deny by default source policy that can constrain both writes and reads."""
 
@@ -398,9 +761,8 @@ class SourceSecurityPolicy:
                     "classification": rule.classification,
                     "principals": sorted(rule.principals),
                     "purposes": sorted(rule.purposes),
-                    # Authored order, not sorted: `redact_with_decision` applies them in this
-                    # order and overlapping patterns give different text, so a reorder must
-                    # change the digest the generation build reuses chunks on.
+                    # Authored order, though it no longer changes the text: a stored chunk is
+                    # readable only under the digest it was written with.
                     "redactions": list(rule.redactions),
                     "allow_egress": rule.allow_egress,
                 }
@@ -480,21 +842,20 @@ class SourceSecurityPolicy:
 
     def allows_stored_chunk(self, chunk: Chunk, context: AccessContext) -> bool:
         """Authorize the stored representation against the current policy as retrieval does."""
-        file = chunk.metadata.get("file")
-        return chunk.metadata.get("security_policy_digest") == self.digest and self.decide(
-            file if isinstance(file, str) and file else chunk.source, context
-        ).allowed
+        return self.allows_stored(*stored_subject(chunk.source, chunk.metadata), context)
+
+    def allows_stored(self, name: str, digest: str | None, context: AccessContext) -> bool:
+        """`allows_stored_chunk` for a row given as its `stored_subject`."""
+        return digest == self.digest and self.decide(name, context).allowed
 
     def redact_with_decision(self, text: str, decision: PolicyDecision) -> tuple[str, PolicyDecision]:
-        """Apply the decision's redactions in order; raise PermissionError when it denies."""
+        """Apply the decision's redactions, in no particular order; raise PermissionError when it denies."""
         if not decision.allowed:
             raise PermissionError(f"source {decision.source!r} denied: {decision.reason}")
-        redacted = text
         for name in decision.redactions:
             if name not in _REDACTIONS:
                 raise ValueError(f"unknown redaction rule {name!r}")
-            redacted = _redacted(redacted, name)
-        return redacted, decision
+        return _redacted(text, *decision.redactions), decision
 
     def scope_for(self, context: AccessContext) -> Scope:
         # A prefix scope is a conservative representation of longest-prefix policy evaluation.
@@ -592,7 +953,7 @@ def load_source_policy(env: dict[str, str] | None = None) -> SourceSecurityPolic
         redactions = raw["redactions"]
         if not isinstance(prefix, str):
             raise ValueError(f"source policy rule {index} prefix must be a string")
-        if classification not in _CLEARANCE_ORDER:
+        if not isinstance(classification, str) or classification not in _CLEARANCE_ORDER:
             raise ValueError(f"source policy rule {index} classification is invalid")
         for name, value in (("principals", principals), ("purposes", purposes), ("redactions", redactions)):
             if not isinstance(value, list) or not all(isinstance(item, str) for item in value):

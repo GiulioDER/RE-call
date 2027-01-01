@@ -21,8 +21,8 @@ Invariants and the failure each one catches:
 - A8 `GenerationStore.erasure_subjects` reads the generation table's `file`.
 - A9 `recall withdraw` on PostgreSQL refuses a forgotten memo by its record.
 
-Red proof: on master `91bad3448` (before this change) each test fails in its intended assertion,
-named in its docstring: the erasure goes through, or, for A8, `erasure_subjects` does not exist
+Red proof: A2, A5 and A9 cite their ledger rows. On master `91bad3448` (before this change) each other
+test fails in its intended assertion, named in its docstring: the erasure goes through, or, for A8, `erasure_subjects` does not exist
 (A8 is therefore also proved by mutation). A3 is the deliberate control and passes on master.
 """
 
@@ -39,6 +39,7 @@ from recall.embeddings import resolve_embedder
 from recall.generation_store import GenerationStore
 from recall.lite import LiteStore
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
+from recall.store import PgVectorStore
 from recall.types import Chunk
 from recall.memory_lifecycle import forget_memory, withdraw_memory
 from tests.conftest import TEST_DSN, requires_db
@@ -91,6 +92,12 @@ def _lite(tmp_path: Path) -> tuple[Path, str]:
     return folder, dsn
 
 
+def _refuses_only_the_typed_path(answer: str, typed: str) -> bool:
+    """Whether `answer` is the refusal of `typed`, telling the recorded name nowhere beside it."""
+    refusal = f"source {typed!r} is not authorized for erasure"
+    return answer == refusal and "hr/salaries.md" not in answer.replace(repr(typed), "")
+
+
 def _open(tmp_path: Path) -> LiteStore:
     return LiteStore(tmp_path / "store" / "memory.db", dim=HASHING_DIM)
 
@@ -122,11 +129,9 @@ def test_a1_forget_refuses_a_source_whose_file_is_denied(tmp_path: Path) -> None
 
 
 def test_a2_withdraw_of_a_forgotten_memo_refuses_a_denied_record(tmp_path: Path) -> None:
-    """Node tests/test_erasure_authorization.py::test_a2_withdraw_of_a_forgotten_memo_refuses_a_denied_record.
-
-    Red on master `91bad3448`: `DID NOT RAISE PermissionError`; alice's withdrawal gave notes/old.md
-    back although she may not erase hr/salaries.md.
-    """
+    """alice may erase the path and not `hr/salaries.md`, which only the record tells
+    (`red_proofs.toml#erasure-of-a-gone-memo-ignores-a-denied-record`,
+    `red_proofs.toml#erasure-refusal-tells-a-recorded-name`)."""
     folder, _ = _lite(tmp_path)
     salaries = str((folder / "hr" / "salaries.md").resolve())
     policy = _policy(str(folder))
@@ -134,8 +139,12 @@ def test_a2_withdraw_of_a_forgotten_memo_refuses_a_denied_record(tmp_path: Path)
         assert store.supersession_graph().successor("notes/old.md") == "hr/salaries.md"
         forget_memory(store, [salaries], security_policy=policy, security_context=_context("hr-admin"))
         assert store.supersession_graph().successor("notes/old.md") == "hr/salaries.md"
-        with pytest.raises(PermissionError, match="hr/salaries.md"):
+        answer = ""
+        try:
             withdraw_memory(store, [salaries], security_policy=policy, security_context=_context("alice"))
+        except PermissionError as refused:
+            answer = str(refused)
+        assert _refuses_only_the_typed_path(answer, salaries), answer
         assert store.supersession_graph().successor("notes/old.md") == "hr/salaries.md", (
             "the refused withdrawal gave notes/old.md back"
         )
@@ -181,11 +190,9 @@ def test_a4_cli_forget_refuses_a_source_whose_file_is_denied(
 def test_a5_cli_withdraw_refuses_a_forgotten_memo_by_its_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Node tests/test_erasure_authorization.py::test_a5_cli_withdraw_refuses_a_forgotten_memo_by_its_record.
-
-    Red on master `91bad3448`: the "source authorization denied for hr/salaries.md" assertion;
-    alice's withdrawal ran and gave notes/old.md back.
-    """
+    """Route: `recall withdraw --yes` on a lite store. User: alice
+    (`red_proofs.toml#erasure-of-a-gone-memo-ignores-a-denied-record`,
+    `red_proofs.toml#erasure-refusal-tells-a-recorded-name`)."""
     folder, dsn = _lite(tmp_path)
     salaries = str((folder / "hr" / "salaries.md").resolve())
     monkeypatch.setenv("RECALL_SOURCE_POLICY_FILE", str(_write_policy(tmp_path, str(folder))))
@@ -194,8 +201,9 @@ def test_a5_cli_withdraw_refuses_a_forgotten_memo_by_its_record(
     forgot = run_cli([*base, "forget", salaries, "--yes"])
     assert "EXIT" not in forgot, forgot
     monkeypatch.setenv("RECALL_PRINCIPAL", "alice")
-    out = run_cli([*base, "withdraw", salaries, "--yes"])
-    assert "source authorization denied for hr/salaries.md" in out, out
+    out = run_cli([*base, "withdraw", salaries, "--yes"]).strip()
+    answer = out.removeprefix("EXIT: withdraw: ").removesuffix("; nothing deleted")
+    assert out == f"EXIT: withdraw: {answer}; nothing deleted" and _refuses_only_the_typed_path(answer, salaries), out
     with _open(tmp_path) as store:
         assert store.supersession_graph().successor("notes/old.md") == "hr/salaries.md"
 
@@ -278,14 +286,156 @@ def test_a8_generation_store_reads_the_generation_tables_file(manager) -> None: 
 
 
 @requires_db
+def test_a_generation_memo_is_erased_by_its_uri_only_when_the_policy_allows_its_name(manager) -> None:  # noqa: F811  # the parameter is the fixture imported above
+    """No rule matches the URI, so the name the build verified decides it: bob, whom no rule admits, is
+    refused, and alice erases it. Before the build the manifest names the URI but no row does, so
+    alice is refused too (`red_proofs.toml#erasure-path-refused-under-a-relative-policy`,
+    `red_proofs.toml#erasure-path-allowed-by-a-denied-name`)."""
+    tenant = manager.tenant_id
+    data = b"---\nstatus: current\n---\na built memo"
+    manifest = _manifest(tenant, data)
+    uri = manifest.objects[0].uri
+    policy = SourceSecurityPolicy((
+        SourceRule("memo.md", purposes=frozenset({"indexing", "erasure"}), principals=frozenset({"alice"})),
+    ))
+    generation = manager.create(manifest, _pipeline("model-a"))
+    store = GenerationStore(TEST_DSN, 64, tenant=tenant)
+
+    def forget_as(user: str) -> str:
+        try:
+            return forget_memory(
+                store, [uri], security_policy=policy, security_context=_context(user, tenant)
+            ).message
+        except PermissionError as refused:
+            return f"REFUSED: {refused}"
+
+    refusal = f"REFUSED: source {uri!r} is not authorized for erasure"
+    try:
+        assert forget_as("alice") == refusal, "a URI with no known name was erased"
+        manager.build(
+            generation.generation_id, _reader(manifest, data), _Embedder(1), lambda text: [text],
+            security_policy=policy, security_context=AccessContext("alice", tenant, purpose="indexing"),
+        )
+        assert store.erasure_subjects([uri]) == {uri: {"memo.md"}}
+
+        answer = forget_as("bob")
+        assert store.erasure_subjects([uri]) == {uri: {"memo.md"}}, f"bob erased the memo: {answer}"
+        assert answer == refusal
+
+        answer = forget_as("alice")
+        assert store.erasure_subjects([uri]) == {}, f"alice could not erase the memo by its URI: {answer}"
+    finally:
+        store.close()
+
+
+def _memo_policy(*principals: str) -> SourceSecurityPolicy:
+    """`principals` may index and erase the memo a build names `memo.md`; no rule matches its URI."""
+    return SourceSecurityPolicy((
+        SourceRule("memo.md", purposes=frozenset({"indexing", "erasure"}), principals=frozenset(principals)),
+    ))
+
+
+@requires_db
+def test_an_older_generation_does_not_refuse_the_uri_of_a_memo_built_again(manager) -> None:  # noqa: F811  # the parameter is the fixture imported above
+    """Built under an older policy only, the URI is refused to alice; built again under the current one,
+    with the older generation kept, it is hers to erase as its name is (CCA FA-2-8 of run
+    20261223T123329Z, `red_proofs.toml#erasure-path-refused-by-an-older-generation`,
+    `red_proofs.toml#erasure-path-trusts-an-unverified-name`)."""
+    tenant = manager.tenant_id
+    data = b"---\nstatus: current\n---\na built memo"
+    older, current = _memo_policy("owner"), _memo_policy("alice", "owner")
+    store = GenerationStore(TEST_DSN, 64, tenant=tenant)
+
+    def build(corpus_version: str, policy: SourceSecurityPolicy) -> str:
+        manifest = _manifest(tenant, data, corpus_version=corpus_version)
+        generation = manager.create(manifest, _pipeline("model-a"))
+        manager.build(
+            generation.generation_id, _reader(manifest, data), _Embedder(1), lambda text: [text],
+            security_policy=policy, security_context=AccessContext("owner", tenant, purpose="indexing"),
+        )
+        return manifest.objects[0].uri
+
+    def forget_as_alice(uri: str) -> str:
+        try:
+            return forget_memory(
+                store, [uri], security_policy=current, security_context=_context("alice", tenant)
+            ).message
+        except PermissionError as refused:
+            return f"REFUSED: {refused}"
+
+    def digests(uri: str) -> set[str | None]:
+        return {digest for _source, _file, digest in store._erasure_subject_rows([uri])}
+
+    try:
+        uri = build("corpus-v1", older)
+        assert forget_as_alice(uri) == f"REFUSED: source {uri!r} is not authorized for erasure"
+        build("corpus-v2", current)
+        assert digests(uri) == {older.digest, current.digest}, "the two generations were not both kept"
+
+        answer = forget_as_alice(uri)
+
+        assert digests(uri) == set(), f"an older generation refused the memo's URI: {answer}"
+    finally:
+        store.close()
+
+
+@requires_db
+def test_a_generation_memo_known_by_a_supersession_record_is_withdrawn_by_name_only(
+    manager, monkeypatch: pytest.MonkeyPatch  # noqa: F811  # manager is the fixture imported above
+) -> None:
+    """No policy verified the memo, and the operator forgot it with release 0.19.2, which kept its file name on
+    a generation store only in the supersession record. So its URI stays refused to alice, and its unshared name
+    does not (CCA FA-2-1 of run
+    20261223T123329Z, `red_proofs.toml#erasure-path-verified-by-a-supersession-record`)."""
+    tenant = manager.tenant_id
+    data = b"---\nsupersedes: old.md\n---\na built memo"
+    manifest = _manifest(tenant, data)
+    uri = manifest.objects[0].uri
+    store = GenerationStore(TEST_DSN, 64, tenant=tenant)
+
+    def withdraw_as_alice(name: str) -> str:
+        try:
+            return withdraw_memory(
+                store, [name], security_policy=_memo_policy("alice"), security_context=_context("alice", tenant)
+            ).message
+        except PermissionError as refused:
+            return f"REFUSED: {refused}"
+
+    def records() -> list[str]:
+        with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+            conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
+            return [str(row[0]) for row in conn.execute(
+                "SELECT event_type FROM recall_audit_events WHERE tenant_id = %s AND source_uri = %s "
+                "AND event_type LIKE 'supersession%%' ORDER BY created_at", (tenant, uri),
+            ).fetchall()]
+
+    refusal = f"REFUSED: source {uri!r} is not authorized for erasure"
+    try:
+        _ready(manager, manifest, _pipeline("model-a"), _reader(manifest, data), _Embedder(1))
+        assert withdraw_as_alice(uri) == refusal
+        with monkeypatch.context() as patch:
+            patch.setattr("recall.fact_retraction.chunk_targets", lambda _store, _shadow: [])
+            forget_memory(store, [uri])
+        assert store.names_once_recorded([uri]) == {}, "the forget kept a record of the memo's name"
+        assert records() == ["supersession_forgotten"], "the forget did not leave the memo's claim"
+
+        answer = withdraw_as_alice(uri)
+        assert records() == ["supersession_forgotten"], f"a record verified the URI: {answer}"
+        assert answer == refusal
+
+        answer = withdraw_as_alice("memo.md")
+        assert records() == ["supersession_forgotten", "supersession_withdrawn"], answer
+    finally:
+        store.close()
+
+
+@requires_db
 def test_a9_postgres_cli_withdraw_refuses_a_forgotten_memo_by_its_record(
     tmp_path: Path, cli_table: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Node tests/test_erasure_authorization.py::test_a9_postgres_cli_withdraw_refuses_a_forgotten_memo_by_its_record.
-
-    Red on master `91bad3448`: the "source authorization denied for hr/salaries.md" assertion; the
-    withdrawal ran.
-    """
+    """Route: `recall withdraw --yes` on PostgreSQL. User: alice
+    (`red_proofs.toml#erasure-of-a-gone-memo-ignores-a-denied-record`,
+    `red_proofs.toml#erasure-refusal-tells-a-recorded-name`)."""
     folder = _folder(tmp_path / "mem")
     salaries = str((folder / "hr" / "salaries.md").resolve())
     base = ["--embedder", "hashing", "--dsn", TEST_DSN, "--table", cli_table]
@@ -295,8 +445,11 @@ def test_a9_postgres_cli_withdraw_refuses_a_forgotten_memo_by_its_record(
     forgot = run_cli([*base, "forget", salaries, "--yes"])
     assert "EXIT" not in forgot, forgot
     monkeypatch.setenv("RECALL_PRINCIPAL", "alice")
-    out = run_cli([*base, "withdraw", salaries, "--yes"])
-    assert "source authorization denied for hr/salaries.md" in out, out
+    out = run_cli([*base, "withdraw", salaries, "--yes"]).strip()
+    answer = out.removeprefix("EXIT: withdraw: ").removesuffix("; nothing deleted")
+    assert out == f"EXIT: withdraw: {answer}; nothing deleted" and _refuses_only_the_typed_path(answer, salaries), out
+    with PgVectorStore(TEST_DSN, dim=HASHING_DIM, table=cli_table) as store:
+        assert store.supersession_graph().successor("notes/old.md") == "hr/salaries.md"
 
 
 @pytest.mark.parametrize("file_value", [123, 0, True, False, [1, "é"], [], {"bb": 1, "a": 2}, {}])

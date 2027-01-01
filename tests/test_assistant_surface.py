@@ -38,7 +38,9 @@ Invariants and the failure each one catches:
 - A14 a bad scope is refused by name and the folder keeps its bytes: a memo saved without the limit
   its author stated.
 - A15 without a scope (omitted or blank) the memo is byte for byte what it was before.
-- A16 the scope is part of a request: a retry with another one is `request_mismatch`.
+- A16 the scope is part of a request: a retry with another one is `request_mismatch`, and a retry of
+  a memo saved before its scope's form was refused still returns its receipt: a caller told that
+  its saved memo was refused.
 
 Red proof, 2026-10-16, on a Linux test host: each mutation applied alone to the commit's tree, its
 test run alone, failing in the intended assertion, then restored byte for byte (sha256 checked) and
@@ -85,7 +87,10 @@ import pytest
 
 from recall.backends import write_session
 from recall.document import parse_document
+from recall.lite.assistant_memos import ASSISTANT_AUTHOR, MemoFolder
+from recall.lite.memo_requests import write_memo
 from recall.memory_lifecycle import held_supersessions_named
+from recall.rule_scope import OPENS_WITH_AN_EXCEPTION
 from recall_mcp import server as srv
 from recall_mcp.assistant import ASSISTANT_TOOLS, AssistantMemos, AssistantSurfaceError
 from recall_mcp.settings import bootstrap_settings
@@ -178,7 +183,8 @@ def _project_search(full: dict[str, Any]) -> dict[str, Any]:
         }
         for h in full["hits"]
     ]
-    return {**{k: full.get(k) for k in v["top"]}, "hits": hits}
+    present = {k: full[k] for k in v["top_when_present"] if full.get(k)}
+    return {**{k: full.get(k) for k in v["top"]}, **present, "hits": hits}
 
 
 def _project_evidence(full: dict[str, Any]) -> dict[str, Any]:
@@ -919,13 +925,15 @@ def test_a_scope_is_read_back_as_it_was_written(tmp_path: Path, scope: str) -> N
         pytest.param("\u2028", "it holds a control character or a line separator", id="separator-only"),
         pytest.param("x" * 501, "it is longer than 500 characters", id="too-long"),
         pytest.param("a\x1bb", "it holds a control character or a line separator", id="escape-character"),
+        pytest.param(" Except when the build is local.", OPENS_WITH_AN_EXCEPTION, id="exception-first"),
     ],
 )
 def test_a_bad_scope_is_refused_and_writes_nothing(
     envs: tuple[dict[str, str], dict[str, str]], tmp_path: Path, scope: str, reason: str
 ) -> None:
     """A14. Red proof: `red_proofs.toml#remember-bad-scope-written`,
-    `red_proofs.toml#remember-scope-controls-trimmed-away`."""
+    `red_proofs.toml#remember-scope-controls-trimmed-away`,
+    `red_proofs.toml#remember-scope-exception-published`."""
     memos = tmp_path / "memos"
 
     def held() -> dict[str, bytes]:
@@ -940,6 +948,28 @@ def test_a_bad_scope_is_refused_and_writes_nothing(
         assert held() == before, "a refused scope changed the memo folder"
 
     _serve_both(envs, body)
+
+
+def test_a_scope_opening_with_an_exception_is_refused_without_a_request_id(tmp_path: Path) -> None:
+    """A14. Red proof: `red_proofs.toml#remember-scope-exception-written`."""
+    memos = MemoFolder(tmp_path / "memos", index_root=tmp_path)
+    refused = memos.write("The sitemap skips folders.", scope="Unless the build is local.")
+    assert refused == {"refused": f"scope is not a valid scope: {OPENS_WITH_AN_EXCEPTION}"}, refused
+    assert not list(tmp_path.rglob("*.md"))
+
+
+def test_a_memo_saved_with_an_exception_scope_still_returns_its_receipt(tmp_path: Path) -> None:
+    """A14, A16. Red proof: `red_proofs.toml#remember-scope-exception-retry-refused`."""
+    memos = MemoFolder(tmp_path / "memos", index_root=tmp_path)
+    text, scope = "The sitemap skips folders.", "Except when the build is local."
+    saved = write_memo(
+        memos.folder, memos.ledger_path, f'---\nscope: "{scope}"\n---\n{text}\n', kind="note",
+        author=ASSISTANT_AUTHOR, supersedes=None, request_id="first", expected_revision=None, include_receipt=True,
+    )
+    replay = memos.write(text, scope=scope, request_id="first")
+    assert replay.get("memo_id") == saved["memo_id"], replay
+    assert replay["receipt"]["replayed"] is True
+    assert len(list(memos.folder.glob("*.md"))) == 1
 
 
 @pytest.mark.parametrize(

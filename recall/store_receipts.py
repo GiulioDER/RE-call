@@ -17,9 +17,11 @@ from recall.constants import IDEMPOTENCY_RECEIPT_RETENTION_SECONDS
 from recall.chunk_records import (
     FORGET_SOURCE_ALIASES,
     FORGET_SOURCE_CHUNKS,
+    NAME_RECORDS,
     PRUNE_SOURCE_CHUNKS,
     ChunkRecord,
     latest_chunk_records,
+    names_by_source,
     sources_by_name,
 )
 from recall.fact_lock import fact_erasure_lock
@@ -183,23 +185,38 @@ class ReceiptsAuditMixin:
 
     def sources_forgotten_as(self, names: Sequence[str]) -> dict[str, set[str]]:
         """`LiteStore.sources_forgotten_as` for this tenant."""
-        return self._sources_recorded_as(FORGET_SOURCE_ALIASES, names)
+        return self._sources_recorded_as(names, (FORGET_SOURCE_ALIASES,))
 
-    def sources_pruned_as(self, names: Sequence[str]) -> dict[str, set[str]]:
-        """`LiteStore.sources_pruned_as` for this tenant."""
-        return self._sources_recorded_as(PRUNE_SOURCE_CHUNKS, names)
+    def sources_once_named(self, names: Sequence[str]) -> dict[str, set[str]]:
+        """`LiteStore.sources_once_named` for this tenant."""
+        return self._sources_recorded_as(names, NAME_RECORDS)
 
-    def _sources_recorded_as(self, event_type: str, names: Sequence[str]) -> dict[str, set[str]]:
+    def names_once_recorded(self, sources: Sequence[str]) -> dict[str, set[str]]:
+        """`LiteStore.names_once_recorded` for this tenant, ordered as `latest_chunk_records`."""
+        if not sources:
+            return {}
+
+        def _op(conn: "psycopg.Connection") -> list[tuple[str, str, list[str] | None, list[str] | None]]:
+            return conn.execute(
+                "SELECT source_uri, event_type, payload->'names', payload->'aliases' FROM recall_audit_events "
+                "WHERE tenant_id = %s AND event_type = ANY(%s) AND source_uri = ANY(%s) "
+                "ORDER BY created_at, (event_type = %s)",
+                (self._tenant, list(NAME_RECORDS), list(sources), FORGET_SOURCE_CHUNKS),
+            ).fetchall()
+
+        return names_by_source(self._with_retry(_op))
+
+    def _sources_recorded_as(self, names: Sequence[str], event_types: Sequence[str]) -> dict[str, set[str]]:
         if not names:
             return {}
 
         def _op(conn: "psycopg.Connection") -> list[tuple[str, str]]:
             return conn.execute(
-                "SELECT alias, source_uri FROM recall_audit_events, "
-                "jsonb_array_elements_text(payload->'aliases') AS alias "
-                "WHERE tenant_id = %s AND event_type = %s "
-                "AND payload->'aliases' ?| %s::text[] AND alias = ANY(%s)",
-                (self._tenant, event_type, list(names), list(names)),
+                "SELECT recorded, source_uri FROM recall_audit_events, "
+                "jsonb_array_elements_text(COALESCE(payload->'names', payload->'aliases')) AS recorded "
+                "WHERE tenant_id = %s AND event_type = ANY(%s) "
+                "AND COALESCE(payload->'names', payload->'aliases') ?| %s::text[] AND recorded = ANY(%s)",
+                (self._tenant, list(event_types), list(names), list(names)),
             ).fetchall()
 
         return sources_by_name(self._with_retry(_op))
@@ -213,16 +230,15 @@ class ReceiptsAuditMixin:
         def _op(conn: "psycopg.Connection") -> dict[str, ChunkRecord]:
             # `created_at` is the server's clock_timestamp() (migration 0008), so it orders by
             # append; at one instant a forget sorts last, so a tie never keeps a forgotten memo.
-            # `?|` keeps only the records naming one of these chunks before their arrays are
-            # expanded, rather than every record the tenant ever wrote (CCA PERF-002 of run
-            # 20261106T212835Z).
+            # Never prepared: only a plan made with the ids in view hashes them. Comparing each with every
+            # recorded id, as `?|` also does, took 25 s or more for 25,000 ids and 50,600 recorded ones.
             rows = conn.execute(
                 "SELECT chunk, event_type, source_uri FROM recall_audit_events, "
                 "jsonb_array_elements_text(payload->'chunk_ids') AS chunk "
-                "WHERE tenant_id = %s AND event_type IN (%s, %s) AND payload->'chunk_ids' ?| %s::text[] "
-                "AND chunk = ANY(%s) ORDER BY created_at, (event_type = %s)",
-                (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, list(chunk_ids), list(chunk_ids),
-                 FORGET_SOURCE_CHUNKS),
+                "WHERE tenant_id = %s AND event_type IN (%s, %s) AND chunk = ANY(%s) "
+                "ORDER BY created_at, (event_type = %s)",
+                (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, list(chunk_ids), FORGET_SOURCE_CHUNKS),
+                prepare=False,
             ).fetchall()
             return latest_chunk_records(rows)
 
@@ -241,22 +257,6 @@ class ReceiptsAuditMixin:
                 (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, list(sources), FORGET_SOURCE_CHUNKS),
             ).fetchall()
             return latest_chunk_records(rows)
-
-        return self._with_retry(_op)
-
-    def forgotten_source_chunks(self, sources: Sequence[str]) -> set[str]:
-        """Recover the chunk ids recorded before these exact sources were forgotten."""
-        if not sources:
-            return set()
-
-        def _op(conn: "psycopg.Connection") -> set[str]:
-            rows = conn.execute(
-                "SELECT payload FROM recall_audit_events WHERE tenant_id = %s "
-                "AND event_type = %s AND source_uri = ANY(%s)",
-                (self._tenant, FORGET_SOURCE_CHUNKS, list(sources)),
-            ).fetchall()
-            return {chunk for (payload,) in rows for chunk in payload.get("chunk_ids", ())
-                    if isinstance(chunk, str)}
 
         return self._with_retry(_op)
 

@@ -10,6 +10,7 @@ from collections.abc import Iterable, Set
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from importlib.util import resolve_name
+from io import TextIOWrapper
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -33,18 +34,21 @@ def package_root(module: str) -> str:
     return module.split(".", 1)[0]
 
 
-def _build_graph(packages: tuple[str, ...], *, runtime_only: bool = False) -> ImportGraph:
-    if str(REPOSITORY_ROOT) not in sys.path:
-        sys.path.insert(0, str(REPOSITORY_ROOT))
-
+def _build_graph(
+    packages: tuple[str, ...], *, runtime_only: bool = False, root: Path | None = None,
+) -> ImportGraph:
     import grimp
 
-    # A persistent Grimp cache can retain modules removed from a checkout.
-    return grimp.build_graph(*packages, cache_dir=None, exclude_type_checking_imports=runtime_only)
+    sys.path.insert(0, str(root or REPOSITORY_ROOT))
+    try:
+        # A persistent Grimp cache can retain modules removed from a checkout.
+        return grimp.build_graph(*packages, cache_dir=None, exclude_type_checking_imports=runtime_only)
+    finally:
+        sys.path.pop(0)
 
 
-def _facade_exports() -> tuple[dict[str, str], list[str]]:
-    path = REPOSITORY_ROOT / "recall" / "__init__.py"
+def _facade_exports(root: Path) -> tuple[dict[str, str], list[str]]:
+    path = root / "recall" / "__init__.py"
     lazy = public = None
     for node in ast.parse(path.read_bytes(), filename=str(path)).body:
         match node:
@@ -60,12 +64,17 @@ def _facade_exports() -> tuple[dict[str, str], list[str]]:
     return lazy, public
 
 
-def _lazy_facade_edges(runtime: ImportGraph) -> Iterable[tuple[str, str]]:
+def module_source(root: Path, module: str) -> Path:
+    path = root.joinpath(*module.split("."))
+    package = path / "__init__.py"
+    return package if package.is_file() else path.with_suffix(".py")
+
+
+def lazy_facade_uses(runtime: ImportGraph, root: Path) -> Iterable[tuple[str, str, int]]:
     """Resolve named facade imports against the checkout without importing its package."""
-    lazy, public = _facade_exports()
+    lazy, public = _facade_exports(root)
     for importer in runtime.find_modules_that_directly_import("recall"):
-        module_path = REPOSITORY_ROOT.joinpath(*importer.split("."))
-        path = module_path / "__init__.py" if module_path.is_dir() else module_path.with_suffix(".py")
+        path = module_source(root, importer)
         package = importer if path.name == "__init__.py" else importer.rpartition(".")[0]
         # Grimp has already left type-checking imports out of the runtime graph.
         lines = {
@@ -78,7 +87,11 @@ def _lazy_facade_edges(runtime: ImportGraph) -> Iterable[tuple[str, str]]:
                 continue
             for alias in node.names:
                 names = public if alias.name == "*" else [alias.name]
-                yield from ((importer, lazy[name]) for name in names if name in lazy)
+                yield from ((importer, lazy[name], node.lineno) for name in names if name in lazy)
+
+
+def _lazy_facade_edges(runtime: ImportGraph) -> Iterable[tuple[str, str]]:
+    return ((source, target) for source, target, _ in lazy_facade_uses(runtime, REPOSITORY_ROOT))
 
 
 CHOOSE_A_RANK = (
@@ -277,20 +290,60 @@ def build_map(packages: tuple[str, ...] = ROOT_PACKAGES) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main() -> int:
+def _argument_parser(*, include_comparison: bool) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group() if include_comparison else parser
+    mode.add_argument(
         "--check",
         action="store_true",
         help="Verify the committed map is current without modifying it.",
     )
+    if include_comparison:
+        mode.add_argument(
+            "--compare", nargs=2, metavar=("BASE", "HEAD"),
+            help="Print a read-only architecture report from the merge base to HEAD.",
+        )
+        parser.add_argument(
+            "--direct", action="store_true",
+            help="With --compare, compare the two commits directly.",
+        )
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("docs/ARCHITECTURE_MAP_GENERATED.md"),
         help="Output Markdown path.",
     )
+    return parser
+
+
+def main() -> int:
+    parser = _argument_parser(include_comparison=True)
     args = parser.parse_args()
+    if args.compare:
+        if args.output is not None:
+            parser.error("--compare writes to stdout and cannot be used with --output")
+        sys.dont_write_bytecode = True
+        try:
+            from architecture_compare import ComparisonError, compare
+        except ModuleNotFoundError as exc:
+            if exc.name != "grimp":
+                raise
+            print(
+                'Architecture comparison requires Grimp. Run python -m pip install -e ".[analysis]"',
+                file=sys.stderr,
+            )
+            return 2
+
+        try:
+            report = compare(REPOSITORY_ROOT, *args.compare, direct=args.direct)
+        except ComparisonError as exc:
+            parser.error(str(exc))
+        if isinstance(sys.stdout, TextIOWrapper):
+            sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+        print(report)
+        return 0
+    if args.direct:
+        parser.error("--direct requires --compare")
+    args.output = args.output or Path("docs/ARCHITECTURE_MAP_GENERATED.md")
     runtime = _build_graph(ROOT_PACKAGES, runtime_only=True)
     edges = {
         (source, target)
@@ -311,7 +364,7 @@ def main() -> int:
             with args.output.open("r", encoding="utf-8", newline="") as handle:
                 committed = handle.read()
         except FileNotFoundError:
-            parser.error(f"architecture map does not exist: {args.output}")
+            _argument_parser(include_comparison=False).error(f"architecture map does not exist: {args.output}")
         if committed != rendered:
             print(
                 f"Architecture map is stale; fix: run scripts/check, which rewrites {args.output.as_posix()}",

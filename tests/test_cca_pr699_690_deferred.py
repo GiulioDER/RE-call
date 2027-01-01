@@ -136,7 +136,7 @@ def test_an_approved_spelling_finds_its_provider_key(
     built: dict[str, Any] = {}
 
     class _FakeOpenAI:
-        def __init__(self, *, api_key: str, base_url: str, max_retries: int) -> None:
+        def __init__(self, *, api_key: str, base_url: str, max_retries: int, http_client: Any) -> None:
             built.update(api_key=api_key, base_url=base_url, max_retries=max_retries)
             self.embeddings = self
 

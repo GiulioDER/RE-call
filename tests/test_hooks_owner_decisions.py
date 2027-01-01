@@ -16,6 +16,7 @@ import socket
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -161,6 +162,7 @@ def test_sec005_a_state_whose_helper_is_gone_is_not_reused(
     died uncleanly was contacted again. Production line: the `_pid_alive` check in `relay._ensure`.
     """
     config = {"dsn": "postgresql://h/db"}
+    relay._atomic_write(recall_hooks.config_path(), config)
     options = {"k": 5, "connect_timeout": 2.0}
     path = relay.state_path("session-x")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -170,11 +172,15 @@ def test_sec005_a_state_whose_helper_is_gone_is_not_reused(
     monkeypatch.setattr(relay, "_pid_alive", lambda _pid: False)
     spawned: list[str] = []
 
-    def fake_spawn(_path: Path, token: str, *_args: Any, **_kwargs: Any) -> Any:
+    def fake_launch(state_path: Path, token: str) -> SimpleNamespace:
         spawned.append(token)
-        return {"token": token, "port": 1, "host": "127.0.0.1"}
+        state = relay._read(state_path)
+        assert state is not None and state["token"] == token
+        relay._atomic_write(state_path, {**state, "port": 1, "pid": 42})
+        return SimpleNamespace(pid=42, poll=lambda: None)
 
-    monkeypatch.setattr(relay, "_spawn", fake_spawn)
+    monkeypatch.setattr(relay, "_launch_process", fake_launch)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok"})
     _result, _raised = _raises(lambda: relay._ensure("session-x", config, options, time.monotonic() + 3))
     assert spawned and spawned[0] != "old", "the dead helper's state was reused"
 

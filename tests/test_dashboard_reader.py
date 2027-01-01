@@ -26,6 +26,7 @@ restored and green:
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode
 
 import pytest
@@ -80,6 +81,18 @@ def _article(page: str) -> str:
     return page.split("<article class='card prose'>", 1)[1].split("</article>", 1)[0]
 
 
+def _lock(monkeypatch: pytest.MonkeyPatch, locked: Path) -> None:
+    """Every read of the file `locked` fails, as when another program holds it."""
+    read_text, locked = Path.read_text, locked.resolve()
+
+    def read(path: Path, *args: Any, **kwargs: Any) -> str:
+        if path == locked:
+            raise PermissionError(13, "Permission denied", str(path))
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+
+
 def test_memo_text_cannot_become_markup(store: Path) -> None:
     status, page = _read(store, "new-port.md")
     assert status == 200
@@ -93,6 +106,71 @@ def test_wiki_links_open_memos_and_unknown_names_are_marked(store: Path) -> None
     article = _article(_read(store, "new-port.md")[1])
     assert "href='/read?path=old-port.md'" in article
     assert "<span class='broken-link'" in article and "no-such-memo</span>" in article, "an unknown wiki link was not marked broken"
+
+
+def test_links_to_a_memo_that_cannot_be_read_open_it(store: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#dashboard-reader-link-ignores-unreadable-memo"""
+    (store / "new.md").write_text("# New\n\n[[old]] and [o](old.md)\n", encoding="utf-8")
+    (store / "old.md").write_text("# Old\n", encoding="utf-8")
+    _lock(monkeypatch, store / "old.md")
+    article = _article(_read(store, "new.md")[1])
+    assert article.count("href='/read?path=old.md'") == 2, "a link to a memo that cannot be read was dropped"
+
+
+def test_a_memo_linking_only_to_an_unreadable_memo_is_not_said_to_link_to_none(store: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#dashboard-reader-claims-no-links"""
+    (store / "new.md").write_text("# New\n\n[o](old.md)\n", encoding="utf-8")
+    (store / "old.md").write_text("# Old\n", encoding="utf-8")
+    _lock(monkeypatch, store / "old.md")
+    page = _read(store, "new.md")[1]
+    assert "href='/read?path=old.md'>o</a>" in _article(page)
+    assert "it links to none" not in page, "the page denies a link that it shows"
+    assert "The graph shows no link between this memo and another." in page
+
+
+def test_opening_a_memo_that_cannot_be_read_says_so(store: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#dashboard-reader-unreadable-memo-denied"""
+    (store / "old.md").write_text("# Old\n", encoding="utf-8")
+    _lock(monkeypatch, store / "old.md")
+    status, page = _read(store, "old.md")
+    assert status == 404
+    assert "That memo cannot be read: " in page and "Permission denied" in page, "the page does not say why it is empty"
+    assert "No memo by that name" not in page
+
+
+@pytest.fixture
+def twins(store: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Two memos called x.md, the one in `a` unreadable."""
+    for folder in ("a", "b"):
+        (store / folder).mkdir()
+        (store / folder / "x.md").write_text("# X\n", encoding="utf-8")
+    _lock(monkeypatch, store / "a" / "x.md")
+    return store
+
+
+def test_a_path_link_to_an_unreadable_memo_does_not_open_its_namesake(twins: Path) -> None:
+    """red_proofs.toml#dashboard-reader-link-ignores-unreadable-memo"""
+    (twins / "s.md").write_text("# S\n\n[p](a/x.md)\n", encoding="utf-8")
+    article = _article(_read(twins, "s.md")[1])
+    assert "href='/read?path=a%2Fx.md'>p</a>" in article, "the link does not open the memo at its path"
+
+
+def test_a_name_shared_with_an_unreadable_memo_is_ambiguous(twins: Path) -> None:
+    """red_proofs.toml#dashboard-reader-link-ignores-unreadable-memo"""
+    (twins / "s.md").write_text("# S\n\n[[x]]\n", encoding="utf-8")
+    article = _article(_read(twins, "s.md")[1])
+    assert "href=" not in article, "a name two memos have was linked to one of them"
+    assert "<span class='broken-link'" in article
+
+
+def test_an_unreadable_file_in_a_dot_directory_is_not_a_memo(store: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#dashboard-reader-unreadable-dot-directory-file"""
+    (store / ".trash").mkdir()
+    (store / ".trash" / "thrown.md").write_text("# Thrown\n", encoding="utf-8")
+    _lock(monkeypatch, store / ".trash" / "thrown.md")
+    status, page = _read(store, ".trash/thrown.md")
+    assert status == 404
+    assert "No memo by that name in this folder." in page, "a file in a dot directory was answered as a memo"
 
 
 def test_a_replaced_memo_says_so_and_names_the_newer_one(store: Path) -> None:
