@@ -71,7 +71,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     inventory assertion. The mutation RED/GREEN receipt is recorded with the audit.
     """
     migrations = load_migrations()
-    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 49)]
+    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 50)]
     assert migrations[0].transactional
     assert migrations[7].transactional
     assert all(m.concurrent_index for m in (*migrations[1:7], *migrations[8:10]))
@@ -110,6 +110,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     assert migrations[45].transactional  # 0046_tenant_erase_covers_observations
     assert migrations[46].transactional  # 0047_fact_receipt_value_matching
     assert migrations[47].transactional  # 0048_pruned_supersession_holds
+    assert migrations[48].transactional  # 0049_team_decisions
     assert len({m.checksum for m in migrations}) == len(migrations)
 
 
@@ -806,7 +807,7 @@ def test_pruned_hold_migration_keeps_receipts_only_grants_scoped(monkeypatch) ->
                 ).fetchone() == (True,)
 
                 applied = apply_migrations(dsn, table="chunks", dim=DIM)
-                assert [migration.version for migration in applied] == ["0048"]
+                assert [migration.version for migration in applied] == ["0048", "0049"]
                 privilege = "SELECT has_table_privilege(%s, 'recall_pruned_supersession_holds', %s)"
                 privileges = ("SELECT", "INSERT", "DELETE")
                 assert conn.execute(privilege, (role, ", ".join(privileges))).fetchone() == (False,), (
@@ -954,7 +955,7 @@ def test_previous_release_checkpoint_upgrades_without_losing_graph_rows(monkeypa
         assert [migration.version for migration in applied] == [
             "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035",
             "0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045",
-            "0046", "0047", "0048",
+            "0046", "0047", "0048", "0049",
         ]
 
         with psycopg.connect(dsn, autocommit=True) as conn:

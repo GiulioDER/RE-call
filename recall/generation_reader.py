@@ -164,6 +164,15 @@ class GenerationReader(_GenerationQueries):
     def drop_table(self) -> None:
         raise ImmutableGenerationError("the shared generation table cannot be dropped by a store")
 
+    def team_decisions_enabled(self) -> bool:
+        row = self._with_retry(
+            lambda conn: conn.execute(
+                "SELECT team_withdrawal_version IS NOT NULL FROM recall_tenant_state WHERE tenant_id = %s",
+                (self._tenant,),
+            ).fetchone()
+        )
+        return bool(row and row[0])
+
     def active_generation_id(self) -> str:
         return self._active_generation_state()[0]
 
@@ -174,7 +183,9 @@ class GenerationReader(_GenerationQueries):
                 "SELECT s.active_generation_id, g.corpus_fingerprint FROM recall_tenant_state s "
                 "JOIN recall_generations g ON g.tenant_id = s.tenant_id "
                 "AND g.generation_id = s.active_generation_id "
-                "WHERE s.tenant_id = %s AND g.state = 'active'",
+                "WHERE s.tenant_id = %s AND g.state = 'active' "
+                "AND (s.team_withdrawal_version IS NULL "
+                "OR s.team_withdrawal_version = s.active_team_withdrawal_version)",
                 (self._tenant,),
             ).fetchone()
         )

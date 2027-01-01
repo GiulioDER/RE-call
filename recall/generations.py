@@ -455,6 +455,11 @@ class GenerationManager(
             if self.certification_required:
                 calibration = self._require_certified_calibration(generation_id, conn=conn)
                 self._require_rescue_artifact(conn, generation_id, calibration)
+            from recall.team_decisions import check_publication
+
+            team_version = check_publication(conn, self.tenant_id, target)
+            if team_version is not None and not self.certification_required:
+                raise UnsafePromotion("a reviewed decision generation requires certified publication")
             active = str(state[0]) if state and state[0] else None
             # The incoming generation must never serve without the claims its omitted memos
             # keep retired. An append failure rolls back the publication with these records.
@@ -474,9 +479,9 @@ class GenerationManager(
             )
             conn.execute(
                 "UPDATE recall_tenant_state SET active_generation_id = %s, "
-                "previous_generation_id = %s, updated_at = clock_timestamp() "
-                "WHERE tenant_id = %s",
-                (generation_id, active, self.tenant_id),
+                "previous_generation_id = %s, active_team_withdrawal_version = %s, "
+                "updated_at = clock_timestamp() WHERE tenant_id = %s",
+                (generation_id, active, team_version, self.tenant_id),
             )
             self._audit(
                 conn,
@@ -551,7 +556,12 @@ class GenerationManager(
             target = self._require_generation(conn, previous, lock=True)
             if (refusal := ROLLBACK.refused(target.state)) is not None:
                 raise InvalidGenerationTransition(refusal)
+            from recall.team_decisions import check_publication
+
+            team_version = check_publication(conn, self.tenant_id, target)
             status, calibration = self._advisory_calibration_for(previous, conn=conn)
+            if team_version is not None and (status != "certified" or not self.certification_required):
+                raise UnsafePromotion("reviewed decision rollback requires a certified generation")
             if self.certification_required and status == "certified":
                 self._require_rescue_artifact(conn, previous, calibration)
             if active:
@@ -568,9 +578,9 @@ class GenerationManager(
             )
             conn.execute(
                 "UPDATE recall_tenant_state SET active_generation_id = %s, "
-                "previous_generation_id = %s, updated_at = clock_timestamp() "
-                "WHERE tenant_id = %s",
-                (previous, active, self.tenant_id),
+                "previous_generation_id = %s, active_team_withdrawal_version = %s, "
+                "updated_at = clock_timestamp() WHERE tenant_id = %s",
+                (previous, active, team_version, self.tenant_id),
             )
             self._audit(
                 conn,

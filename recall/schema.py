@@ -80,6 +80,7 @@ FACT_REDACTION_TABLES = ("recall_fact_redactions",)
 REDACTION_SESSION_TABLE = "recall_redaction_session"
 SUPERSESSION_REVISION_TABLES = ("recall_supersession_revisions",)
 PRUNED_HOLD_TABLES = ("recall_pruned_supersession_holds",)
+TEAM_DECISION_TABLES = ("recall_team_projects", "recall_team_decisions", "recall_team_generations")
 #: Observations of a fact key (migration 0037, `recall.fact_observations`): read by every role,
 #: appended only through `FACT_OBSERVATION_APPEND_FUNCTION` and rewritten only by
 #: `TENANT_ERASE_FUNCTION`, both of which the controller role executes.
@@ -144,6 +145,7 @@ MANAGED_RELATIONS = frozenset(
         *FACT_REDACTION_TABLES,
         *SUPERSESSION_REVISION_TABLES,
         *PRUNED_HOLD_TABLES,
+        *TEAM_DECISION_TABLES,
         *FACT_OBSERVATION_TABLES,
         *FACT_PROBE_RESERVATION_TABLES,
         *CONTROL_PLANE_READ_TABLES,
@@ -334,6 +336,18 @@ def serving_grants(
             + f" TO {role};",
         ]
     return tuple(statements)
+
+
+def team_decision_grants(role: str) -> tuple[str, ...]:
+    """Additional grants for the dedicated reviewed decision MCP serving role."""
+    grantee = _quoted_grantee(role)
+    return (
+        f"GRANT SELECT, UPDATE (approval_version, withdrawal_version) "
+        f"ON recall_team_projects TO {grantee};",
+        f"GRANT SELECT, INSERT ON recall_team_decisions TO {grantee};",
+        f"GRANT UPDATE (status, reviewed_by, approval_version, review_reason) "
+        f"ON recall_team_decisions TO {grantee};",
+    )
 
 
 def controller_grants(role: str) -> tuple[str, ...]:
@@ -724,6 +738,7 @@ _FACT_STATE_OBJECTS: dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...
     ),
     "0039": (FACT_PROBE_RESERVATION_TABLES, ()),
     "0048": (PRUNED_HOLD_TABLES, ()),
+    "0049": (TEAM_DECISION_TABLES, ()),
 }
 
 
