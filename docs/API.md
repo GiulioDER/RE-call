@@ -874,8 +874,13 @@ The text is untrusted, like the rest of the memo: see
 
 A memo that says "yesterday" is hard to use a year later. With `RECALL_RELATIVE_DATES=1`, RE-call
 works out the real dates of such words and returns them beside the text of a search hit or an
-evidence item. It is off by default. The memo states the day its words were written or spoken in its
-front matter:
+evidence item. It is off by default.
+
+State `said_at` only on memos in which people talk about their own days. On general chat with pasted
+text, more than half of the dates it showed in our measurement were wrong (30 of 50), because RE-call
+cannot tell whose days the words count from.
+
+The memo states the day its words were written or spoken in its front matter:
 
 ```markdown
 ---
@@ -906,6 +911,12 @@ A phrase has one `date`, or a `first_day` and `last_day`. Nothing else changes: 
 chunk ids, revisions, citations and vectors are the same with the switch on or off, and a passage with
 no dates has no `dates` key. The dates do take room, so a server that packs evidence into a token
 budget may fit fewer passages.
+
+The `said_at` line itself is stored and passed on with the switch off too. It is in the metadata the
+LangChain and LlamaIndex adapters give, LlamaIndex shows it to the model, and the chunk nodes of the
+reasoning graph carry it, which changes that graph's fingerprint. A memo without the line is unchanged.
+An upgrade alone changes nothing here: no memo is indexed again and no stored graph is rebuilt for it. Once a
+memo with the line is indexed again, the next query works out its cached reasoning again, once in each process.
 
 | Where | What it shows |
 |---|---|
@@ -1066,7 +1077,7 @@ This also leaves out correct dates, when the text counts from the day of the mem
 - under a lower title in the section of another day or a month: "### Parser" inside "## 3 May", "Parser:"
   after "3 May:", or "## 10 May" inside "# May 2023";
 - under the memo's own day with slashes ("## 05/10/2023"), whose order cannot be known, with a short year
-  ("## 10.05.23"), or beside another number that can be a day ("## Sprint 4 - 10 May");
+  ("## 10.05.23"), or beside another number that can be a day ("## Sprint 4 - 10 May", "## 2023 May 10");
 - under words that only look like a day, such as "## Part 1/2", "## Support 24/7" or "## Sun exposure".
 
 So short sentences with one date each, in paragraphs without quotations, are dated best.
@@ -1131,10 +1142,19 @@ Known limits, where a wrong date can be shown:
   over a line of "=". So does text under a title that ends in "?" or "!" over such a line ("What did we do on
   3 May?");
 - some spellings of a day in a title are not seen, so text under them gets a date: "## 20230503",
-  "## 3-5-23", "## May-2023" and "***Crew, 3 May***", and beside the memo's own day "## May 10, 11",
-  "## 9 or 10 May" and "## 10 May 22";
+  "## 3-5-23", "## May-2023", "## 2023/04", "## 04.2023", "## April (2023)", "- ## May", "## Weeks 18-19",
+  "## Week #18", "## W18", "***Crew, 3 May***", and "## 3 May" with two spaces or a no-break space before
+  "May". So are these on a line without "#", bold or a colon: `Monday — 3 May`, "Monday/Tuesday", "3 to 5
+  May" and "2023-05-03T09:30";
+- a title with the memo's own day counts as that day although it also names another day or another year in one
+  of these ways: "## May 10, 11", "## 9 or 10 May", "## 9 through 10 May", "## May 10 until 12", `## 8—10 May`,
+  "## 09.-10.05.2023", "## Wed 3 - Wed 10 May", "## 10 May 22", "## 10 May (2022)" and "## 2022, 10 May";
+- a day such as "05-03-23" is not seen above a list or in a sentence: "We met Bo on 05-03-23 and he left
+  yesterday." gets a date;
 - a section under a dated title can end too early, so the text after it gets a date: at a list item that is
-  wrapped onto a second line right over a line of "-", and at a heading inside an item ("- # Phase one");
+  wrapped onto a second line right over a line of "-", at a heading inside an item ("- # Phase one"), at a
+  line of "-" right under a table, a line that starts with `>` or a line of HTML, and at a bold line with a
+  blank before its closing stars (`**On 10 May the demo is off. Notes: **`), which is read whole;
 - some marks are not seen, so items with them can get a date: letters or digits in other forms ("1a.",
   "ii.", "1 -", "#1", "[DONE]", "①"), other signs ("ℹ️", ":+1:"), a number right before a word of one letter
   ("2.I left yesterday"), marks such as "a)" or "->" right before a word, and any mark right before a word in
