@@ -155,8 +155,9 @@ GitHub, Anthropic, OpenAI, Voyage, npm and PyPI tokens, JWTs, Slack tokens that 
 `sk_live_`. Other token types of Slack, Google and Stripe stay readable without a label. A token inside
 or beside markup is not recognized in every spelling. Both ingestion paths read PEM private keys
 across extracted blocks, including consecutive PDF pages. Each separately rendered PDF table is
-scanned independently of the page narrative. Redaction preserves page headings and block
-provenance. A text that quotes both complete boundaries of a private key loses what stands
+scanned independently of the page narrative. Redaction preserves page headings inserted by PDF
+extraction and block provenance. In other formats the scan reads headings as document text.
+A text that quotes both complete boundaries of a private key loses what stands
 between them when that holds 16 or more letters, digits, `+`, `/` or `=` in a row, such as a long
 function name. If either boundary is missing or its dashes are damaged, the rule reads whole encoded
 lines beside a recognizable boundary and hides a body when those lines provide enough evidence.

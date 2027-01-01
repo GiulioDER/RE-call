@@ -696,11 +696,11 @@ _PDF_PAGE_HEADING = re.compile(r"(?m)^## Page [0-9]+[ \t]*\r?$")
 _PEM_MARKER = "[REDACTED:secret]"
 
 
-def _extracted_private_key_spans(text: str) -> Iterator[tuple[int, int]]:
-    """Find PEM spans while keeping the page headings inserted by PDF extraction."""
+def _extracted_private_key_spans(text: str, *, pdf: bool) -> Iterator[tuple[int, int]]:
+    """Find PEM spans, preserving generated PDF page headings when present."""
     if "PRIVATE KEY" not in text:
         return
-    headings = list(_PDF_PAGE_HEADING.finditer(text))
+    headings = list(_PDF_PAGE_HEADING.finditer(text)) if pdf else []
     reading = _PDF_PAGE_HEADING.sub(lambda marker: " " * len(marker[0]), text) if headings else text
     spans = _joined(
         sorted((start, end, "secret") for start, end in private_key_spans(reading)),
@@ -720,12 +720,12 @@ def _extracted_private_key_spans(text: str) -> Iterator[tuple[int, int]]:
             yield start, end
 
 
-def _redact_key_texts(texts: list[str]) -> Iterator[str]:
+def _redact_key_texts(texts: list[str], *, pdf: bool) -> Iterator[str]:
     if not any("PRIVATE KEY" in text for text in texts):
         yield from texts
         return
     combined = "\n".join(texts)
-    spans = iter(_extracted_private_key_spans(combined))
+    spans = iter(_extracted_private_key_spans(combined, pdf=pdf))
     span = next(spans, None)
     offset = 0
     for text in texts:
@@ -744,24 +744,32 @@ def _redact_key_texts(texts: list[str]) -> Iterator[str]:
 
 def _redact_key_groups(
     parts: list[tuple[str, tuple[int, int] | None]],
+    *,
+    pdf: bool,
 ) -> Iterator[str]:
     groups: dict[tuple[int, int] | None, list[str]] = {}
     for text, projection in parts:
         groups.setdefault(projection, []).append(text)
-    secured = {projection: _redact_key_texts(texts) for projection, texts in groups.items()}
+    secured = {projection: _redact_key_texts(texts, pdf=pdf) for projection, texts in groups.items()}
     for _, projection in parts:
         yield next(secured[projection])
 
 
+def _is_pdf_extraction(blocks: tuple[ExtractedBlock, ...]) -> bool:
+    return bool(blocks and blocks[0].metadata.get("source_format") == "pdf")
+
+
 def _redact_block_keys(blocks: tuple[ExtractedBlock, ...]) -> Iterator[str]:
-    return _redact_key_groups([(block.text, block.pdf_table_projection) for block in blocks])
+    parts = [(block.text, block.pdf_table_projection) for block in blocks]
+    return _redact_key_groups(parts, pdf=_is_pdf_extraction(blocks))
 
 
 def _redact_extracted_text(text: str, blocks: tuple[ExtractedBlock, ...], *names: str) -> str:
-    """Redact the raw PDF projection without merging policy input across section boundaries."""
+    """Redact raw extracted text while honoring PDF section boundaries."""
+    pdf = _is_pdf_extraction(blocks)
     projections = sorted({span for block in blocks if (span := block.pdf_table_projection) is not None})
     if not projections:
-        text = splice_spans(text, _extracted_private_key_spans(text), _PEM_MARKER)
+        text = splice_spans(text, _extracted_private_key_spans(text, pdf=pdf), _PEM_MARKER)
         return _redacted(text, *names)
 
     offset = 0
@@ -773,7 +781,7 @@ def _redact_extracted_text(text: str, blocks: tuple[ExtractedBlock, ...], *names
         offset = end + 2
     if offset < len(text):
         parts.append((text[offset:], None))
-    return "\n\n".join(_redacted(part, *names) for part in _redact_key_groups(parts))
+    return "\n\n".join(_redacted(part, *names) for part in _redact_key_groups(parts, pdf=pdf))
 
 
 #: The only keys a policy file may use. An unknown key is refused rather than ignored, because

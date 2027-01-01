@@ -237,6 +237,52 @@ def test_pdf_final_policy_keeps_raw_narrative_and_table_separate(
     assert secured == raw.replace(local, "[REDACTED:secret]")
 
 
+@pytest.mark.parametrize("route", ["direct", "generation"])
+def test_non_pdf_ingestion_preserves_literal_page_heading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str,
+) -> None:
+    """red_proofs.toml#non-pdf-literal-page-heading-preserved"""
+    before = "The handout covers the weekly agenda."
+    review_note = "PRIVATE KEY policy is on the agenda."
+    heading = "## Page 2"
+    after = "The next meeting is on Monday."
+    raw = f"{before}\n\n{review_note}\n\n{heading}\n\n{after}"
+    recognized = re.compile(re.escape(review_note) + rf"(?:\s+{re.escape(after)})?")
+
+    def recognize_review_note(text: str) -> Iterator[tuple[int, int]]:
+        for match in recognized.finditer(text):
+            yield match.span()
+
+    monkeypatch.setattr("recall.security_policy.private_key_spans", recognize_review_note)
+    relative = "finance/report.txt"
+    source = tmp_path / relative
+    source.parent.mkdir()
+    original = raw.encode()
+    source.write_bytes(original)
+    policy = SourceSecurityPolicy((SourceRule("finance", redactions=("secret",)),))
+    context = AccessContext("alice", "tenant")
+
+    if route == "direct":
+        store = _Store()
+        Indexer(
+            cast(PgVectorStore, store), HashingEmbedder(dim=64),
+            security_policy=policy, security_context=context,
+        ).index_path(tmp_path)
+        views = [[chunk.text for chunk in store.chunks]]
+    else:
+        digest = sha256(original).hexdigest()
+        entry = ManifestObjectV1(source.as_uri(), digest, "text/plain", len(original), digest)
+        verified = ExtractingLocalObjectReader(roots=(tmp_path,)).fetch(entry)
+        secured, blocks = _decoded_secure_text(entry, relative, verified, policy, context)
+        views = [[secured], [block.text for block in blocks]]
+
+    for texts in views:
+        assert any("[REDACTED:secret]" in text for text in texts)
+        assert all(review_note not in text for text in texts)
+        assert all(any(value in text for text in texts) for value in (before, heading))
+        assert any(after in text for text in texts)
+
+
 def test_a_table_source_is_chunked_by_rows_with_every_stamp() -> None:
     """red_proofs.toml#generation-source-step-table-chunks"""
     result = GenerationSourceBuildMixin()._chunks_for_source(

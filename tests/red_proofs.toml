@@ -21293,6 +21293,20 @@ tests = ["tests/test_integrations_no_orjson.py::test_the_langchain_retriever_wor
 recorded = "2026-12-11"
 
 [[proof]]
+id = "non-pdf-literal-page-heading-preserved"
+label = "the extracted text policy treats literal headings as generated PDF page headings"
+target = "recall/security_policy.py"
+symbol = "_is_pdf_extraction"
+find = '    return bool(blocks and blocks[0].metadata.get("source_format") == "pdf")'
+replace = "    return bool(blocks)"
+tests = [
+    "tests/test_generation_source_chunks.py::test_non_pdf_ingestion_preserves_literal_page_heading[direct]",
+    "tests/test_generation_source_chunks.py::test_non_pdf_ingestion_preserves_literal_page_heading[generation]",
+]
+expect = "assertion"
+recorded = "2027-01-01"
+
+[[proof]]
 id = "observation-append-ignores-the-erasure-lock"
 label = "an observation is recorded while a tenant erase holds the erasure lock"
 target = "recall/application/provenance.py"
@@ -22684,8 +22698,8 @@ id = "pdf-final-policy-respects-table-projections"
 label = "the final policy scan treats independent PDF sections as a single input"
 target = "recall/security_policy.py"
 symbol = "_redact_extracted_text"
-find = '    return "\n\n".join(_redacted(part, *names) for part in _redact_key_groups(parts))'
-replace = '    return _redacted("\n\n".join(_redact_key_groups(parts)), *names)'
+find = '    return "\n\n".join(_redacted(part, *names) for part in _redact_key_groups(parts, pdf=pdf))'
+replace = '    return _redacted("\n\n".join(_redact_key_groups(parts, pdf=pdf)), *names)'
 tests = [
     "tests/test_generation_source_chunks.py::test_pdf_final_policy_keeps_raw_narrative_and_table_separate",
 ]
@@ -35200,7 +35214,7 @@ id = "secret-redactor-pem-projection-secures-blocks"
 label = "the block projection leaves the discovered PEM body unchanged"
 target = "recall/security_policy.py"
 symbol = "_redact_key_texts"
-find = "    spans = iter(_extracted_private_key_spans(combined))\n    span = next(spans, None)\n"
+find = "    spans = iter(_extracted_private_key_spans(combined, pdf=pdf))\n    span = next(spans, None)\n"
 replace = "    spans = iter(())\n    span = None\n"
 tests = [
     "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy PEM blocks-pem-private-key]",
