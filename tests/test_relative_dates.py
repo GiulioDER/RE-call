@@ -844,6 +844,8 @@ def test_a_list_under_another_line_and_the_text_around_a_list_are_dated(text: st
         pytest.param("## 3 of May 10:30", id="own-number-after-of"),
         pytest.param("**3rd of May, 10 May**", id="own-day-after-another"),
         pytest.param("## 2022 May 10", id="own-day-after-another-year"),
+        pytest.param("## Standup:03 May, 10:30", id="own-number-after-a-day-behind-a-colon"),
+        pytest.param("## 10:10 May 3", id="own-number-in-the-minutes"),
     ],
 )
 def test_text_under_a_title_that_names_another_day_is_left_alone(title: str) -> None:
@@ -851,6 +853,7 @@ def test_text_under_a_title_that_names_another_day_is_left_alone(title: str) -> 
     `red_proofs.toml#relative-dates-title-dash`, `red_proofs.toml#relative-dates-title-day`,
     `red_proofs.toml#relative-dates-title-day-before-month`, `red_proofs.toml#relative-dates-title-line`,
     `red_proofs.toml#relative-dates-title-month`, `red_proofs.toml#relative-dates-title-number-before`,
+    `red_proofs.toml#relative-dates-title-clock-hour`, `red_proofs.toml#relative-dates-title-clock-minutes`,
     `red_proofs.toml#relative-dates-title-own-range`,
     `red_proofs.toml#relative-dates-title-own-spaced-range`, `red_proofs.toml#relative-dates-title-underlined`,
     `red_proofs.toml#relative-dates-title-weekday-alone`."""

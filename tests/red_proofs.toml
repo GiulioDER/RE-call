@@ -31564,9 +31564,29 @@ id = "relative-dates-title-clock-before"
 label = "the minutes of a clock time take the month behind them"
 target = "recall/relative_dates.py"
 symbol = "_names_another_day"
-find = "(?:(?<!\\d[\\s-])|(?<=:\\d\\d[\\s-]))"
+find = "(?:(?<!\\d[\\s-])|(?<=\\d:\\d\\d[\\s-]))"
 replace = "(?<!\\d[\\s-])"
 tests = ["tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-day-after-a-clock-time]"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-title-clock-hour"
+label = "a day right behind a label's colon is read as the minutes of a clock time"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "(?<=\\d:\\d\\d[\\s-])"
+replace = "(?<=:\\d\\d[\\s-])"
+tests = ["tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-number-after-a-day-behind-a-colon]"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-title-clock-minutes"
+label = "the minutes of a clock time are read as the memo's own day"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "\\b(?<!\\d:)(?:{said.year}"
+replace = "\\b(?:{said.year}"
+tests = ["tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-number-in-the-minutes]"]
 recorded = "2027-01-01"
 
 [[proof]]

@@ -478,10 +478,10 @@ def _names_another_day(title: str, said: date) -> bool:
     name = _MONTHS[said.month - 1]
     month, day = rf"{name[:3]}(?:t|{name[3:]})?", rf"0?{said.day}(?:st|nd|rd|th)?"
     # In "3 May, 10:30" the month goes with the number before it, and the 10 is no day. In "10:30 May 10" it does not.
-    no_number = (r"(?:(?<!\d[\s-])|(?<=:\d\d[\s-]))(?<!\d\sof\s)"
+    no_number = (r"(?:(?<!\d[\s-])|(?<=\d:\d\d[\s-]))(?<!\d\sof\s)"
                  r"(?<!\d(?:st|nd|rd|th)[\s-])(?<!\d(?:st|nd|rd|th)\sof\s)")
     title, found = re.subn(
-        rf"\b(?:{said.year}(?P<cut>[-/.])0?{said.month}(?P=cut){day}|{day}\.0?{said.month}\.{said.year}"
+        rf"\b(?<!\d:)(?:{said.year}(?P<cut>[-/.])0?{said.month}(?P=cut){day}|{day}\.0?{said.month}\.{said.year}"
         rf"|(?:{day}[\s-](?:of\s)?{month}|{no_number}{month}\.?,?\s{day})(?:,?[\s-]{said.year}|(?!,?[\s-]\d{{4}})))(?:\b|(?=T\d))",
         "\0", title.replace("_", " "), flags=_FLAGS)
     if found:
