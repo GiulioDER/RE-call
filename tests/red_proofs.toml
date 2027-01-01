@@ -23844,31 +23844,73 @@ tests = [
 recorded = "2026-12-29"
 
 [[proof]]
+id = "relative-dates-count-of-days"
+label = "a count of days is shown as an exact date"
+target = "recall/relative_dates.py"
+symbol = "_resolve"
+find = "        return day, day, True\n"
+replace = "        return day, day, unit == \"week\"\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_is_dated_from_the_day_it_was_said[three days ago-2023-05-07-2023-05-07-True]",
+    "tests/test_relative_dates.py::test_a_phrase_is_dated_from_the_day_it_was_said[10 days ago-2023-04-30-2023-04-30-True]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "relative-dates-cut-piece"
 label = "a piece gives a date that the whole memo does not"
 target = "recall/relative_dates.py"
 symbol = "said_at_by_piece"
-find = "        result.append(undated if unproven else meta)\n"
+find = "        result.append(meta if proven else undated)\n"
 replace = "        result.append(meta)\n"
 tests = [
     "tests/test_relative_dates.py::test_a_piece_never_gives_a_date_the_whole_memo_does_not[cut-after]",
     "tests/test_relative_dates.py::test_a_piece_never_gives_a_date_the_whole_memo_does_not[cut-before]",
     "tests/test_relative_dates.py::test_a_piece_never_gives_a_date_the_whole_memo_does_not[quotation]",
     "tests/test_relative_dates.py::test_the_pieces_of_a_code_block_give_no_dates",
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[repeated-as-code]",
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[cut-without-overlap]",
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[first-of-two-places]",
 ]
-recorded = "2026-12-29"
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-cut-piece-blanks"
+label = "the blanks before a block are not skipped, so the block is not found in the memo"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = "while body[high:high + 1].isspace():"
+replace = "while False:"
+tests = [
+    "tests/test_relative_dates.py::test_a_piece_keeps_the_dates_that_the_whole_memo_gives",
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[blank-lines-first]",
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[no-overlap-after-a-blank-line]",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "relative-dates-cut-piece-block"
 label = "a phrase of a piece is compared with the memo from an earlier block, too"
 target = "recall/relative_dates.py"
 symbol = "said_at_by_piece"
-find = 'if offset <= start < offset + len(block) and'
-replace = 'if offset <= start and'
+find = "            inside = starts["
+replace = "            starts = [start for start in starts if start < block.start() or start - block.start() + first not in whole]\n            inside = starts["
 tests = [
     "tests/test_relative_dates.py::test_a_date_that_the_memo_rules_out_is_not_taken_for_another_one",
 ]
-recorded = "2026-12-31"
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-cut-piece-first-place"
+label = "only the first place where a piece can stand in the memo is checked"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = "place = body.find(words, place + 1, high + len(words))"
+replace = "place = -1"
+tests = [
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[first-of-two-places]",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "relative-dates-cut-piece-generation"
@@ -23893,6 +23935,43 @@ tests = [
     "tests/test_relative_dates_served.py::test_the_pieces_of_a_cut_code_block_are_indexed_without_said_at[lite]",
 ]
 recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-cut-piece-no-overlap"
+label = "a block after a blank line can overlap the block before it"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = 'if first_end == last_end and "\n\n" in body[low:high]:'
+replace = "if False:"
+tests = [
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[no-overlap-after-a-blank-line]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-cut-piece-overlap"
+label = "a piece that overlaps the one before it is not found in the memo"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = "low = max(after, first_end - len(words))"
+replace = "low = high"
+tests = [
+    "tests/test_relative_dates.py::test_a_piece_keeps_the_dates_that_the_whole_memo_gives",
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[few-places]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-cut-piece-places"
+label = "a block is checked at any number of places"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = "proven = tried <= _MOST_PLACES and all("
+replace = "proven = all("
+tests = [
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[too-many-places]",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "relative-dates-day-capital"
@@ -24938,6 +25017,19 @@ tests = [
     "tests/test_relative_dates.py::test_an_unusable_said_at_is_dropped_with_its_reason[mail-header]",
 ]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-other-sentence"
+label = "a sign of time in another sentence of the paragraph leaves a phrase undated"
+target = "recall/relative_dates.py"
+symbol = "_plain_sentences"
+find = "for match in _SENTENCE_END.finditer(text, start, end):"
+replace = "for match in ():"
+tests = [
+    "tests/test_relative_dates.py::test_a_time_in_another_sentence_does_not_matter[sentences]",
+    "tests/test_relative_dates.py::test_a_time_in_another_sentence_does_not_matter[list-items]",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "relative-dates-prompt-null"

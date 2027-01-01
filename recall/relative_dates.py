@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
-from bisect import bisect
+from bisect import bisect, bisect_left
 from calendar import monthrange
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -250,6 +250,13 @@ def find_relative_dates(text: str, said: date) -> tuple[RelativeDate, ...]:
     return tuple(found)
 
 
+#: What the chunkers join with a blank line: text without an empty line, from its first word to its last.
+_PIECE_BLOCK = re.compile(r"\S(?:(?!\n\n)[\s\S])*(?<!\s)")
+#: A piece gets no dates when a block with a date in it fits at more places of the memo than this, because
+#: each place has to be checked.
+_MOST_PLACES = 50
+
+
 def said_at_by_piece(meta: dict[str, object], body: str, pieces: Sequence[str]) -> list[dict[str, object]]:
     """`meta` for each piece of `body`, without `said_at` where the piece alone would give a date
     that `body` does not, because the words or marks that rule it out are in another piece."""
@@ -259,24 +266,34 @@ def said_at_by_piece(meta: dict[str, object], body: str, pieces: Sequence[str]) 
     whole = {item.start for item in find_relative_dates(body, said)}
     undated = {key: value for key, value in meta.items() if key != SAID_AT_KEY}
     result: list[dict[str, object]] = []
-    cursor = 0
+    # RE-call's chunkers start each block at the next word behind the one before it or, when no blank line
+    # parts them, in an overlap that reaches that one's end. Where the memo repeats itself, several places
+    # can fit, and then a blank line proves nothing.
+    after = first_end = last_end = 0
     for piece in pieces:
-        unproven = {item.start for item in find_relative_dates(piece, said)}
-        offset = 0
-        for block in piece.split("\n\n"):
-            position = body.find(block, cursor)
-            if position < 0:
+        starts = [item.start for item in find_relative_dates(piece, said)]
+        proven = True
+        for block in _PIECE_BLOCK.finditer(piece):
+            words = block.group()
+            low = high = last_end
+            while body[high:high + 1].isspace():
+                high += 1
+            if first_end == last_end and "\n\n" in body[low:high]:
+                low = high
+            else:
+                low = max(after, first_end - len(words))
+            first, last = (find(words, low, high + len(words)) for find in (body.find, body.rfind))
+            if first < 0:
                 # The chunker rewrote the text, so the dates of its pieces cannot be checked.
                 return result + [undated] * (len(pieces) - len(result))
-            unproven -= {
-                start for start in unproven
-                if offset <= start < offset + len(block) and start - offset + position in whole
-            }
-            offset += len(block) + 2
-            cursor = position + len(block)
-        result.append(undated if unproven else meta)
-        # Pieces overlap, so the next one can start inside the last block of this one.
-        cursor = position + 1
+            inside = starts[bisect_left(starts, block.start()):bisect_left(starts, block.end())]
+            place, tried = first, 0
+            while inside and proven and place >= 0:
+                tried += 1
+                proven = tried <= _MOST_PLACES and all(start - block.start() + place in whole for start in inside)
+                place = body.find(words, place + 1, high + len(words))
+            after, first_end, last_end = first + 1, first + len(words), last + len(words)
+        result.append(meta if proven else undated)
     return result
 
 

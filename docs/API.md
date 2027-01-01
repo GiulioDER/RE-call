@@ -862,10 +862,12 @@ does not try to understand the sentence, so it also leaves out many dates a pers
 leaves a phrase alone when:
 
 - its sentence holds another sign of time: a weekday, a month, a year, "today", "last", "next", "3:30",
-  or a second phrase from the table. "We met yesterday and left last week" gets no date; "We met
-  yesterday. We left last week." gets two. The stop of "p.m." or "e.g." does not end a sentence here, so
-  the next sentence counts too: "On Monday we stopped at 5 p.m. We left yesterday." gets no date, and
-  neither does "The call is at 3:30 p.m. We shipped the parser yesterday.", where it would have been right;
+  "2nd", a word such as "hour", "day" or "week", as in "We worked one hour yesterday", or a second phrase
+  from the table. "We met yesterday and left last week" gets no date; "We met yesterday. We left last
+  week." gets two. The stop of "p.m." or "e.g." does not end a sentence here, so the next sentence
+  counts too: "On Monday we stopped at 5 p.m. We left yesterday." gets no date, and neither does
+  "The call is at 3:30 p.m. We shipped the parser yesterday.", where it would have been right;
+  more on where a sentence ends below;
 - it is in a list, and the line right above the list ends in a colon and holds such a sign, itself or in
   the rest of its sentence, as "Standup on 3 May:" over "- Ann shipped the parser yesterday" does; more
   below;
@@ -875,11 +877,11 @@ leaves a phrase alone when:
 - it is a count right after the word "or", as in "in the nineties or ten years ago", or right before it,
   also with a mark between them, as in "ten years ago, or in the nineties". This also leaves out "two days
   ago, or so he says" and "two days ago, or_total was wrong";
-- its paragraph holds a quotation mark of any kind, a backtick, an apostrophe outside a word
-  ("my parents' house"), a line that starts with `>`, or a code block, or it follows a quotation that
-  was not closed, which a lone mark such as the one in `27"` also looks like. A line indented by four
-  spaces or a tab counts as code at the start of a paragraph, after a `|` in its paragraph, and under a
-  heading, a line of digits, or a line with `<` or `>`. So does text with a wide gap, such as five
+- its paragraph holds one of the quotation marks `"`, `“`, `”`, `„`, `‟`, `«`, `»` and `‘`, a backtick, an
+  apostrophe outside a word ("my parents' house"), a line that starts with `>`, or a code block, or it
+  follows a quotation in double marks (`"` or `“`) that was not closed, which a lone mark such as the one in
+  `27"` also looks like. A line indented by four spaces or a tab counts as code at the start of a paragraph, after a `|` in its paragraph,
+  and under a heading, a line of digits, or a line with `<` or `>`. So does text with a wide gap, such as five
   spaces, after its list marker. Some indented prose is left out too, because it looks like code;
 - a block of code (opened by three or more backticks or tildes) or of quoted HTML (`<pre>`, `<code>`, `<q>`,
   `<blockquote>`) without an end stands before it, also where a sentence only names the mark or the tag, as
@@ -897,7 +899,19 @@ leaves a phrase alone when:
 - it is in a title such as "Last Week Tonight", or the passage gives its day another weekday, as in
   "We hike tomorrow. Will it be busy, since it's a Saturday?" when it is not;
 - the memo was cut into pieces for the index, and the piece alone would show a date that the whole
-  memo does not. No date is shown for that piece.
+  memo does not. No date is shown for that piece. Words that stand several times in the memo count only when
+  every place where the piece can stand shows the date, and at more than 50 such places no date is shown.
+  A chunker of your own that repeats text across a blank line, or leaves text out, can lose the dates of
+  that piece and of every later one.
+
+Where a sentence ends decides which signs of time count for a phrase. Leave a blank line after a heading:
+right under "## May notes", "The crane broke yesterday." gets no date. A sentence goes on:
+
+- past a full stop after a short name, a capitalised word of up to four letters: "We left last week with
+  Anna. We met Bob yesterday." gets no date, with "Joanna" it gets two;
+- before a small letter or a digit: "We met yesterday. 3 people left last week." gets no date;
+- past a line break, unless a blank line, a heading, or an item with "-", "*", "+" or a number and a space
+  after it starts there.
 
 A list under a line that gives its day is left alone as a whole:
 
@@ -979,6 +993,8 @@ Known limits, where a wrong date can be shown:
   (`"`) or curly (`“`) double mark to the next. A paragraph inside it that holds no mark itself gets a date when
   the quotation stands between other marks: single ones (`'Dear Bo`), `« »` or `„ “`. So it does between double
   marks when the text holds one more of them, as in `27"`, or when each paragraph repeats the mark;
+- a quotation between marks that are not named above, such as `‹ ›`, is not seen:
+  `‹I broke the crane yesterday.›` gets a date;
 - a block of code ends at the first line that begins with its mark, also when the line is indented, begins
   with `>`, or goes on after the mark. So a Markdown example that shows a block of its own is taken to end
   there, and what follows inside it can get a date. The same happens when the first line of a block holds
@@ -1014,13 +1030,14 @@ Known limits, where a wrong date can be shown:
   "Friday:", "- Cy came" and a blank line, all indented by two spaces but "Friday:" and "- Cy came";
 - a title names a day only in the forms above, so text gets a date under "## Next steps", "## Release 1.2",
   "## April plans", "## Jan" and "## Yesterday", under "1. 3 May:" and "📅 3 May:", which begin like an item,
-  and after "Friday: Bo left.", which goes on after its colon. Of a line with a colon only the last sentence
-  counts, so text gets a date after "Standup on Monday. Notes:" and, below a blank line, after "Standup on
-  Monday at 3 p.m. Notes:". Only the line with the colon is read, so text below a blank line
-  gets one too after "On 3 May we met Bo" and "and agreed:", and so does text after a blank line under the
-  list of "Standup on 3 May:". A line that ends in a full stop is a sentence and no title, so text below a
-  blank line gets a date after "3 May." alone on its line and after "Crew log, 3 May." over a line of "=". So
-  does text under a title that ends in "?" or "!" over such a line ("What did we do on 3 May?");
+  each with a blank line after it, and after "Friday: Bo left.", which goes on after its colon. Of a
+  line with a colon only the last sentence counts, so text gets a date after "Standup on Monday. Notes:" and,
+  below a blank line, after "Standup on Monday at 3 p.m. Notes:". Only the line with the colon is read, so
+  text below a blank line gets one too after "On 3 May we met Bo" and "and agreed:", and so does text after a
+  blank line under the list of "Standup on 3 May:". A line that ends in a full stop is a sentence and no
+  title, so text below a blank line gets a date after "3 May." alone on its line and after "Crew log, 3 May."
+  over a line of "=". So does text under a title that ends in "?" or "!" over such a line ("What did we do on
+  3 May?");
 - some spellings of a day in a title are not seen, so text under them gets a date: "## 20230503",
   "## 3-5-23", "## May-2023" and "***Crew, 3 May***", and beside the memo's own day "## May 10, 11",
   "## 9 or 10 May" and "## 10 May 22";
@@ -1061,7 +1078,7 @@ Known limits, where a wrong date can be shown:
   it, when a mark or another word stands between them: "It broke yesterday, or in the night before.", "She
   moved last month _or_ in the spring." and "It broke in the night or maybe yesterday." get a date, and so
   does "We left yesterday, or so I think.", where it is right;
-- a piece of a memo that was cut for the index shows these wrong dates too. Only when the piece alone would
+- a piece of a memo that was cut for the index shows these wrong dates too. When the piece alone would
   show a date that the whole memo does not, it shows no date at all.
 
 A pasted article, a mail thread, a story or a sample letter also uses these words, and its days are not

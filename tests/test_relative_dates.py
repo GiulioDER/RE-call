@@ -63,6 +63,7 @@ def _found(text: str, said: date = SAID) -> list[tuple[str, str, str, bool]]:
 def test_a_phrase_is_dated_from_the_day_it_was_said(
     phrase: str, first: str, last: str, approximate: bool
 ) -> None:
+    """`red_proofs.toml#relative-dates-count-of-days`, for "three days ago" and "10 days ago"."""
     assert _found(f"We met {phrase}, and it went well.") == [(phrase, first, last, approximate)]
 
 
@@ -513,6 +514,7 @@ def test_a_word_that_only_looks_like_a_number_does_not_matter(words: str) -> Non
     ],
 )
 def test_a_time_in_another_sentence_does_not_matter(text: str) -> None:
+    """`red_proofs.toml#relative-dates-other-sentence`, for "sentences" and "list-items"."""
     assert [item[0] for item in _found(text)] == ["yesterday"]
 
 
@@ -1407,12 +1409,50 @@ def test_a_date_that_the_memo_rules_out_is_not_taken_for_another_one() -> None:
 
 
 def test_a_piece_keeps_the_dates_that_the_whole_memo_gives() -> None:
-    body = "\n\n".join(f"We met yesterday at gate {gate}. {FILLER * 3}" for gate in range(40))
+    """`red_proofs.toml#relative-dates-cut-piece-overlap`, `red_proofs.toml#relative-dates-cut-piece-blanks`. The first
+    paragraph is cut into pieces that overlap."""
+    body = "\n\n".join([FILLER * 20, *(f"We met yesterday at gate {gate}. {FILLER * 3}" for gate in range(40))])
     meta = {SAID_AT_KEY: "2023-05-10", "type": "note"}
     pieces = chunk_text(body)
     assert len(pieces) > 3
     assert said_at_by_piece(meta, body, pieces) == [meta] * len(pieces)
     assert said_at_by_piece({"type": "note"}, body, ["We met"]) == [{"type": "note"}]
+
+
+@pytest.mark.parametrize(
+    ("overlap", "body", "dated"),
+    [
+        pytest.param(
+            80, f"{FILLER * 16}We met yesterday.\n\n    We met yesterday.\n\nThe end.",
+            [True, False], id="repeated-as-code",
+        ),
+        pytest.param(
+            0, f"{'x' * 34} {FILLER * 15}We met yesterday. We met the day before yesterday.",
+            [True, False], id="cut-without-overlap",
+        ),
+        pytest.param(
+            80, f"{FILLER * 14}It rains. We met yesterday.{' We met the day before yesterday.' * 5}",
+            [True, False], id="first-of-two-places",
+        ),
+        pytest.param(80, "\n\n  We met yesterday.\n\nWe ate.", [True], id="blank-lines-first"),
+        pytest.param(
+            80, "The `crane` broke. We met yesterday.\n\nWe met yesterday.", [True], id="no-overlap-after-a-blank-line",
+        ),
+        pytest.param(80, "We met yesterday.\n" * 80, [True, True], id="few-places"),
+        pytest.param(80, "We met yesterday.\n" * 150, [True, True, False, False], id="too-many-places"),
+    ],
+)
+def test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates(
+    overlap: int, body: str, dated: list[bool]
+) -> None:
+    """`red_proofs.toml#relative-dates-cut-piece` for the first three,
+    `red_proofs.toml#relative-dates-cut-piece-first-place` for "first-of-two-places",
+    `red_proofs.toml#relative-dates-cut-piece-blanks` for "blank-lines-first",
+    `red_proofs.toml#relative-dates-cut-piece-no-overlap` for "no-overlap-after-a-blank-line",
+    `red_proofs.toml#relative-dates-cut-piece-overlap` for "few-places" and
+    `red_proofs.toml#relative-dates-cut-piece-places` for "too-many-places"."""
+    metas = said_at_by_piece({SAID_AT_KEY: "2023-05-10"}, body, chunk_text(body, overlap=overlap))
+    assert [SAID_AT_KEY in meta for meta in metas] == dated
 
 
 def test_pieces_that_are_not_in_the_memo_get_no_said_at() -> None:
