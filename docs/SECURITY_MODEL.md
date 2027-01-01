@@ -173,8 +173,10 @@ neither a label nor such a shape stays readable, as does a documented example su
 
 The rule reads the usual form of the tokens and keys named above. A token with other text attached to it
 or that looks like an example, a signed token in a less common form, and a private key in a format other
-than PEM can stay readable. The check before an upload reads fewer spellings than this rule, so a file
-can pass it with a token that this rule would hide.
+than PEM can stay readable. The check before a hosted sync upload uses the same token recognition rules,
+including for tokens wrapped in Markdown underscores. It withholds the file and reports the rule and
+line number. The indexed `secret` rule also hides credential assignments and authorization values that
+the upload check does not screen.
 
 The rule does not recognize every credential name. It reads the name, not the meaning of the value: a
 setting whose name ends in a word such as `token` or `secret` can be hidden, name and value, although it
