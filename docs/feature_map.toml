@@ -1033,3 +1033,19 @@ modules = ["recall/task_decisions.py", "recall_mcp/server_task_decisions.py"]
 tests = ["tests/test_task_decisions.py", "tests/test_task_decisions_tool.py"]
 docs = ["docs/API.md"]
 change = ["docs/verify/task-decisions.md", "docs/SECURITY_MODEL.md", "tests/fixtures/mcp_task_decisions_tool_schema.json"]
+
+[[feature]]
+id = "team-decisions"
+area = "Memory truth"
+name = "Reviewed team decisions"
+summary = "Stage scoped decision revisions, review exact content through OIDC, and serve only the certified approved inventory for a PostgreSQL project."
+kind = "command-and-tool"
+verify = "docs/verify/team-decisions.md"
+cli = ["team"]
+mcp = ["recall_team_decision"]
+modules = ["recall/team_decisions.py", "recall/application/team_generation.py", "recall/cli_commands/team_cmd.py",
+    "recall_mcp/server_team.py"]
+tests = ["tests/test_team_decisions.py"]
+docs = ["docs/API.md", "docs/MIGRATIONS.md", "docs/TEAM_DECISIONS.md"]
+change = ["docs/verify/team-decisions.md", "recall/migrations/sql/0049_team_decisions.sql",
+    "recall/generations.py", "recall/generation_reader.py"]

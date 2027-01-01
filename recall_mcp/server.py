@@ -43,6 +43,7 @@ from recall_mcp.auth import (
     SCOPE_FACT_WRITE,
     SCOPE_READ,
     SCOPE_WRITE,
+    SCOPE_TEAM_REVIEW,
     AuthConfigError,
     authorize,
 )
@@ -225,6 +226,7 @@ async def _durable_replay(
 #: is metered the moment it declares a scope — there is no separate table to remember to update,
 #: and an unmetered tool would be one that also skipped authorisation.
 _SCOPE_BUDGETS = {
+    SCOPE_TEAM_REVIEW: "admin",
     SCOPE_READ: "read",
     SCOPE_WRITE: "write",
     SCOPE_FACT_WRITE: "write",
@@ -507,6 +509,13 @@ async def _require(
     # StoreRegistry.get holds a process-wide lock across synchronous PostgreSQL work (a
     # control-plane route refresh, a lazy tenant's store open), so it runs in a worker.
     store = await _to_thread(lambda: registry.get(tenant))
+    from recall_mcp.server_team import team_enabled
+
+    if team_enabled(_runtime_env_for(state)):
+        from recall.generation_store import GenerationStore
+
+        if not isinstance(store, GenerationStore) or not await _to_thread(store.team_decisions_enabled):
+            raise PermissionError("this tenant does not serve a reviewed decision project")
     if scope != SCOPE_READ and idempotency_key:
         durable = await _durable_replay(
             store, idempotency_key, idempotency_operation, idempotency_fingerprint
@@ -569,7 +578,13 @@ def _served_tool_surface(
     opt_in_off: frozenset[str],
 ) -> frozenset[str]:
     """The tools this server registers: the configured surface less every tool it cannot serve."""
+    from recall_mcp.server_team import TEAM_SURFACE, TEAM_TOOL, team_enabled
+
     surface = resolve_tool_surface(runtime_env)
+    if team_enabled(runtime_env):
+        surface = surface & TEAM_SURFACE
+    else:
+        surface = surface - {TEAM_TOOL}
     if is_lite_dsn(serving_dsn):
         surface = surface - LITE_UNSERVED_TOOLS
     else:
@@ -602,6 +617,9 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     verifier, auth_settings, token_registry = build_auth(
         runtime_settings.transport, env=runtime_env
     )
+    from recall_mcp.server_team import TEAM_TOOL, register_team_tools, validate_team_profile
+
+    validate_team_profile(runtime_settings, verifier)
     health = HealthController()
     mcp = MCPServer(
         "recall_mcp",
@@ -643,6 +661,8 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     _register_assistant_tools(registrar, deps, held)
     if TASK_DECISIONS_TOOL in surface:
         _register_task_decision_tools(held, deps, activate_task_decisions(runtime_env))
+    if TEAM_TOOL in surface:
+        register_team_tools(registrar, deps)
     return mcp
 
 

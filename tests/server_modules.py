@@ -30,6 +30,7 @@ SERVER_MODULES = (
     "recall_mcp.server_memory_admin",
     "recall_mcp.server_caller_model",
     "recall_mcp.server_task_decisions",
+    "recall_mcp.server_team",
     "recall_mcp.server_assistant",
 )
 

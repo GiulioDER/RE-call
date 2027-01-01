@@ -452,7 +452,12 @@ def _open_serving_backend(
     embedder_name = config.embedder_name
     clock_installed = False
     try:
+        from recall.embeddings import embedder_is_hosted
+        from recall_mcp.server_team import team_enabled
+
         embedder = make_embedder(embedder_name, env=runtime_env)
+        if team_enabled(runtime_env) and embedder_is_hosted(embedder):
+            raise RuntimeError("reviewed decision projects require a local embedding backend")
         answer_provider = resolve_answer_provider(runtime_env)
         answer_profile = resolve_answer_profile(runtime_env)
         proof_provider = resolve_proof_provider(runtime_env)
@@ -709,6 +714,8 @@ def _assemble_runtime_state(
             active_generation = active_generation_reader()
         except Exception:  # BROAD-CATCH: fail-closed, readiness reports missing generation
             _log.warning("no active generation is available during startup")
+    from recall_mcp.server_team import team_enabled
+
     runtime_state: dict[str, object] = {
         "store": store,
         "stores": registry,
@@ -726,6 +733,7 @@ def _assemble_runtime_state(
         # `RECALL_ENV` are two chances to disagree, and the whole defect was a disagreement
         # about which store was in play.
         "generation_mode": generation_mode,
+        "team_decision_review_profile": team_enabled(config.runtime_env),
         "limiter": limiter,
         "translation_provider": translation_provider,
         "shadow_embedders": {},

@@ -12,6 +12,20 @@ _log = get_logger("ops.health")
 _STARTING_READINESS = {"status": "starting", "database": "not_checked"}
 
 
+def _generation_readiness(probe: object, *, review_profile: bool) -> str:
+    if review_profile:
+        project_enabled = getattr(probe, "team_decisions_enabled", None)
+        if not callable(project_enabled) or not project_enabled():
+            return "unconfigured"
+        generation_available = getattr(probe, "has_active_generation", None)
+        if not callable(generation_available):
+            return "failed"
+        # Review must be reachable to create or recover the first readable generation.
+        return "ok" if generation_available() else "review_only"
+    read_active = getattr(probe, "active_generation_id", None)
+    return "ok" if callable(read_active) and read_active() else "failed"
+
+
 @dataclass(frozen=True)
 class _ReadinessObservation:
     order: int
@@ -106,9 +120,12 @@ class HealthController:
                     checks["rls"] = "failed"
                     failures.append(f"rls:{index}")
                 if state.get("generation_mode"):
-                    active_generation_reader = getattr(probe, "active_generation_id", None)
-                    if not callable(active_generation_reader) or not active_generation_reader():
-                        checks["active_generation"] = "failed"
+                    review_profile = state.get("team_decision_review_profile") is True
+                    status = _generation_readiness(probe, review_profile=review_profile)
+                    if status == "review_only":
+                        checks.setdefault("active_generation", status)
+                    elif status != "ok":
+                        checks["active_generation"] = status
                         failures.append(f"active_generation:{index}")
             # /readyz is unauthenticated, so expose only the bounded probe count. The configured
             # tenant inventory remains in startup logs and runtime state, not a public endpoint.

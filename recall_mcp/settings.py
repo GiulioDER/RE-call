@@ -241,6 +241,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_REASONING_ANSWER_REVISION", "Answer provider", "answer provider revision", "unpinned"),
     EnvironmentSpec("RECALL_ANSWERABILITY_JUDGE", "Answerability judge", "send cited passages to OpenRouter for a judge's query_support verdict; needs OPENROUTER_API_KEY", "0"),
     EnvironmentSpec("RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN", "Answerability judge", "judge call budget", f"{DEFAULT_JUDGE_CALLS_PER_MIN:g}"),
+    EnvironmentSpec("RECALL_TEAM_DECISIONS", "Team decisions", "serve a reviewed PostgreSQL project through strict subject-bound OIDC HTTP", "0"),
     EnvironmentSpec("RECALL_TASK_DECISIONS", "Task decisions", "experimental: serve recall_task_decisions, which sends the task and whole cited sources to OpenRouter; needs OPENROUTER_API_KEY", "0"),
     EnvironmentSpec("RECALL_TASK_DECISIONS_MAX_CALLS_PER_MIN", "Task decisions", "task decision call budget", f"{DEFAULT_TASK_DECISIONS_CALLS_PER_MIN:g}"),
     EnvironmentSpec("RECALL_REASONING_PROOF_ENABLED", "Proof provider", "enable evidence proof mode", "0"),

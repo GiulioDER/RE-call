@@ -38,6 +38,9 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         help="also grant the enterprise control-plane tables and their sequence",
     )
     p_schema_grants.add_argument(
+        "--team-decisions", action="store_true", help="print extra grants for the team decision server",
+    )
+    p_schema_grants.add_argument(
         "--controller",
         action="store_true",
         help="print least-privilege grants for the isolated fact controller role",
@@ -58,10 +61,16 @@ def _cmd_schema(args: argparse.Namespace) -> None:
     if args.schema_cmd == "grants":
         # Prints SQL for an operator to run as the object owner; touches no database, so
         # it needs neither a DSN nor an embedder.
-        from recall.schema import controller_grants, serving_grants
+        from recall.schema import controller_grants, serving_grants, team_decision_grants
 
         if args.controller and (args.enterprise or args.strict):
             raise SystemExit("--controller cannot be combined with --enterprise or --strict")
+        if args.team_decisions:
+            if args.controller or args.enterprise or args.strict:
+                raise SystemExit("--team-decisions prints extra grants and must be run separately")
+            for statement in team_decision_grants(args.role):
+                print(statement)
+            return
         statements = (
             controller_grants(args.role)
             if args.controller

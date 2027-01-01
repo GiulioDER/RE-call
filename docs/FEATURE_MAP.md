@@ -138,6 +138,7 @@ flowchart LR
     f_fact_observations["Fact observations and probes"]
     f_source_status["Exact source status"]
     f_supersession_approval["Approval of agent-written supersession"]
+    f_team_decisions["Reviewed team decisions"]
   end
   subgraph a_5["Surfaces"]
     f_mcp_server["MCP server"]
@@ -211,6 +212,8 @@ flowchart LR
   s_cli --> f_supersession_approval
   s_mcp --> f_supersession_approval
   s_mcp --> f_task_decisions
+  s_cli --> f_team_decisions
+  s_mcp --> f_team_decisions
 ```
 
 ## Index
@@ -265,6 +268,7 @@ flowchart LR
 | [Exact source status](#source-status) | tool | Memory truth | `recall_source_status` |
 | [Approval of agent-written supersession](#supersession-approval) | command-and-tool | Memory truth | `recall supersession`, `recall_approve_supersession` |
 | [Task decisions](#task-decisions) | tool | Read path | `recall_task_decisions` |
+| [Reviewed team decisions](#team-decisions) | command-and-tool | Memory truth | `recall team`, `recall_team_decision` |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -873,3 +877,16 @@ Experimental, opt-in: retrieve trusted memory for a task and ask a hosted model 
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/task-decisions.md`](../docs/verify/task-decisions.md)
 - **Change also:** the tool recipe, and `docs/verify/task-decisions.md`, `docs/SECURITY_MODEL.md`, `tests/fixtures/mcp_task_decisions_tool_schema.json`
+
+<a id="team-decisions"></a>
+## Reviewed team decisions
+
+Stage scoped decision revisions, review exact content through OIDC, and serve only the certified approved inventory for a PostgreSQL project.
+
+- **Kind:** command-and-tool
+- **Entry points:** `recall team`, `recall_team_decision`
+- **Files:** `recall/team_decisions.py`, `recall/application/team_generation.py`, `recall/cli_commands/team_cmd.py`, `recall_mcp/server_team.py`
+- **Tests:** `tests/test_team_decisions.py`
+- **Docs:** `docs/API.md`, `docs/MIGRATIONS.md`, `docs/TEAM_DECISIONS.md`
+- **Verify:** [`docs/verify/team-decisions.md`](../docs/verify/team-decisions.md)
+- **Change also:** the command-and-tool recipe, and `docs/verify/team-decisions.md`, `recall/migrations/sql/0049_team_decisions.sql`, `recall/generations.py`, `recall/generation_reader.py`

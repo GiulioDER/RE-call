@@ -24,6 +24,7 @@ notes](PRODUCTION.md#upgrade-to-0192).
 | [INSTALLATION.md](INSTALLATION.md) | Local SQLite and PostgreSQL installation, the wizard, headless provisioning, and integrations. |
 | [LITE.md](LITE.md) | Lite installation, client wiring, automatic refresh, software updates, backups, and troubleshooting. |
 | [API.md](API.md) | Supported Python, CLI, and MCP surface. |
+| [Reviewed team decisions](TEAM_DECISIONS.md) | Set up a reviewed PostgreSQL project and publish its approved decision inventory. |
 | [MEMO_CORRECTIONS.md](MEMO_CORRECTIONS.md) | Assistant memo correction preconditions, retry identities, receipts and compatibility. |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | Versioning, API and wire contracts, schema upgrades, and release evidence. |
 | [REPOSITORY_MAP.md](REPOSITORY_MAP.md) | Product, evidence, benchmark support, and archive boundaries. |
