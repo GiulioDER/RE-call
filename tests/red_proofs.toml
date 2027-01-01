@@ -15277,6 +15277,17 @@ tests = ["tests/test_generation_store_row_scope.py::test_generation_approval_ref
 recorded = "2026-12-23"
 
 [[proof]]
+id = "generation-supersession-build-holds-an-unstamped-declaration"
+label = "a build holds an unchanged upload that was in effect before approvals existed"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._staged_approval_stamps"
+find = "                if timestamp is None or (source, revision,"
+replace = "                if timestamp is not None and (source, revision,"
+tests = ["tests/test_supersession_hold.py::test_an_upload_from_before_the_hold_stays_in_effect_until_it_is_edited"]
+db = true
+recorded = "2027-01-01"
+
+[[proof]]
 id = "generation-supersession-build-inherits-an-edited-approval"
 label = "a build gives an edited upload the approval of an earlier revision"
 target = "recall/generation_validation.py"
@@ -15284,6 +15295,17 @@ symbol = "GenerationValidationMixin._hold_staged_supersession"
 find = "                stamps = approvals.get((source, str(metadata.get(\"content_hash\") or \"\")), {})"
 replace = "                stamps = next((value for (approved_source, _revision), value in approvals.items()\n                               if approved_source == source), {})"
 tests = ["tests/test_supersession_hold.py::test_a_changed_upload_needs_fresh_approval[before_build]"]
+db = true
+recorded = "2027-01-01"
+
+[[proof]]
+id = "generation-supersession-build-reads-only-the-latest-approval"
+label = "a build drops a live approval when a later event approved the same revision"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._staged_approval_stamps"
+find = "self._supersession_approval_events(conn, sources, 0)"
+replace = "self._supersession_approvals_since_hold(conn, sources, 0).values()"
+tests = ["tests/test_supersession_hold.py::test_a_rebuild_accepts_an_earlier_approval_of_the_same_revision"]
 db = true
 recorded = "2027-01-01"
 

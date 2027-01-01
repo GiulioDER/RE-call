@@ -344,10 +344,18 @@ class GenerationValidationMixin:
     def _supersession_approvals_since_hold(
         self, conn: psycopg.Connection, sources: Sequence[str], hold_revision: object,
     ) -> dict[tuple[str, str | None, tuple[str, ...]], tuple[HeldSupersession, datetime]]:
+        return {
+            (claim.source, claim.revision, claim.targets): (claim, approved_at)
+            for claim, approved_at in self._supersession_approval_events(conn, sources, hold_revision)
+        }
+
+    def _supersession_approval_events(
+        self, conn: psycopg.Connection, sources: Sequence[str], hold_revision: object,
+    ) -> list[tuple[HeldSupersession, datetime]]:
         # A build produced before the watermark was added can still use current standing.
         if type(hold_revision) is not int or hold_revision < 0:
-            return {}
-        approved: dict[tuple[str, str | None, tuple[str, ...]], tuple[HeldSupersession, datetime]] = {}
+            return []
+        approved: list[tuple[HeldSupersession, datetime]] = []
         for source, file, revision, targets, approved_at in conn.execute(
             "SELECT source_uri, payload->>'file', payload->>'revision', payload->'targets', created_at "
             "FROM recall_audit_events WHERE tenant_id = %s AND event_type = %s "
@@ -359,8 +367,7 @@ class GenerationValidationMixin:
             (self.tenant_id, APPROVED_EVENT, list(sources), hold_revision),
         ).fetchall():
             if isinstance(targets, list) and all(isinstance(target, str) for target in targets):
-                claim = HeldSupersession(source, file, tuple(targets), revision)
-                approved[(claim.source, claim.revision, claim.targets)] = (claim, approved_at)
+                approved.append((HeldSupersession(source, file, tuple(targets), revision), approved_at))
         return approved
 
     def validate(self, generation_id: str) -> ValidationResult:
@@ -390,23 +397,26 @@ class GenerationValidationMixin:
 
     def _staged_approval_stamps(
         self, conn: psycopg.Connection, sources: Sequence[str],
-    ) -> dict[tuple[str, str], dict[str, datetime]]:
-        # A live stamp ends with its holding cycle. The audit event ties that stamp to the
-        # reviewed bytes, including when a previous release copied the stamp to edited text.
+    ) -> dict[tuple[str, str], dict[str, datetime | None]]:
+        # A live stamp ends with its holding cycle. Its audit event ties it to the reviewed bytes,
+        # including when a previous release copied the stamp to edited text. A declaration in effect
+        # with no stamp was indexed before the hold and stays in effect for the same bytes.
         audited = {
             (claim.source, claim.revision, reference_path_key(target), timestamp)
-            for claim, timestamp in self._supersession_approvals_since_hold(conn, sources, 0).values()
+            for claim, timestamp in self._supersession_approval_events(conn, sources, 0)
             for target in claim.targets
         }
-        stamps: defaultdict[tuple[str, str], dict[str, datetime]] = defaultdict(dict)
+        stamps: defaultdict[tuple[str, str], dict[str, datetime | None]] = defaultdict(dict)
         for source, metadata in self._reviewable_supersession_rows(conn, sources):
             revision = metadata.get("content_hash")
             if not isinstance(revision, str) or not revision:
                 continue
+            found = stamps[source, revision]
             for target in chunk_supersedes_targets(metadata):
                 timestamp = supersession_approval_time(metadata, target)
-                if timestamp is not None and (source, revision, reference_path_key(target), timestamp) in audited:
-                    stamps[source, revision][target] = timestamp
+                if timestamp is None or (source, revision, reference_path_key(target), timestamp) in audited:
+                    prior = found.get(target, timestamp)
+                    found[target] = min(prior, timestamp) if prior is not None and timestamp is not None else None
         return dict(stamps)
 
     def _hold_staged_supersession(self, generation_id: str) -> int:
@@ -437,7 +447,9 @@ class GenerationValidationMixin:
             for chunk_id, source, metadata in staged:
                 before = dict(metadata)
                 stamps = approvals.get((source, str(metadata.get("content_hash") or "")), {})
-                standing = SupersessionStanding(effective=tuple(stamps), approved_at=tuple(stamps.items()))
+                standing = SupersessionStanding(effective=tuple(stamps), approved_at=tuple(
+                    (target, when) for target, when in stamps.items() if when is not None
+                ))
                 hold_unapproved(metadata, standing, hold_new=True)
                 if metadata != before:
                     conn.execute(

@@ -925,6 +925,80 @@ def test_a_declaration_only_a_retired_generation_holds_cannot_be_approved(
 
 
 @requires_db
+def test_an_upload_from_before_the_hold_stays_in_effect_until_it_is_edited(
+    staged_generation_upload: tuple[str, Callable[..., None]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H3 for a build made before the hold, which left neither an approval time nor an audit event.
+    red_proofs.toml#generation-supersession-build-holds-an-unstamped-declaration"""
+    from recall.generation_store import GenerationStore
+    from recall.generations import GenerationManager
+    from recall.supersession_records import pg_record_revision
+
+    tenant, upload = staged_generation_upload
+
+    def build_without_a_hold(manager: GenerationManager, generation_id: str) -> int:
+        with manager._connect() as conn:
+            return pg_record_revision(conn, manager.tenant_id)
+
+    def retired() -> dict[str, str]:
+        with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+            return {Path(old).name: Path(new).name for old, new in _state(serving)[0].items()}
+
+    with monkeypatch.context() as earlier_release:
+        earlier_release.setattr(GenerationManager, "_hold_staged_supersession", build_without_a_hold)
+        upload(old=OLD, new=NEW)
+    assert retired() == IN_EFFECT[0]
+
+    upload(other="The cafeteria opens at eight.\n")
+    assert retired() == IN_EFFECT[0], "an unrelated upload held a declaration from before the hold"
+
+    upload(new=NEW.replace("5402", "5403"))
+    assert retired() == {}, "an edit kept a declaration no person approved"
+
+
+@requires_db
+def test_a_rebuild_accepts_an_earlier_approval_of_the_same_revision(
+    staged_generation_upload: tuple[str, Callable[..., None]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rollback can serve the first of two approvals of one revision, when only the second is the
+    latest event. red_proofs.toml#generation-supersession-build-reads-only-the-latest-approval"""
+    from recall.generation_store import GenerationStore
+    from recall.generations import GenerationManager
+
+    tenant, upload = staged_generation_upload
+    approved: list[HeldSupersession] = []
+
+    def approve_what_is_held() -> None:
+        with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+            (claim,) = serving.held_supersessions()
+            serving.approve_supersession(claim, approved_by="a person")
+        approved.append(claim)
+
+    def fail_after_approval(_manager: GenerationManager, _generation_id: str, *, unsafe_development: bool) -> None:
+        approve_what_is_held()
+        raise RuntimeError("promotion stopped")
+
+    upload(old=OLD, new=NEW)
+    approve_what_is_held()
+    upload(new="The billing port is 5402.\n")
+    with monkeypatch.context() as stopped:
+        stopped.setattr(GenerationManager, "promote", fail_after_approval)
+        with pytest.raises(RuntimeError, match="promotion stopped"):
+            upload(new=NEW)
+    first, second = approved
+    assert first == second
+    GenerationManager(TEST_DSN, tenant).rollback(provisional_reason="restore the first approved generation")
+
+    upload(other="The cafeteria opens at eight.\n")
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        effective, held = _state(serving)
+    assert {Path(old).name: Path(new).name for old, new in effective.items()} == IN_EFFECT[0], (
+        "the build ignored the approval the served generation carries"
+    )
+    assert not held
+
+
+@requires_db
 @pytest.mark.parametrize("phase", ["before_build", "validating", "ready"])
 def test_a_changed_upload_needs_fresh_approval(
     staged_generation_upload: tuple[str, Callable[..., None]], monkeypatch: pytest.MonkeyPatch, phase: str,

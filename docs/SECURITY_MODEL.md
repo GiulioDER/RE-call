@@ -396,7 +396,11 @@ receives the CLI guidance. The rules:
 - A declaration already in effect for a source stays in effect when a tool indexes that source
   again. A reference the new text adds is held. On PostgreSQL v1 generation stores, a staged
   upload inherits approval only for the reviewed content revision. A build holds an edited
-  revision's declaration even if its targets stayed the same.
+  revision's declaration even if its targets stayed the same, so any edit, however small, makes the
+  memory it had replaced current again until a person approves the new revision. Putting the approved
+  text back after an edit, or uploading it again after its staged file was removed, also needs a new
+  approval. An upload's declaration indexed before the hold existed has no approval time and stays in
+  effect while its text is unchanged.
 - A held declaration stays held through later writes to the same index, a folder refresh or
   `recall index` included, while the note keeps its absolute path and every indexed version of it
   still makes the declaration. Outside `uploads/<tenant>/`, a folder refresh or `recall index` can

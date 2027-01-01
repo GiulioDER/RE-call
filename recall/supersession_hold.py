@@ -7,7 +7,10 @@ effect (owner decision, 2026-12-23; the case is GiulioDER/RE-call issue 882).
 
 The rule for each reference a source declares (`hold_unapproved`), in order:
 
-- it is in effect for that source already: it stays in effect, whichever channel writes the source;
+- it is in effect for that source already: it stays in effect, whichever channel writes the source.
+  A PostgreSQL v1 generation build is narrower for an upload: only the same content revision keeps
+  it, by its approval or because it was indexed before the hold
+  (`GenerationValidationMixin._hold_staged_supersession`);
 - it is held for that source already: it stays held, whichever channel writes the source, so a
   folder refresh or `recall index` cannot release it;
 - the write is an agent's (`HOLDING_CHANNELS`), or the source lies under `uploads/<tenant>/`: held.
