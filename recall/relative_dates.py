@@ -72,11 +72,9 @@ _COUNT_CHANGED = re.compile(
     _FLAGS,
 )
 
-#: The fence that opens a block of code, or a whole block of HTML that quotes. Without its end a block
-#: runs to the end of the text.
-_BLOCK = re.compile(
-    r"(?P<fence>`{3,}|~{3,})|<(?P<tag>pre|code|blockquote|q)\b.*?(?:</(?P=tag)>|\Z)", re.DOTALL | re.IGNORECASE
-)
+#: The fence that opens a block of code, or the tag that opens a block of HTML that quotes. Without its end
+#: a block runs to the end of the text.
+_BLOCK = re.compile(r"(?P<fence>`{3,}|~{3,})|<(?P<tag>pre|code|blockquote|q)\b", re.IGNORECASE)
 #: A line break, a fence, or a fence that only spaces, tabs and `>` part from the line break before it.
 _FENCE_OR_LINE = re.compile(r"(?P<line>\n[ \t>]*)?(?P<fence>`{3,}|~{3,})|\n")
 _BLANK_LINE = re.compile(r"\n[ \t\r]*\n")
@@ -512,10 +510,20 @@ def _without_blocks(text: str) -> str:
     pieces = []
     position = 0
     while opening := _BLOCK.search(text, position):
-        end = _fence_end(text, *opening.span()) if opening["fence"] else opening.end()
+        end = _fence_end(text, *opening.span()) if opening["fence"] else _tag_end(text, opening["tag"], opening.start())
         pieces += [text[position:opening.start()], re.sub(r"[^\n]", "`", text[opening.start():end])]
         position = end
     return "".join([*pieces, text[position:]])
+
+
+def _tag_end(text: str, tag: str, start: int) -> int:
+    """The end of the block of HTML that opens at `start`, where as many `tag` are closed as were opened."""
+    depth = 0
+    for mark in re.compile(rf"<{tag}\b|</{tag}>", re.IGNORECASE).finditer(text, start):
+        depth += -1 if mark.group().startswith("</") else 1
+        if not depth:
+            return mark.end()
+    return len(text)
 
 
 def _fence_end(text: str, start: int, end: int) -> int:

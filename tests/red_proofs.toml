@@ -24080,8 +24080,8 @@ id = "relative-dates-fence-length"
 label = "a fence of 130 marks closes on itself"
 target = "recall/relative_dates.py"
 symbol = "_BLOCK"
-find = "    r\"(?P<fence>`{3,}|~{3,})|<(?P<tag>"
-replace = "    r\"(?P<fence>`{3,64}|~{3,64})|<(?P<tag>"
+find = "_BLOCK = re.compile(r\"(?P<fence>`{3,}|~{3,})|<(?P<tag>"
+replace = "_BLOCK = re.compile(r\"(?P<fence>`{3,64}|~{3,64})|<(?P<tag>"
 tests = [
     "tests/test_relative_dates.py::test_a_long_fence_holds_its_blank_lines[backticks]",
     "tests/test_relative_dates.py::test_a_long_fence_holds_its_blank_lines[tildes]",
@@ -24181,7 +24181,7 @@ id = "relative-dates-fence-time"
 label = "finding code blocks takes more than linear time"
 target = "recall/relative_dates.py"
 symbol = "_without_blocks"
-find = "        end = _fence_end(text, *opening.span()) if opening[\"fence\"] else opening.end()\n"
+find = "        end = _fence_end(text, *opening.span()) if opening[\"fence\"] else _tag_end(text, opening[\"tag\"], opening.start())\n"
 replace = "        old = r\"(?P<fence>`{3,}|~{3,})(?:[^\\n]*?(?P=fence)|.*?(?:^[ \\t>]*(?P=fence)|\\Z))\"\n        closed = re.compile(old, re.DOTALL | re.IGNORECASE | re.MULTILINE).match(text, opening.start())\n        end = closed.end() if closed else opening.end()\n"
 tests = [
     "tests/test_relative_dates.py::test_long_fences_take_no_longer_than_ordinary_text[backticks]",
@@ -24239,14 +24239,42 @@ tests = ["tests/test_relative_dates_served.py::test_search_and_evidence_give_the
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-html-depth"
+label = "a block of HTML ends at the first end tag of its kind, also at that of a block inside it"
+target = "recall/relative_dates.py"
+symbol = "_tag_end"
+find = "        if not depth:\n"
+replace = "        if mark.group().startswith(\"</\"):\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-after-an-inner-one]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-after-inner-capitals]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-named-before]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-html-depth-capitals"
+label = "an inner block of HTML is only counted when it is written in the same letters, small or capital"
+target = "recall/relative_dates.py"
+symbol = "_tag_end"
+find = '</{tag}>", re.IGNORECASE)'
+replace = '</{tag}>")'
+tests = ["tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-after-inner-capitals]"]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "relative-dates-html-end"
 label = "a closed block of HTML runs to the end of the text"
 target = "recall/relative_dates.py"
-symbol = "_without_blocks"
-find = " if opening[\"fence\"] else opening.end()"
-replace = ""
-tests = ["tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html]"]
-recorded = "2026-12-31"
+symbol = "_tag_end"
+find = "            return mark.end()\n"
+replace = "            return len(text)\n"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html-nested]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html-twice]",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "relative-dates-indented-code"

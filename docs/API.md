@@ -880,12 +880,14 @@ leaves a phrase alone when:
 - its paragraph holds one of the quotation marks `"`, `“`, `”`, `„`, `‟`, `«`, `»` and `‘`, a backtick, an
   apostrophe outside a word ("my parents' house"), a line that starts with `>`, or a code block, or it
   follows a quotation in double marks (`"` or `“`) that was not closed, which a lone mark such as the one in
-  `27"` also looks like. A line indented by four spaces or a tab counts as code at the start of a paragraph, after a `|` in its paragraph,
-  and under a heading, a line of digits, or a line with `<` or `>`. So does text with a wide gap, such as five
-  spaces, after its list marker. Some indented prose is left out too, because it looks like code;
+  `27"` also looks like. A line indented by four spaces or a tab counts as code at the start of a paragraph,
+  after a `|` in its paragraph, and under a heading, a line of digits, or a line with `<` or `>`. So does text
+  with a wide gap, such as five spaces, after its list marker. Some indented prose is left out too, because it
+  looks like code;
 - a block of code (opened by three or more backticks or tildes) or of quoted HTML (`<pre>`, `<code>`, `<q>`,
   `<blockquote>`) without an end stands before it, also where a sentence only names the mark or the tag, as
-  in "Use the `<code>` tag.". A later block can end it, see the known limits below;
+  in "Use the `<code>` tag.": no date is shown after that sentence, unless an end tag without its opening tag
+  follows. A later block of code can end a mark, see the known limits below;
 - people read it two ways: "next Friday", "this week", "a few days ago", "last week" said on a Sunday,
   and "last Monday" said after that week's Monday;
 - a word such as "the", "my", "one", "a" or "very" stands right before "last", where "last" can mean
@@ -901,17 +903,17 @@ leaves a phrase alone when:
 - the memo was cut into pieces for the index, and the piece alone would show a date that the whole
   memo does not. No date is shown for that piece. Words that stand several times in the memo count only when
   every place where the piece can stand shows the date, and at more than 50 such places no date is shown.
-  A chunker of your own that repeats text across a blank line, or leaves text out, can lose the dates of
-  that piece and of every later one.
+  A chunker of your own that repeats text across a blank line, or that changes or leaves out text, can lose
+  the dates of that piece and of every later one.
 
 Where a sentence ends decides which signs of time count for a phrase. Leave a blank line after a heading:
 right under "## May notes", "The crane broke yesterday." gets no date. A sentence goes on:
 
-- past a full stop after a short name, a capitalised word of up to four letters: "We left last week with
-  Anna. We met Bob yesterday." gets no date, with "Joanna" it gets two;
+- past a full stop after a short name, a capital and up to three small letters from a to z: "We left last
+  week with Anna. We met Bob yesterday." gets no date, with "Joanna" or "IBM" it gets two;
 - before a small letter or a digit: "We met yesterday. 3 people left last week." gets no date;
-- past a line break, unless a blank line, a heading, or an item with "-", "*", "+" or a number and a space
-  after it starts there.
+- past a line break, unless a blank line, a heading, or an item starts there: "-", "*", "+" or a number such
+  as "1." or "1)", with a space after it.
 
 A list under a line that gives its day is left alone as a whole:
 
@@ -998,13 +1000,14 @@ Known limits, where a wrong date can be shown:
 - a block of code ends at the first line that begins with its mark, also when the line is indented, begins
   with `>`, or goes on after the mark. So a Markdown example that shows a block of its own is taken to end
   there, and what follows inside it can get a date. The same happens when the first line of a block holds
-  the mark twice, and when a block of quoted HTML holds another one of the same kind. A mark or a tag that a
-  sentence only names, or a block without an end, can also take its end from a later block. A mark that is
-  not repeated on its own line ends at the next line that begins with it, such as the first line of a real
-  block of code. The text of that block, and of later blocks with the same mark, can then get a date. A tag
-  ends at the next end tag of its kind. When that one stands inside a block of another kind, such as a
-  `<blockquote>` that holds `<code>make</code>`, the rest of that block can get a date, and when it is a
-  block of code, so can the text of later blocks with the same mark;
+  the mark twice. A mark that a sentence only names, or a block of code without an end, can also take its end
+  from a later block: a mark that is not repeated on its own line ends at the next line that begins with it,
+  such as the first line of a real block of code. The text of that block, and of later blocks with the same
+  mark, can then get a date;
+- a block of quoted HTML ends where as many tags of its kind are closed as were opened. An end tag without
+  its opening tag, such as a `</q>` that a sentence only names, ends it too early, and the rest of the
+  quotation can get a date. When that end tag stands in a block of code, so can the rest of that block and the
+  text of later blocks with the same mark;
 - where no title names another day, a day above a list counts only in the line right above it, or in the rest
   of that line's sentence, and only when the line ends in a colon. "- Ann shipped it yesterday" gets a date
   under "Notes from Friday's standup", and also when "Bo took the notes." stands after a blank line between

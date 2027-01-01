@@ -970,6 +970,12 @@ def test_a_quotation_goes_on_into_the_next_paragraph(text: str) -> None:
         pytest.param(
             "<blockquote>\n\n<blockquote>\n\nI arrived yesterday.\n\n</blockquote>\n\n</blockquote>", id="html-nested"
         ),
+        pytest.param(
+            "<blockquote>\n<blockquote>\na\n</blockquote>\n\nI arrived yesterday.\n\n</blockquote>",
+            id="html-after-an-inner-one",
+        ),
+        pytest.param("<q>a <Q>b</q>\n\nrun yesterday\n\n</q>", id="html-after-inner-capitals"),
+        pytest.param("Use the <q> tag.\n\n<q>a</q>\n\nrun yesterday", id="html-named-before"),
     ],
 )
 def test_a_block_of_code_or_quoted_html_is_left_alone(text: str) -> None:
@@ -977,7 +983,9 @@ def test_a_block_of_code_or_quoted_html_is_left_alone(text: str) -> None:
     `red_proofs.toml#relative-dates-fence-character`,
     `red_proofs.toml#relative-dates-fence-inside-line`,
     `red_proofs.toml#relative-dates-fence-rest`,
-    `red_proofs.toml#relative-dates-fence-shorter`."""
+    `red_proofs.toml#relative-dates-fence-shorter`,
+    `red_proofs.toml#relative-dates-html-depth`,
+    `red_proofs.toml#relative-dates-html-depth-capitals`."""
     assert _found(text) == []
 
 
@@ -997,6 +1005,8 @@ def test_a_block_of_code_or_quoted_html_is_left_alone(text: str) -> None:
         pytest.param(f"{'`' * 130}\na\n{'`' * 130}\n\nWe met yesterday.", id="long-backticks"),
         pytest.param(f"{'~' * 130}\na\n{'~' * 130}\n\nWe ran.\n\nyesterday we met.", id="long-tildes"),
         pytest.param("<pre>a</pre>\n\nWe met yesterday.", id="html"),
+        pytest.param("<q>a <q>b</q></q>\n\nWe met yesterday.", id="html-nested"),
+        pytest.param("<q>a</q> <q>b</q>\n\nWe met yesterday.", id="html-twice"),
     ],
 )
 def test_text_after_a_closed_block_is_dated(text: str) -> None:
