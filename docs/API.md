@@ -1020,8 +1020,11 @@ memo, by its id.
   address was erased, for as long as a build that lists the address is kept. Use the memo's id or its own path.
 - **What a refusal says.** An MCP client may show only a general tool error in place of the refusal. A refused
   call has erased nothing, and a call that failed as incomplete may have erased part; from a general error the
-  two look the same. The reason is in the server's log. Repeat a call that failed as incomplete, with a new
-  `idempotency_key` if you sent one. Each memo of a call waits for the erasure lock by itself, so when a call
+  two look the same. The reason is in the server's log. It gives each address as it is stored, ready for
+  `recall forget`, except one with a line break or another character that has no visible form, or with both kinds
+  of quotes. Such an address is written with an escape like `\n` and cannot be typed as shown: that text can be the
+  address of another memory. Repeat a call that failed as incomplete, with a new `idempotency_key` if you sent
+  one. Each memo of a call waits for the erasure lock by itself, so when a call
   that names several memos ends with `erasure_lock_busy`, the earlier ones can be gone, though the error says
   that nothing was deleted: repeat that call too.
   `recall_inventory` does not prove that an erasure finished: it shows no fact values and no files, and on a

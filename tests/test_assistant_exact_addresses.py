@@ -19,6 +19,7 @@
   memory that only shares the memo's name does not refuse it once the memo's file is gone. A short one is answered as
   the memo's short name is: such a memory refuses it until the memo has neither a file nor a row.
 - A10 the address of the memo that a refusal prints is one `recall forget` takes as printed, and it erases the memo alone.
+  So is each other address it lists, for that memory, unless it holds a character that is printed as an escape.
 """
 
 from __future__ import annotations
@@ -468,7 +469,7 @@ def _forget_in_a_terminal(memory: Memory, monkeypatch: pytest.MonkeyPatch, addre
 
 
 @ALL
-def test_every_address_a_refusal_prints_can_be_typed_as_it_stands(
+def test_an_address_with_a_backslash_that_a_refusal_prints_is_the_stored_one(
     memory: Memory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A10 for addresses that hold a backslash: of a Windows path, of a network share, and one or two in a folder's name.

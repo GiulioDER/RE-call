@@ -226,7 +226,7 @@ def _on_disk(memo: Path) -> bool:
 
 def _names_each(refusal: str, memo: Path, other: str) -> bool:
     return refusal.startswith("RAISED ErasureRequestInvalid") and all(
-        part in refusal for part in ("is ambiguous", repr(str(memo)), repr(other), "`recall forget`")
+        part in refusal for part in ("is ambiguous", f"'{memo}'", f"'{other}'", "`recall forget`")
     )
 
 
@@ -453,7 +453,7 @@ def test_a_generation_tells_the_two_apart(
         for name in ("pref-0001", "pref-0001.md"):
             refusal = call(tool, sources=[name])
             assert _names_each(refusal, memo, other), f"the name two memories have was not refused: {refusal}"
-            assert repr(memo.as_uri()) in refusal, f"the memo's own stored address is not listed: {refusal}"
+            assert f"'{memo.as_uri()}'" in refusal, f"the memo's own stored address is not listed: {refusal}"
         assert (store.count(), memo.exists()) == (rows, True), "a refused erasure wrote something"
 
         absent = json.loads(call(tool, sources=["pref-0002.md"]))
@@ -761,7 +761,8 @@ def test_the_refusal_says_how_to_look_and_when_the_memo_is_gone(
     advice = _tool(store)("recall_forget", sources=[key])
     assert _names_each(advice, path, stored[0]), f"the name three memories have was not refused: {advice}"
     assert (len(_texts(store, *stored)), path.exists()) == (len(stored), state != "file-gone"), advice
-    assert f"the stored memories {sorted(stored)!r}" in advice, f"not every stored address is listed: {advice}"
+    listed = ", ".join(f"'{source}'" for source in sorted(stored))
+    assert f"the stored memories [{listed}]" in advice, f"not every stored address is listed: {advice}"
     assert all(part in advice for part in (
         "Nothing was erased", "cannot tell which one is meant", "Look at each first",
         "recall_forget_memo in docs/API.md", "gone once each address that holds it is erased",

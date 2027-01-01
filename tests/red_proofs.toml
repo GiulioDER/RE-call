@@ -1538,9 +1538,9 @@ symbol = "AssistantMemos.check_memo_name"
 find = ".replace(\"\\\\\\\\\", \"\\\\\")"
 replace = ""
 tests = [
-    "tests/test_assistant_exact_addresses.py::test_every_address_a_refusal_prints_can_be_typed_as_it_stands[lite]",
-    "tests/test_assistant_exact_addresses.py::test_every_address_a_refusal_prints_can_be_typed_as_it_stands[legacy]",
-    "tests/test_assistant_exact_addresses.py::test_every_address_a_refusal_prints_can_be_typed_as_it_stands[generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_with_a_backslash_that_a_refusal_prints_is_the_stored_one[lite]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_with_a_backslash_that_a_refusal_prints_is_the_stored_one[legacy]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_with_a_backslash_that_a_refusal_prints_is_the_stored_one[generation]",
 ]
 recorded = "2027-01-01"
 
@@ -1599,9 +1599,9 @@ symbol = "AssistantMemos.check_memo_name"
 find = ".replace(\"\\\\\\\\\", \"\\\\\")"
 replace = ".replace(\"\\\\\\\\\", \"\\\\\").replace(\"\\\\n\", \"\\n\")"
 tests = [
-    "tests/test_assistant_exact_addresses.py::test_every_address_a_refusal_prints_can_be_typed_as_it_stands[lite]",
-    "tests/test_assistant_exact_addresses.py::test_every_address_a_refusal_prints_can_be_typed_as_it_stands[legacy]",
-    "tests/test_assistant_exact_addresses.py::test_every_address_a_refusal_prints_can_be_typed_as_it_stands[generation]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_with_a_backslash_that_a_refusal_prints_is_the_stored_one[lite]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_with_a_backslash_that_a_refusal_prints_is_the_stored_one[legacy]",
+    "tests/test_assistant_exact_addresses.py::test_an_address_with_a_backslash_that_a_refusal_prints_is_the_stored_one[generation]",
 ]
 recorded = "2027-01-01"
 
