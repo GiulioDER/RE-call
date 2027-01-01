@@ -2374,6 +2374,52 @@ def test_out_of_window_lessons_follow_bugs_and_share_the_lesson_cap() -> None:
     assert all("outside its validity window" in line for line in spacious[-2:])
 
 
+@pytest.mark.parametrize(
+    ("date", "successor", "valid_until", "long_lines", "expected_notice"),
+    [
+        ("2026-10-20", "<ambiguous>", None, False,
+         "(Lesson cap omitted 1, with unclear supersession)"),
+        ("2026-09-20", "<ambiguous>", None, True,
+         "(Lesson cap omitted 1, with unclear supersession)"),
+        ("2026-10-20", None, "2026-10-27", False, "(Lesson cap omitted 1)"),
+        ("2026-09-20", None, None, False, "(Lesson cap omitted 1)"),
+    ],
+    ids=["newer-ambiguous", "older-ambiguous-and-size-cap", "expired", "in-force"],
+)
+def test_brief_reports_lessons_omitted_by_the_count_cap(
+    date: str,
+    successor: str | None,
+    valid_until: str | None,
+    long_lines: bool,
+    expected_notice: str,
+) -> None:
+    """red_proofs.toml#auditor-brief-lesson-cap-omissions"""
+    lesson_rule = "x" * auditor_brief.MAX_LINE_CHARS if long_lines else "Check the lease."
+    lessons = [
+        {
+            **_entry(number, "exact", "Pool._lease"),
+            "kind": "lesson",
+            "id": _lesson(number)["id"],
+            "recall_record": {**_lesson(number, lesson_rule), "date": "2026-10-01"},
+        }
+        for number in range(auditor_brief.MAX_LESSONS + 1)
+    ]
+    omitted = lessons.pop()
+    omitted["recall_record"]["date"] = date
+    omitted.update(superseded_by=successor, valid_until=valid_until)
+    bugs = [_long_bug(n) for n in range(auditor_brief.MAX_BUGS)] if long_lines else [
+        _entry(1, "exact", "Pool._lease")
+    ]
+    block = _render([*lessons, *bugs, omitted])
+    assert omitted["id"] not in block
+    assert block.splitlines().count(expected_notice) == 1
+    assert len(block) <= auditor_brief.MAX_BLOCK_CHARS
+    if long_lines:
+        assert block.splitlines()[-2].endswith("more not shown: size cap)")
+    else:
+        assert block.replace(expected_notice + "\n", "") == _render([*lessons, *bugs])
+
+
 @pytest.mark.parametrize("prompt", [f"Audit the change to {FILE}.", ""], ids=["named-file", "diff"])
 def test_a_superseded_lesson_follows_the_bugs_its_successor_leads(
     repo: Path,

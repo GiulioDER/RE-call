@@ -97,8 +97,8 @@ def _severity_first(entries: list[_BriefEntry]) -> list[_BriefEntry]:
     return bugs + [view for view in entries if view.entry.get("kind") != "bug"]
 
 
-def _line(view: _BriefEntry, in_window: bool, retraction_files: set[str], unnamed_files: Set[str]) -> str | None:
-    """One record as one line, or None when a retraction in force hides it.
+def _line(view: _BriefEntry, in_window: bool, unnamed_files: Set[str]) -> str:
+    """One record as one line.
 
     A successor in `unnamed_files` (a false-positive memo) is reported as "superseded" without its
     name: no false-positive record may reach an auditor, its file name included.
@@ -107,8 +107,6 @@ def _line(view: _BriefEntry, in_window: bool, retraction_files: set[str], unname
 
     entry = view.entry
     successor = entry.get("superseded_by")
-    if successor is not None and successor in retraction_files:
-        return None
     record = entry["recall_record"]
     label, text_field, _cap = _KIND_VIEW[entry["kind"]]
     text = record.get(text_field)
@@ -142,8 +140,10 @@ def render(
     The block may hold `MAX_BLOCK_CHARS * N`. In either scope, lessons in force lead the brief and
     fill the shared lesson cap first. Lessons outside their window follow bugs, and so do lessons
     that are superseded or whose supersession is ambiguous.
-    The note at the end counts every line the size cap left out.
+    The notes at the end report lessons cut by the count cap, including unclear supersession,
+    and lines cut by the size cap.
     """
+    from recall.records import AMBIGUOUS
     from recall.supersession import parse_window, window_contains
 
     if whole_files < 0:
@@ -154,28 +154,36 @@ def render(
     ordered = _newest_first(views, file_level_only)
     if whole_files:
         ordered = _severity_first(ordered)
-    buckets: dict[str, list[str]] = {kind: [] for kind in _KIND_VIEW}
-    inactive_lessons: list[str] = []
+    buckets: dict[str, list[tuple[_BriefEntry, bool]]] = {kind: [] for kind in _KIND_VIEW}
+    inactive_candidates: list[tuple[_BriefEntry, bool]] = []
     for view in ordered:
         entry = view.entry
         kind = entry.get("kind")
         if kind not in _KIND_VIEW:
             continue
         bucket, cap = buckets[kind], _KIND_VIEW[kind][2]
-        if kind not in uncapped and len(bucket) >= cap:
+        if kind == "bug" and kind not in uncapped and len(bucket) >= cap:
+            continue
+        successor = entry.get("superseded_by")
+        if successor is not None and successor in retraction_files:
             continue
         in_window = window_contains(parse_window(entry.get("valid_from"), entry.get("valid_until")), now)
         if kind == "lesson" and (not in_window or entry.get("superseded_by") is not None):
-            bucket = inactive_lessons
-        if (kind in uncapped or len(bucket) < cap) and (
-            line := _line(view, in_window, retraction_files, unnamed_files)
-        ) is not None:
-            bucket.append(line)
-    active_lessons = buckets["lesson"]
-    inactive_lessons = inactive_lessons[: MAX_LESSONS - len(active_lessons)]
+            bucket = inactive_candidates
+        bucket.append((view, in_window))
+    active_lessons = buckets["lesson"][:MAX_LESSONS]
+    inactive_slots = MAX_LESSONS - len(active_lessons)
+    inactive_lessons = inactive_candidates[:inactive_slots]
     lines = active_lessons + buckets["bug"] + inactive_lessons
     if not lines:
         return ""
+    omitted_inactive = inactive_candidates[inactive_slots:]
+    omitted_count = len(buckets["lesson"]) - len(active_lessons) + len(omitted_inactive)
+    lesson_note = ""
+    if omitted_count:
+        ambiguous = any(view.entry.get("superseded_by") == AMBIGUOUS for view, _ in omitted_inactive)
+        detail = ", with unclear supersession" if ambiguous else ""
+        lesson_note = f"(Lesson cap omitted {omitted_count}{detail})"
     head = [
         f"## {HEADING}",
         MARKER,
@@ -189,13 +197,19 @@ def render(
     # and for the two line breaks that join the head, the shown lines and the tail.
     joins = 2
     budget = block_chars - len("\n".join(head)) - len(tail) - len(note.format(len(lines))) - joins
+    if lesson_note:
+        budget -= len(lesson_note) + 1
     shown: list[str] = []
     used = 0
-    for line in lines:
+    for view, in_window in lines:
+        line = _line(view, in_window, unnamed_files)
         if used + len(line) + 1 > budget:
             break
         shown.append(line)
         used += len(line) + 1
-    if len(shown) < len(lines):
-        shown.append(note.format(len(lines) - len(shown)))
+    size_omitted = len(lines) - len(shown)
+    if lesson_note:
+        shown.append(lesson_note)
+    if size_omitted:
+        shown.append(note.format(size_omitted))
     return "\n".join([*head, *shown, tail])

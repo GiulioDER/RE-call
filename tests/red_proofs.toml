@@ -1300,6 +1300,21 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "auditor-brief-lesson-cap-omissions"
+label = "the brief silently omits matching lessons at the lesson count cap"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = "    if omitted_count:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[newer-ambiguous]",
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[older-ambiguous-and-size-cap]",
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[expired]",
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[in-force]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "auditor-brief-lessons-before-bugs"
 label = "file history takes the leading slots and crowds out an applicable lesson"
 target = "recall_hooks/auditor_brief_render.py"
