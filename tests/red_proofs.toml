@@ -620,6 +620,218 @@ tests = ["tests/test_supersession_arbiter.py::test_a_confident_claim_needs_two_g
 recorded = "2026-12-12"
 
 [[proof]]
+id = "architecture-compare-cleans-failed-snapshots"
+label = "analysis failure leaves materialized comparison snapshots in the scratch directory"
+target = "tools/architecture_compare.py"
+symbol = "_revision"
+find = '        with TemporaryDirectory(prefix="recall-architecture-") as directory:'
+replace = '        with __import__("contextlib").nullcontext(__import__("tempfile").mkdtemp(prefix="recall-architecture-")) as directory:'
+tests = ["tests/test_architecture_map.py::test_compare_cleans_snapshots_after_analysis_failure"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-disables-git-transports"
+label = "the comparison passes an inherited Git transport allowlist to its subprocess"
+target = "tools/architecture_compare.py"
+symbol = "_git"
+find = "        \"GIT_ALLOW_PROTOCOL\": \"\",\n"
+replace = ""
+tests = ["tests/test_architecture_map.py::test_compare_disables_git_transports"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-explains-revision-failures"
+label = "comparison omits the failed operand or the reason a common ancestor is unavailable"
+target = "tools/architecture_compare.py"
+symbol = "compare"
+find = "    base_commit = _resolve_commit(repo, \"base\", base)\n    head_commit = _resolve_commit(repo, \"head\", head)\n    start = base_commit if direct else _merge_base(repo, base, head, base_commit, head_commit)"
+replace = "    base_commit = _git(repo, \"rev-parse\", \"--verify\", \"--end-of-options\", f\"{base}^{{commit}}\").decode().strip()\n    head_commit = _git(repo, \"rev-parse\", \"--verify\", \"--end-of-options\", f\"{head}^{{commit}}\").decode().strip()\n    start = base_commit if direct else _git(repo, \"merge-base\", base_commit, head_commit).decode().strip()"
+tests = [
+    "tests/test_architecture_map.py::test_compare_names_unresolvable_revision[base]",
+    "tests/test_architecture_map.py::test_compare_names_unresolvable_revision[head]",
+    "tests/test_architecture_map.py::test_compare_explains_unrelated_revisions",
+    "tests/test_architecture_map.py::test_compare_explains_shallow_history",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "architecture-compare-keeps-git-blob-views"
+label = "copied snapshot blobs retain separate backing allocations"
+target = "tools/architecture_compare.py"
+symbol = "_snapshot_files"
+find = "        files[path] = content"
+replace = "        files[path] = memoryview(bytes(content))"
+tests = ["tests/test_architecture_map.py::test_compare_snapshot_blobs_share_git_batch_storage"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-needs-grimp"
+label = "missing Grimp produces a traceback instead of the installation hint"
+target = "tools/architecture_map.py"
+symbol = "main"
+find = "        try:\n            from architecture_compare import ComparisonError, compare\n        except ModuleNotFoundError as exc:\n            if exc.name != \"grimp\":\n                raise\n            print(\n                'Architecture comparison requires Grimp. Run python -m pip install -e \".[analysis]\"',\n                file=sys.stderr,\n            )\n            return 2"
+replace = "        from architecture_compare import ComparisonError, compare"
+tests = ["tests/test_architecture_layers.py::test_compare_reports_missing_grimp"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "architecture-compare-refuses-incomplete-source-graphs"
+label = "the comparison reports success when the graph omits a tracked Python source"
+target = "tools/architecture_compare.py"
+symbol = "_revision"
+find = "        if missing_sources := sorted(expected_sources.difference(revision.sources.values())):\n            source_names = \", \".join(ascii(source) for source in missing_sources)\n            raise ComparisonError(f\"Python sources missing from the scanned revision graph: {source_names}\")\n"
+replace = ""
+tests = ["tests/test_architecture_map.py::test_compare_refuses_an_incomplete_source_graph"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-refuses-missing-lazy-targets"
+label = "the comparison retains a synthetic runtime edge to a missing maintained lazy target"
+target = "tools/architecture_compare.py"
+symbol = "_scan"
+find = "            if package_root(target) in ROOT_PACKAGES and target not in sources:\n                raise ComparisonError(\n                    f\"Lazy target {target!a} is absent from the scanned revision graph at {sources[source]}:{line}\",\n                )\n"
+replace = ""
+tests = ["tests/test_architecture_map.py::test_compare_refuses_a_missing_runtime_lazy_target"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-refuses-path-aliases"
+label = "the comparison accepts distinct Git paths with the same portable snapshot name"
+target = "tools/architecture_compare.py"
+symbol = "_snapshot_files"
+find = "        names = source.parts\n        folded = tuple(normalize(\"NFD\", normalize(\"NFD\", name).casefold()) for name in names)\n        for end in range(1, len(names) + 1):\n            prefix = names[:end]\n            previous, previous_path = prefixes.setdefault(folded[:end], (prefix, path))\n            if previous != prefix:\n                raise ComparisonError(\n                    f\"Conflicting snapshot paths in {commit}: {previous_path!a} and {path!a}\",\n                )\n"
+replace = ""
+tests = [
+    "tests/test_architecture_map.py::test_compare_rejects_snapshot_path_aliases[file-case]",
+    "tests/test_architecture_map.py::test_compare_rejects_snapshot_path_aliases[directory-case]",
+    "tests/test_architecture_map.py::test_compare_rejects_snapshot_path_aliases[unicode]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-refuses-root-leaves"
+label = "comparison treats a file occupying a maintained package root as absent"
+target = "tools/architecture_compare.py"
+symbol = "_snapshot_files"
+find = "        if path in ROOT_PACKAGES:\n            raise ComparisonError(f\"Unsupported package root in {commit}: {path!r}\")\n"
+replace = ""
+tests = ["tests/test_architecture_map.py::test_compare_refuses_unsupported_root_leaf"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "architecture-compare-renders-literal-metadata"
+label = "the comparison does not flatten wrapped metadata into readable text"
+target = "tools/architecture_compare.py"
+symbol = "_single_line"
+find = "    text = \" \".join(value.splitlines())"
+replace = "    text = value"
+tests = ["tests/test_architecture_map.py::test_compare_renders_metadata_as_literal_text"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-reports-added-imports"
+label = "the comparison omits added runtime edges and their source locations"
+target = "tools/architecture_compare.py"
+symbol = "_changes"
+find = "    added = after.imports.keys() - before.imports.keys()"
+replace = "    added = after.imports.keys() - after.imports.keys()"
+tests = ["tests/test_architecture_map.py::test_compare_uses_committed_runtime_imports_and_policy"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "architecture-compare-reports-root-package-changes"
+label = "comparison requires removed package roots to exist in both revisions"
+target = "tools/architecture_compare.py"
+symbol = "_revision"
+find = '    required = {f"{package}/__init__.py" for package in packages} | {POLICY, FEATURES}'
+replace = '    required = {f"{package}/__init__.py" for package in ROOT_PACKAGES} | {POLICY, FEATURES}'
+tests = ["tests/test_architecture_map.py::test_compare_reports_root_package_changes"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "architecture-compare-reuses-identical-inputs"
+label = "different commits with the same architecture inputs needlessly build two graphs"
+target = "tools/architecture_compare.py"
+symbol = "compare"
+find = "    after = _revision(repo, head_commit) if inputs_changed else before"
+replace = "    after = before if start == head_commit else _revision(repo, head_commit)"
+tests = ["tests/test_architecture_map.py::test_compare_reuses_identical_architecture_inputs"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-scopes-cycle-diagnostics"
+label = "the comparison overstates the meaning of its single retained cycle diagnostic"
+target = "tools/architecture_compare.py"
+symbol = "_policy_changes"
+find = "    return [\n        \"## Layer and cycle diagnostics\", \"\",\n        *(lines or [\"No changes in layers or in the detected cycle diagnostic.\"]),\n    ]"
+replace = '    return ["## Layer and cycle changes", "", *(lines or ["No layer or cycle changes."])]'
+tests = ["tests/test_architecture_map.py::test_compare_reports_the_scope_of_cycle_diagnostics"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-selects-windows-git"
+label = "the Windows comparison leaves Git executable selection to the operating system"
+target = "tools/architecture_compare.py"
+symbol = "_git"
+find = '    executable = _windows_git_executable(repo) if sys.platform == "win32" else "git"'
+replace = '    executable = "git"'
+tests = [
+    "tests/test_architecture_map.py::test_compare_selects_windows_git_from_installation_path[configured]",
+    "tests/test_architecture_map.py::test_compare_selects_windows_git_from_installation_path[missing]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-skips-unreadable-windows-git-directories"
+label = "an unreadable PATH entry stops the comparison before a configured installation is considered"
+target = "tools/architecture_compare.py"
+symbol = "_windows_git_executable"
+find = "        except PermissionError:\n            continue"
+replace = "        except PermissionError:\n            raise"
+tests = ["tests/test_architecture_map.py::test_compare_skips_an_unreadable_windows_git_directory"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-types-reverse-paths"
+label = "reverse path inference rejects a path with more than one module"
+target = "tools/architecture_compare.py"
+symbol = "_reverse_paths"
+find = "    paths: dict[str, ImportPath] = {module: (module,) for module in sorted(starts)}"
+replace = "    paths = {module: (module,) for module in sorted(starts)}"
+tests = ["tests/test_architecture_map.py::test_compare_reverse_paths_type_check"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-validates-historical-features"
+label = "a historical feature without its recipe produces a traceback"
+target = "tools/architecture_compare.py"
+symbol = "_scan"
+find = '        features = _validate_historical_features(tomllib.load(feature_map).get("feature"))'
+replace = '        features = tomllib.load(feature_map)["feature"]'
+tests = ["tests/test_architecture_map.py::test_compare_reports_incomplete_historical_feature"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "architecture-compare-writes-no-bytecode"
+label = "the read-only comparison creates a checkout bytecode cache"
+target = "tools/architecture_map.py"
+symbol = "main"
+find = "        sys.dont_write_bytecode = True\n"
+replace = ""
+tests = ["tests/test_architecture_map.py::test_compare_uses_committed_runtime_imports_and_policy"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "architecture-compare-writes-utf8-stdout"
+label = "the comparison cannot print Unicode paths through a legacy stdout encoding"
+target = "tools/architecture_map.py"
+symbol = "main"
+find = "        if isinstance(sys.stdout, TextIOWrapper):\n            sys.stdout.reconfigure(encoding=\"utf-8\", errors=\"backslashreplace\")\n"
+replace = ""
+tests = ["tests/test_architecture_map.py::test_compare_writes_utf8_to_redirected_stdout"]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "architecture-layers-explain-how-to-choose-a-rank"
 label = "an unassigned module is reported without the names of the ranks"
 target = "tools/architecture_map.py"
@@ -712,6 +924,16 @@ find = "    edges.update(_lazy_facade_edges(runtime))"
 replace = "    edges.update(())"
 tests = ["tests/test_architecture_layers.py::test_lazy_calibration_status_import_is_rejected"]
 recorded = "2026-12-21"
+
+[[proof]]
+id = "architecture-map-preserves-missing-output-usage"
+label = "a missing generated map reports the comparison grammar in its usage"
+target = "tools/architecture_map.py"
+symbol = "main"
+find = '            _argument_parser(include_comparison=False).error(f"architecture map does not exist: {args.output}")'
+replace = '            parser.error(f"architecture map does not exist: {args.output}")'
+tests = ["tests/test_architecture_map.py::test_check_missing_map_preserves_legacy_usage"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "architecture-refuses-runtime-import-cycles"

@@ -1,6 +1,7 @@
 """Regression proofs for the numbered architecture layer policy."""
 
 import importlib.util
+import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -171,6 +172,23 @@ def test_every_rank_in_use_and_no_other_is_named(tmp_path: Path, names: str, mes
     else:
         refusal = "accepted"
     assert refusal.startswith(message)
+
+
+def test_compare_reports_missing_grimp() -> None:
+    """Cites red_proofs.toml#architecture-compare-needs-grimp."""
+    result = subprocess.run(
+        [sys.executable, "-E", "-S", "tools/architecture_map.py", "--compare", "HEAD", "HEAD"],
+        cwd=_ROOT,
+        check=False,
+        capture_output=True,
+        encoding="utf-8",
+    )
+
+    expected = 'Architecture comparison requires Grimp. Run python -m pip install -e ".[analysis]"'
+    has_only_install_hint = result.stderr.splitlines() == [expected]
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert has_only_install_hint, "Compare must print exactly one Grimp installation hint"
 
 
 def test_ci_refuses_function_local_import_cycles(
