@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
+from recall.generation_types import NoActiveGeneration
 from recall.ops.health import HealthController, route_response
 
 
@@ -57,3 +58,41 @@ def test_in_flight_readiness_does_not_publish_across_restart() -> None:
 
     assert route_response(controller, "readyz")[0] == 503
     assert earlier[0] == 503
+
+
+
+def test_empty_reviewed_project_can_receive_first_approval() -> None:
+    class Probe:
+        enabled = True
+
+        def check_schema(self) -> None:
+            pass
+
+        def check_rls_effective(self) -> bool:
+            return True
+
+        def team_decisions_enabled(self) -> bool:
+            return self.enabled
+
+        def has_active_generation(self) -> bool:
+            return False
+
+        def active_generation_id(self) -> str:
+            raise NoActiveGeneration("no approved generation is readable")
+
+    probe = Probe()
+    state = {"health_probe": probe, "generation_mode": True}
+    controller = HealthController(cache_seconds=0)
+    controller.mark_started(state)
+    assert controller.readiness()[0] == 503
+
+    controller.mark_started({**state, "team_decision_review_profile": True})
+    code, detail = controller.readiness()
+    assert code == 200
+    assert detail["checks"] == {
+        "database": "ok", "schema": "ok", "rls": "ok", "active_generation": "review_only",
+        "tenants": "1", "tenant_probes": "1", "calibration": "ok", "rate_limiter": "disabled",
+    }
+
+    probe.enabled = False
+    assert controller.readiness()[0] == 503

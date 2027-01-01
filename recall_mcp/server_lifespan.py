@@ -714,6 +714,8 @@ def _assemble_runtime_state(
             active_generation = active_generation_reader()
         except Exception:  # BROAD-CATCH: fail-closed, readiness reports missing generation
             _log.warning("no active generation is available during startup")
+    from recall_mcp.server_team import team_enabled
+
     runtime_state: dict[str, object] = {
         "store": store,
         "stores": registry,
@@ -731,6 +733,7 @@ def _assemble_runtime_state(
         # `RECALL_ENV` are two chances to disagree, and the whole defect was a disagreement
         # about which store was in play.
         "generation_mode": generation_mode,
+        "team_decision_review_profile": team_enabled(config.runtime_env),
         "limiter": limiter,
         "translation_provider": translation_provider,
         "shadow_embedders": {},

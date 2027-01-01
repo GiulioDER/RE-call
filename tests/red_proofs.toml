@@ -28380,8 +28380,8 @@ id = "receipt-check-swallows-a-lost-connection"
 label = "a lost connection reads as a store that serves no memo"
 target = "recall/generation_reader.py"
 symbol = "GenerationReader._served_memo_scope"
-find = "except NoActiveGeneration:"
-replace = "except Exception:"
+find = "return super()._served_memo_scope(alias)\n        except NoActiveGeneration:"
+replace = "return super()._served_memo_scope(alias)\n        except Exception:"
 tests = [
     "tests/test_generation_store_row_scope.py::test_the_receipt_check_raises_a_failure_to_read_the_generation",
 ]
@@ -32612,6 +32612,16 @@ symbol = "GenerationReader._active_generation_state"
 find = '                "OR s.team_withdrawal_version = s.active_team_withdrawal_version)",'
 replace = '                "OR TRUE)",'
 tests = ["tests/test_team_decisions.py::test_candidate_excludes_pending_and_withdrawal_blocks_older_generation"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "reviewed-team-decision-readiness-bootstrap"
+label = "the load balancer removes an enabled project before its first review can be submitted"
+target = "recall/ops/health.py"
+symbol = "_generation_readiness"
+find = '        return "ok" if generation_available() else "review_only"'
+replace = '        return "ok" if generation_available() else "failed"'
+tests = ["tests/test_ops_health.py::test_empty_reviewed_project_can_receive_first_approval"]
 recorded = "2027-01-01"
 
 [[proof]]

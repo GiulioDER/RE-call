@@ -176,6 +176,13 @@ class GenerationReader(_GenerationQueries):
     def active_generation_id(self) -> str:
         return self._active_generation_state()[0]
 
+    def has_active_generation(self) -> bool:
+        try:
+            self.active_generation_id()
+        except NoActiveGeneration:
+            return False
+        return True
+
     def _active_generation_state(self) -> tuple[str, str]:
         """The active generation and its current corpus fingerprint, in one statement."""
         row = self._with_retry(

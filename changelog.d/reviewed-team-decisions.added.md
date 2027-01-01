@@ -1,0 +1,1 @@
+* Teams can opt in to a reviewed PostgreSQL decision project. Proposals stay outside retrieval until a distinct OIDC reviewer approves the exact revision and an operator promotes a certified generation. Withdrawal blocks older snapshots while the project prepares a replacement.

@@ -31,7 +31,8 @@ reviewer scope. Server-side scope checks apply to every tool action.
 
 1. Run `recall --tenant PROJECT team init` and `recall --tenant PROJECT team enable` on the
    operator connection. The project needs an empty generation tenant. Existing projects require a
-   separate tenant and a reviewed import.
+   separate tenant and a reviewed import. The dedicated service reports `review_only` on `/readyz`
+   when the tenant is enabled and no generation is readable. Search still refuses in this state.
 2. An author calls `recall_team_decision` with `action="propose"`, a stable lowercase `key`, a
    fresh 32-character lowercase hexadecimal `revision`, and the Markdown `content`. For a replacement,
    set `expected_revision` to the latest reviewed revision for the same key. Supply a unique
