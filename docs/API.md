@@ -1146,6 +1146,9 @@ Known limits, where a wrong date can be shown:
 - an item that begins with an emoji, a long dash or dots after a blank line, in a list that began with
   another kind of mark, is read as a paragraph after the list: "✅ Ann shipped it yesterday" gets a date
   after "Standup on 3 May:", "- Bo is out" and a blank line;
+- when a source policy (`RECALL_SOURCE_POLICY_FILE`) redacts secrets, a day right behind a word such as
+  "Password:" is hidden as if it were the secret, and no longer counts as a day. So text gets a date under
+  "## Password: 3 May", which is stored as "## [REDACTED:secret] May";
 - "last" as a verb can be read as the month, week, year or night before: "Can they last month without pay?"
   gets the dates of the month before;
 - "last" can also mean final after other words, such as "and" or "to": "our first and last week" and "the
