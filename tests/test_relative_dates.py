@@ -974,6 +974,7 @@ def test_a_quotation_goes_on_into_the_next_paragraph(text: str) -> None:
             "<blockquote>\n<blockquote>\na\n</blockquote>\n\nI arrived yesterday.\n\n</blockquote>",
             id="html-after-an-inner-one",
         ),
+        pytest.param('<q>a <q cite="x">b</q>\n\nrun yesterday\n\n</q>', id="html-after-inner-attribute"),
         pytest.param("<q>a <Q>b</q>\n\nrun yesterday\n\n</q>", id="html-after-inner-capitals"),
         pytest.param("Use the <q> tag.\n\n<q>a</q>\n\nrun yesterday", id="html-named-before"),
     ],
@@ -985,6 +986,7 @@ def test_a_block_of_code_or_quoted_html_is_left_alone(text: str) -> None:
     `red_proofs.toml#relative-dates-fence-rest`,
     `red_proofs.toml#relative-dates-fence-shorter`,
     `red_proofs.toml#relative-dates-html-depth`,
+    `red_proofs.toml#relative-dates-html-depth-attribute`,
     `red_proofs.toml#relative-dates-html-depth-capitals`."""
     assert _found(text) == []
 
@@ -1007,6 +1009,7 @@ def test_a_block_of_code_or_quoted_html_is_left_alone(text: str) -> None:
         pytest.param("<pre>a</pre>\n\nWe met yesterday.", id="html"),
         pytest.param("<q>a <q>b</q></q>\n\nWe met yesterday.", id="html-nested"),
         pytest.param("<q>a</q> <q>b</q>\n\nWe met yesterday.", id="html-twice"),
+        pytest.param("<pre><code>a</code></pre>\n\nWe met yesterday.", id="html-around-another-kind"),
     ],
 )
 def test_text_after_a_closed_block_is_dated(text: str) -> None:
@@ -1016,7 +1019,8 @@ def test_text_after_a_closed_block_is_dated(text: str) -> None:
     `red_proofs.toml#relative-dates-fence-tab`,
     `red_proofs.toml#relative-dates-fence-three`,
     `red_proofs.toml#relative-dates-fence-tildes`,
-    `red_proofs.toml#relative-dates-html-end`."""
+    `red_proofs.toml#relative-dates-html-end`,
+    `red_proofs.toml#relative-dates-html-other-kind`."""
     assert [item[0] for item in _found(text)] == ["yesterday"]
 
 

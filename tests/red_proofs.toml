@@ -24247,9 +24247,20 @@ find = "        if not depth:\n"
 replace = "        if mark.group().startswith(\"</\"):\n"
 tests = [
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-after-an-inner-one]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-after-inner-attribute]",
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-after-inner-capitals]",
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-named-before]",
 ]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-html-depth-attribute"
+label = "an inner block of HTML is only counted when its opening tag has no attribute"
+target = "recall/relative_dates.py"
+symbol = "_tag_end"
+find = 'rf"<{tag}\b|'
+replace = 'rf"<{tag}>|'
+tests = ["tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-after-inner-attribute]"]
 recorded = "2027-01-01"
 
 [[proof]]
@@ -24271,9 +24282,20 @@ find = "            return mark.end()\n"
 replace = "            return len(text)\n"
 tests = [
     "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html-around-another-kind]",
     "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html-nested]",
     "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html-twice]",
 ]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-html-other-kind"
+label = "the opening tag of another kind counts as a block inside the block of HTML"
+target = "recall/relative_dates.py"
+symbol = "_tag_end"
+find = 'rf"<{tag}\b|'
+replace = 'rf"<(?:pre|code|blockquote|q)\b|'
+tests = ["tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html-around-another-kind]"]
 recorded = "2027-01-01"
 
 [[proof]]

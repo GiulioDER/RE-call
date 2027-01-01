@@ -886,8 +886,9 @@ leaves a phrase alone when:
   looks like code;
 - a block of code (opened by three or more backticks or tildes) or of quoted HTML (`<pre>`, `<code>`, `<q>`,
   `<blockquote>`) without an end stands before it, also where a sentence only names the mark or the tag, as
-  in "Use the `<code>` tag.": no date is shown after that sentence, unless an end tag without its opening tag
-  follows. A later block of code can end a mark, see the known limits below;
+  in "Use the `<code>` tag.": no date is shown after that sentence, also when a closed block such as
+  `<code>make</code>` follows, unless an end tag of that kind without its opening tag follows. A later block of
+  code can end a mark, see the known limits below;
 - people read it two ways: "next Friday", "this week", "a few days ago", "last week" said on a Sunday,
   and "last Monday" said after that week's Monday;
 - a word such as "the", "my", "one", "a" or "very" stands right before "last", where "last" can mean
@@ -1007,7 +1008,11 @@ Known limits, where a wrong date can be shown:
 - a block of quoted HTML ends where as many tags of its kind are closed as were opened. An end tag without
   its opening tag, such as a `</q>` that a sentence only names, ends it too early, and the rest of the
   quotation can get a date. When that end tag stands in a block of code, so can the rest of that block and the
-  text of later blocks with the same mark;
+  text of later blocks with the same mark. After a sentence that only names an opening tag, all text up to such
+  an end tag counts as quoted: a title of another day, such as "## 3 May", or a dated line above a list is not
+  seen there, and the text below the end tag can get a wrong date. A tag whose name goes on with a hyphen, such
+  as `<code-block>`, counts as an opening `<code>` that its own end tag does not close, so the dates after it
+  can be left out;
 - where no title names another day, a day above a list counts only in the line right above it, or in the rest
   of that line's sentence, and only when the line ends in a colon. "- Ann shipped it yesterday" gets a date
   under "Notes from Friday's standup", and also when "Bo took the notes." stands after a blank line between
