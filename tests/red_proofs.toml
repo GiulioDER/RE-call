@@ -44995,6 +44995,30 @@ tests = [
 recorded = "2026-12-28"
 
 [[proof]]
+id = "unkeyed-lite-memo-erasure-splits-its-lane"
+label = "unkeyed Lite memo name checks and erasure run outside the shared write lane"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "            payload = await _to_thread(erase_prepared_request)"
+replace = "            payload = await _to_thread(lambda: erase_request(folder_memos()))"
+tests = [
+    "tests/test_mcp_calibration_erasure_bodies.py::test_an_unkeyed_lite_memo_erasure_holds_one_lane_for_preflight_and_mutation",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "unkeyed-lite-plain-erasure-opens-a-memo-lane"
+label = "a plain unkeyed Lite erasure takes the assistant memo write lane"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "        if assistant is None:\n            return erase_request({})\n"
+replace = ""
+tests = [
+    "tests/test_mcp_calibration_erasure_bodies.py::test_an_unkeyed_lite_erasure_without_an_assistant_opens_no_memo_lane",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "unknown-term-clock-time-begins-inside-a-number"
 label = "the end of a dotted number or of another time is cut out of it as a time"
 target = "recall/term_presence.py"

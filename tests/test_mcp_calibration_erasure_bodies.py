@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -23,8 +25,9 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from mcp.server.mcpserver import MCPServer
 
-from recall_mcp import server_calibration
+from recall_mcp import server_calibration, server_memory_admin
 from recall.application.models import ForgetResult
+from recall.lite import LiteStore
 from recall_mcp.server_calibration import _register_calibration_tools
 from recall_mcp.server_common import _ToolDeps
 from recall_mcp.server_memory_admin import _erase
@@ -155,6 +158,62 @@ def test_a_refused_clearance_releases_the_erasure_reservation() -> None:
     assert refusal == "clearance claim is not valid"
     assert released == [("tenant-a", "k3")]
     assert erased == []
+
+
+def test_an_unkeyed_lite_memo_erasure_holds_one_lane_for_preflight_and_mutation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#unkeyed-lite-memo-erasure-splits-its-lane"""
+    events: list[str] = []
+
+    @contextmanager
+    def write_lane(target: object, purpose: str) -> Iterator[None]:
+        assert target is store and purpose == "forget"
+        events.append("enter")
+        try:
+            yield
+        finally:
+            events.append("exit")
+
+    def forget_memo(_store: object, memo: str, **_access: object) -> ForgetResult:
+        events.append("erase")
+        return ForgetResult(chunks_removed=1, sources_removed=[memo], message="erased")
+
+    assistant = SimpleNamespace(
+        folder_memo=Mock(return_value="memo-1"),
+        check_memo_name=Mock(side_effect=lambda *args, **kwargs: events.append("prepare")),
+        forget_result=forget_memo,
+    )
+    deps = _erase_deps({}, access_context=Mock(return_value=None), assistant=assistant)
+    monkeypatch.setattr(server_memory_admin, "write_session", write_lane)
+    with LiteStore(tmp_path / "memory.db", dim=2) as store:
+        cast(AsyncMock, deps.require_mutation).return_value = (store, None)
+        payload = asyncio.run(_erase(
+            deps, cast(Any, object()), ["memo-1"], None,
+            operation="recall_forget", tool="forget", eraser=Mock(),
+        ))
+
+    assert json.loads(payload)["sources_removed"] == ["memo-1"]
+    assert events == ["enter", "prepare", "erase", "exit"]
+
+
+def test_an_unkeyed_lite_erasure_without_an_assistant_opens_no_memo_lane(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#unkeyed-lite-plain-erasure-opens-a-memo-lane"""
+    lane = Mock(return_value=nullcontext())
+    monkeypatch.setattr(server_memory_admin, "write_session", lane)
+    eraser = Mock(return_value=ForgetResult(chunks_removed=1, sources_removed=["fixture.md"], message="erased"))
+    deps = _erase_deps({}, access_context=Mock(return_value=None))
+    with LiteStore(tmp_path / "memory.db", dim=2) as store:
+        cast(AsyncMock, deps.require_mutation).return_value = (store, None)
+        payload = asyncio.run(_erase(
+            deps, cast(Any, object()), ["fixture.md"], None,
+            operation="recall_forget", tool="forget", eraser=eraser,
+        ))
+
+    assert json.loads(payload)["sources_removed"] == ["fixture.md"]
+    lane.assert_not_called()
 
 
 def test_a_folder_memo_the_assistant_cannot_erase_goes_to_the_plain_eraser_by_path() -> None:

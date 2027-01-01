@@ -1346,6 +1346,9 @@ These hold for `recall_forget` and `recall_withdraw` with `RECALL_ASSISTANT_MEMO
 `recall_forget_memo` too, except those on several memos and on a path through a linked folder: it takes one
 memo, by its id.
 
+On Lite, `recall_forget` and `recall_withdraw` hold the store's write lane from checking memo names
+through erasure.
+
 - **Several memos in one withdrawal.** Memos of the folder are withdrawn one after the other, in the order
   given. When two of them state the same value and one of them replaced a different value, that different
   value may not come back, though the call reports success. Check `recall_current_facts`; if a value is

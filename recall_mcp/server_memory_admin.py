@@ -291,6 +291,12 @@ async def _erase(
             parts.append(plain)
         return _merged_erasure(parts, done, missing, plain, operation)
 
+    def erase_prepared_request() -> str:
+        if assistant is None:
+            return erase_request({})
+        with write_session(store, "forget"):
+            return erase_request(folder_memos())
+
     try:
         with METRICS.timer("recall_tool_latency_ms", tool=tool):
             if registry is None and isinstance(store, LiteStore) and idempotency_key:
@@ -311,7 +317,7 @@ async def _erase(
                     # on the provider, holds neither (#1617).
                     defer_lite_erasure_upkeep(store, state.get("embedder"))
                 return payload
-            payload = await _to_thread(lambda: erase_request(folder_memos()))
+            payload = await _to_thread(erase_prepared_request)
     except (ErasurePreflightRefused, LiteWriterBusy) as refused:
         # Refused before the first write (a malformed, ambiguous or unauthorized request, or
         # the lite store's write lane or the tenant's erasure lock busy), so nothing was deleted
