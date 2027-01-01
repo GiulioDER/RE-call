@@ -832,7 +832,7 @@ They are observations, not automatic failures.
 | `recall.generation_state_changes` | 4 | 102 |
 | `recall.generation_store` | 16 | 100 |
 | `recall.generation_types` | 2 | 20 |
-| `recall.generation_validation` | 13 | 90 |
+| `recall.generation_validation` | 14 | 90 |
 | `recall.generations` | 19 | 162 |
 | `recall.graph_first` | 3 | 23 |
 | `recall.guards` | 1 | 4 |

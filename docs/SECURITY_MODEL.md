@@ -394,7 +394,9 @@ and relies on the trusted local client to relay the person's response. A client 
 receives the CLI guidance. The rules:
 
 - A declaration already in effect for a source stays in effect when a tool indexes that source
-  again. A reference the new text adds is held.
+  again. A reference the new text adds is held. On PostgreSQL v1 generation stores, a staged
+  upload inherits approval only for the reviewed content revision. A build holds an edited
+  revision's declaration even if its targets stayed the same.
 - A held declaration stays held through later writes to the same index, a folder refresh or
   `recall index` included, while the note keeps its absolute path and every indexed version of it
   still makes the declaration. Outside `uploads/<tenant>/`, a folder refresh or `recall index` can
@@ -440,8 +442,11 @@ is the tools: a shared server, an authenticated HTTP client, an agent with no fi
 limits of the same kind:
 
 - An agent with a shell can run `recall supersession approve` itself.
-- Approval is given to one source. An agent that can write that source again can change its text
-  afterwards, and the approved reference stays in effect.
+- On Lite and legacy PostgreSQL tables, an agent that can write an approved source again can
+  change its text while the approved reference stays in effect. For staged uploads on PostgreSQL
+  v1 generation stores, the build checks the live approval against the audit event for the exact
+  revision. Rebuilding an upload with a stamp inherited under an older release holds its
+  declaration if the revised text has no matching approval.
 - The hold is kept in the index, not in the note. A store built again from an empty file reads the
   folder's notes as `recall index` does, so a declaration held for a folder note takes effect;
   uploads are held again.

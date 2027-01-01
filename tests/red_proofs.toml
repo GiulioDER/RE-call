@@ -15277,6 +15277,17 @@ tests = ["tests/test_generation_store_row_scope.py::test_generation_approval_ref
 recorded = "2026-12-23"
 
 [[proof]]
+id = "generation-supersession-build-inherits-an-edited-approval"
+label = "a build gives an edited upload the approval of an earlier revision"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._hold_staged_supersession"
+find = "                stamps = approvals.get((source, str(metadata.get(\"content_hash\") or \"\")), {})"
+replace = "                stamps = next((value for (approved_source, _revision), value in approvals.items()\n                               if approved_source == source), {})"
+tests = ["tests/test_supersession_hold.py::test_a_changed_upload_needs_fresh_approval[before_build]"]
+db = true
+recorded = "2027-01-01"
+
+[[proof]]
 id = "generation-supersession-commits-before-graph"
 label = "generation approval commits before rebuilding its semantic graph"
 target = "recall/generation_validation.py"
@@ -15288,26 +15299,15 @@ db = true
 recorded = "2026-12-23"
 
 [[proof]]
-id = "generation-supersession-ready-edit-loses-an-approved-target"
-label = "promotion of an edited ready version takes back an approval issued while it waited"
-target = "recall/generation_validation.py"
-symbol = "GenerationValidationMixin.approve_supersession"
-find = "            changed_generations.update(self._carry_approval_to_ready(conn, ready_ids, claim, approved_at))\n"
+id = "generation-supersession-ready-inherits-an-edited-approval"
+label = "an approval releases a different upload revision waiting in a ready generation"
+target = "recall/supersession_hold.py"
+symbol = "approve_in"
+find = "metadata.get(\"content_hash\") != claim.revision or "
 replace = ""
-tests = ["tests/test_supersession_hold.py::test_approval_preserves_a_target_when_the_edited_generation_is_ready"]
+tests = ["tests/test_supersession_hold.py::test_a_changed_upload_needs_fresh_approval[ready]"]
 db = true
-recorded = "2026-12-24"
-
-[[proof]]
-id = "generation-supersession-reholds-approved-edited-upload"
-label = "validation puts an approved target back on hold after an upload changes"
-target = "recall/generation_validation.py"
-symbol = "GenerationValidationMixin._reconcile_supersession_approvals"
-find = "        standing = standing_of(self._reviewable_supersession_rows(conn, staged_sources))"
-replace = "        standing: dict[str, SupersessionStanding] = {}"
-tests = ["tests/test_supersession_hold.py::test_validation_keeps_the_approved_target_of_an_edited_upload"]
-db = true
-recorded = "2026-12-24"
+recorded = "2027-01-01"
 
 [[proof]]
 id = "generation-supersession-replays-a-prior-holding-cycle"
@@ -15341,6 +15341,17 @@ replace = "                approved_at=approved_at,\n            )\n            
 tests = ["tests/test_supersession_hold.py::test_approval_preserves_a_validating_generation_graph"]
 db = true
 recorded = "2026-12-23"
+
+[[proof]]
+id = "generation-supersession-validation-inherits-an-edited-approval"
+label = "validation replays approval onto an edited upload revision"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._reconcile_supersession_approvals"
+find = "            if approval is not None:\n"
+replace = "            if approval is None:\n                for (source, _revision, targets), (claim, timestamp) in approved.items():\n                    if source == chunk.source and targets == held_targets(chunk.metadata):\n                        approval = (HeldSupersession(claim.source, claim.file, claim.targets, revision), timestamp)\n                        break\n            if approval is not None:\n"
+tests = ["tests/test_supersession_hold.py::test_a_changed_upload_needs_fresh_approval[validating]"]
+db = true
+recorded = "2027-01-01"
 
 [[proof]]
 id = "generation-validation-recalibrates-before-output"
