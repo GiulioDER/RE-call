@@ -214,6 +214,10 @@ def credential_value(run: str) -> str:
     return rf"(?:{_LEADING_DELIMITER})?(?:{run})(?:(?<==){_LEADING_DELIMITER}(?:{run}))*+"
 
 
+#: A credential name where a word starts, after one or two leading underscores too.
+_NAME_AT_WORD = r"(?:\b|(?<=\b_)|(?<=\b__))" + _CREDENTIAL_NAME_START
+
+
 def _secret_pattern(name: str, start: str, quoted: str) -> str:
     """The pattern of a credential assignment, or of a bare bearer value.
 
@@ -252,9 +256,7 @@ def _secret_pattern(name: str, start: str, quoted: str) -> str:
     )
 
 
-_SECRET_PATTERN = _secret_pattern(
-    _CREDENTIAL_NAME, r"(?:\b|(?<=\b_)|(?<=\b__))" + _CREDENTIAL_NAME_START, _QUOTED
-)
+_SECRET_PATTERN = _secret_pattern(_CREDENTIAL_NAME, _NAME_AT_WORD, _QUOTED)
 _SECRET_ASSIGNMENT = re.compile(_SECRET_PATTERN)
 _EARLIER_ASSIGNMENT = re.compile(
     _secret_pattern(_EARLIER_NAME, r"\b" + _EARLIER_NAME_START, _QUOTED_TEXT)
@@ -427,6 +429,47 @@ def _without_label_marks(text: str, labels: re.Pattern[str]) -> str:
     return labels.sub(blank, text)
 
 
+#: What may follow a sign that stands at the end of its line: an indented or a quoted value. Anything
+#: else is the next setting, as after an empty `TOKEN ?=`, and so is an indented `name =`. An `=` that
+#: ends its line right after a word is the padding of a value.
+_VALUE_FOLLOWS = (
+    r"(?=[^\S\r\n]*(?:\S|\r?\n(?:[^\S\r\n]+"
+    r"(?![\w.-]{1,64}(?:[ \t]+[:?+]?=(?!=)|[:?+]?=(?!=|[ \t]*(?:\r?\n|\Z))))\S|[\"'])))"
+)
+#: How far before a separator the credential word of a name ends at most: no name goes on longer.
+_NAME_REACH = 96
+_ASSIGNMENT_SIGN = r"[:?]="
+#: A sign other than `:` or `=` between a credential name and its value. After `=>` only a quoted value
+#: counts, since `token => token.trim()` is a function. A quote or code mark with a blank or closing
+#: punctuation after it closes a string that holds the name (`"token ?="`), so it opens no value.
+_OTHER_SEPARATOR = re.compile(
+    r"(?i)" + _NAME_AT_WORD + r"[\"']?[ \t]*(?P<sign>"
+    + _ASSIGNMENT_SIGN + _VALUE_FOLLOWS
+    + r"|=>(?=[ \t]*[\"']))"
+    r"(?![ \t]*[\"'`](?:[\s,;:.)\]}]|\Z))"
+)
+#: Every sign `_OTHER_SEPARATOR` reads, with the blanks before it.
+_OTHER_SIGN = re.compile(r"(?<![ \t])[ \t]*(?:" + _ASSIGNMENT_SIGN + r"|=>)")
+
+
+def _follows_a_credential_word(text: str, at: int) -> bool:
+    """Whether a credential word stands shortly before `at`, a cheap test before a search for a name."""
+    before = text[max(0, at - _NAME_REACH) : at].casefold()
+    return any(word in before for word in _CREDENTIAL_WORDS)
+
+
+def _with_plain_separators(text: str) -> str:
+    """`text` with the sign between a credential name and its value written `=`, offsets unchanged."""
+
+    def plain(match: re.Match[str]) -> str:
+        sign = match["sign"]
+        return match.group()[: -len(sign)] + "=".rjust(len(sign))
+
+    if any(_follows_a_credential_word(text, sign.start()) for sign in _OTHER_SIGN.finditer(text)):
+        return _OTHER_SEPARATOR.sub(plain, text)
+    return text
+
+
 #: Each credential name, and each header the rule reads, holds one of these. Text with none skips the
 #: patterns that try every word of it. `author` stands for the header `authorization`: the patterns also
 #: match the Turkish forms of its `i`, which case folding keeps apart.
@@ -468,7 +511,9 @@ def _secret_spans(text: str) -> Iterator[tuple[int, int]]:
     folded = text.casefold()
     if not any(word in folded for word in _NAME_WORDS):
         return
-    readings = {text, _without_label_marks(text, _MARKED_LABEL)}
+    unmarked = _without_label_marks(text, _MARKED_LABEL)
+    # `unmarked` stays beside its rewritten form, so no rewritten sign can show what it hides.
+    readings = {text, unmarked, _with_plain_separators(unmarked)}
     earlier_readings = {text, _without_label_marks(text, _EARLIER_MARKED_LABEL)}
     for reading in readings:
         yield from _assignment_spans(reading)
@@ -515,7 +560,8 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: 5: the secret rule reads camelCase, numbered and further credential names, and ends a value at a
 #: quoted credential label.
 #: 6: the secret rule reads bare tokens and private keys.
-_REDACTION_RULES_VERSION = 6
+#: 7: the secret rule reads separators other than `:` and `=`.
+_REDACTION_RULES_VERSION = 7
 #: The last alternative steps over a whole run of address characters that holds no address, so each
 #: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
 #: at the first word character of its run, or right where the previous address ended inside it.

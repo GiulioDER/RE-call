@@ -472,6 +472,39 @@ def test_a_memo_holding_a_credential_never_reaches_the_transport(monkeypatch, tm
     assert outcome.uploaded == 1
 
 
+def test_hosted_sync_withholds_tokens_in_markdown_emphasis(monkeypatch, tmp_path):
+    """red_proofs.toml#hosted-screen-reads-token-emphasis"""
+    from recall.decision_ledger import review_query
+    from recall_hooks import hosted
+    from recall_rules import token_spans
+
+    github_token = "g" + "hp_" + "A1b2C3d4E5f6" * 3
+    body = f"# Memo\n\n_{FAKE_KEY}_\n__{github_token}__\n___{FAKE_KEY}___\n"
+    clean = (
+        "_An example_ uses `postgresql://user:pw@localhost/recall` and "
+        "`Authorization: Bearer <token>`.\n"
+        f"Placeholder: __{FAKE_KEY[:4]}IOSFODNN7EXAMPLE__.\n"
+    )
+    assert {body[start:end] for start, end in token_spans(body)} == {FAKE_KEY, github_token}
+
+    outcome, sent = _sync_with(monkeypatch, tmp_path, {"clean.md": clean, "wrapped.md": body})
+
+    assert sent == ["worktree/clean.md"]
+    assert outcome.withheld == 1
+    assert outcome.uploaded == 1
+    assert hosted.read_manifest(HOSTED_CFG)["withheld"] == {
+        "worktree/wrapped.md": [
+            "line 3: an AWS access key id",
+            "line 4: a GitHub token",
+            "line 5: an AWS access key id",
+        ],
+    }
+    assert (tmp_path / "memory" / "wrapped.md").read_text(encoding="utf-8") == body
+    assert review_query(f"Look up _{FAKE_KEY}_.")["query_status"] == "withheld"
+    query = "How does _the sync_ handle notes?"
+    assert review_query(query)["query"] == query
+
+
 def test_the_withheld_file_is_left_exactly_as_it_was(monkeypatch, tmp_path):
     body = f"# Leak\n\nkey = {FAKE_KEY}\n"
     _outcome, _sent = _sync_with(monkeypatch, tmp_path, {"leaky.md": body})

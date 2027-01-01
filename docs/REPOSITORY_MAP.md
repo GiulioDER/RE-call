@@ -29,6 +29,14 @@ a command, tool, console script or file that no feature claims.
 The generated map is evidence for refactoring decisions, not a replacement for runtime tracing.
 Dynamic imports, plugin loading, and environment selected providers still require focused tests.
 
+For a pull request review, run `python tools/architecture_map.py --compare BASE HEAD`
+with both refs available locally. It prints a Markdown report from the merge base to the head,
+including added and removed runtime imports with line evidence, changes in layer and cycle
+diagnostics, and static paths to affected features with their verification recipes.
+Add `--direct` to compare the two revisions as given. The comparison reads committed Git
+objects and uses the layer policy and feature map at each revision. It works independently of
+the working tree and the generated map. [Verification recipe](verify/repo-gates.md).
+
 The first service extraction seams are `recall.application.retrieval` for search and evidence, and
 `recall_mcp.generation_admin` for generation ingest and calibration administration. New serving
 callers should depend on those boundaries. `recall_mcp.service` keeps the legacy names while each

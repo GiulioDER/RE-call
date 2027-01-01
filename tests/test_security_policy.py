@@ -548,22 +548,11 @@ def test_secret_rule_leaves_an_empty_credential_field_alone(text: str) -> None:
     assert _redact("secret", text) == text
 
 
-@pytest.mark.parametrize(
-    "unit", ["token=", "token=,", "token=;a ", "token = , ", "token=secret=,", "passwd=a_", "a_passwd ", ",;",
-             "**token:** ", "`token=`", "__token__=", "_",
-             "accessToken=", "x&_authToken=", "Pwd= ", "a__",
-             'passwords: "token=" ', '"token=""', '"a, token":', '"a token":', "pwd:** ", "pwd:$", "accessToken2=", 'accesskey="s" ', "proxy_pass: http://a "],
-)
-def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> None:
-    """A chain of labels or empty fields costs one scan, not one per label.
-
-    Proofs: red_proofs.toml#policy-empty-assignment-reads-one-link,
-    #policy-label-in-a-quoted-value-is-read-once.
-    """
+def _assert_the_scan_is_linear(text_of: Callable[[int], str], repeats: int) -> None:
     import time
 
-    def fastest(repeats: int) -> float:
-        text = "token=" + unit * repeats + "x"
+    def fastest(count: int) -> float:
+        text = text_of(count)
         runs = []
         for _ in range(5):
             started = time.perf_counter()
@@ -571,8 +560,33 @@ def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> Non
             runs.append(time.perf_counter() - started)
         return min(runs)
 
-    growth = fastest(1000) / fastest(250)
+    growth = fastest(4 * repeats) / fastest(repeats)
     assert growth < 10, f"4 times the text took {growth:.1f} times as long; linear is 4, quadratic 16"
+
+
+@pytest.mark.parametrize(
+    "unit", ["token=", "token=,", "token=;a ", "token = , ", "token=secret=,", "passwd=a_", "a_passwd ", ",;",
+             "**token:** ", "`token=`", "__token__=", "_",
+             "accessToken=", "x&_authToken=", "Pwd= ", "a__",
+             'passwords: "token=" ', '"token=""', '"a, token":', '"a token":', "pwd:** ", "pwd:$", "accessToken2=", 'accesskey="s" ', "proxy_pass: http://a ",
+             "token:=", "token => ", "token ?=\n  ", "token :=\n  a", ":= "],
+)
+def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> None:
+    """A chain of labels or empty fields costs one scan, not one per label.
+
+    Proofs: red_proofs.toml#policy-empty-assignment-reads-one-link,
+    #policy-label-in-a-quoted-value-is-read-once.
+    """
+    _assert_the_scan_is_linear(lambda count: "token=" + unit * count + "x", 250)
+
+
+@pytest.mark.parametrize(("unit", "repeats"), [(":= ", 4000), (" ", 2000)], ids=["signs", "blanks"])
+def test_secret_rule_scans_signs_after_no_credential_word_in_linear_time(unit: str, repeats: int) -> None:
+    """With no credential word before any sign, the check before the search looks at every one.
+
+    Proofs: red_proofs.toml#policy-credential-word-check-is-bounded, #policy-sign-check-tries-a-run-once.
+    """
+    _assert_the_scan_is_linear(lambda count: "author " + unit * count, repeats)
 
 
 @pytest.mark.parametrize(
@@ -1376,6 +1390,112 @@ def test_secret_rule_skips_no_text_that_holds_a_name(text: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param('password := "hunter pass" next', "[REDACTED:secret] next", id="walrus"),
+        pytest.param("DB_PASSWORD := hunterpass next", "[REDACTED:secret] next", id="walrus-unquoted"),
+        pytest.param("DB_PASSWORD ?= hunterpass next", "[REDACTED:secret] next", id="conditional"),
+        pytest.param("'password' => 'hunterpass', 'user' => 'bob'", "'[REDACTED:secret], 'user' => 'bob'", id="hash-rocket"),
+        pytest.param("**password** := hunterpass next", "**[REDACTED:secret] next", id="marked-label"),
+        pytest.param('-password := "hunter pass" next', '-[REDACTED:secret] next', id='dash-before-name-walrus'),
+        pytest.param('-DB_PASSWORD ?= hunterpass next', '-[REDACTED:secret] next', id='dash-before-name-conditional'),
+        pytest.param('--token => "hunterpass" next', '--[REDACTED:secret] next', id='dash-before-name-rocket'),
+        pytest.param('_password := hunterpass next', '_[REDACTED:secret] next', id='leading-underscore'),
+        pytest.param('"password" := "hunterpass" next', '"[REDACTED:secret] next', id='quoted-name'),
+        pytest.param('"password"\t:= "hunterpass" next', '"[REDACTED:secret] next', id='tab-before-the-sign'),
+        pytest.param('password :=\n  "hunterpass"\nuser', '[REDACTED:secret]\nuser', id='value-on-the-next-line'),
+        pytest.param('password :=\r\n  hunterpass', '[REDACTED:secret]', id='walrus-next-line-crlf'),
+        pytest.param('password :=\n"hunter pass"', '[REDACTED:secret]', id='walrus-next-line-quoted'),
+        pytest.param("password :=\n'hunter pass'", '[REDACTED:secret]', id='walrus-next-line-single-quoted'),
+        pytest.param('password :=\n  hunter== next', '[REDACTED:secret] next', id='walrus-next-line-padded'),
+        pytest.param('password :=\n  aHVudGVyMjI0Mjg=\nuser', '[REDACTED:secret]\nuser', id='next-line-ends-in-padding'),
+        pytest.param('password := `hunterpass` next', '[REDACTED:secret] next', id='walrus-and-code-value'),
+        pytest.param('sep := " "; password := "$hunter pass" next', 'sep := " "; [REDACTED:secret] next', id='closed-string-before'),
+        pytest.param('dsn("host=", h); password := "/hunter+pass" next', 'dsn("host=", h); [REDACTED:secret] next', id='closed-setting-before'),
+        pytest.param("don't set password := '#hunter pass' next", "don't set [REDACTED:secret] next", id='apostrophe-before'),
+        pytest.param('"password" := "$hunter pass" next', '"[REDACTED:secret] next', id='quoted-name-and-value'),
+        pytest.param('"set password := "!hunter pass" next', '"set [REDACTED:secret] next', id='open-quote-before'),
+        pytest.param('password :=\n  aHVudGVyMjI0Mjg=', '[REDACTED:secret]', id='text-ends-in-padding'),
+        pytest.param('password :=\n  aHVudGVyMjI0Mjg= \t\nuser', '[REDACTED:secret] \t\nuser', id='padding-then-blanks'),
+        pytest.param('**accessToken:** zebra4242password?=token:adb', '**[REDACTED:secret]', id='marked-label-before-another-sign'),
+        pytest.param("'password'\t=>\t'zebra4242 pass'", "'[REDACTED:secret]", id='hash-rocket-between-tabs'),
+        pytest.param('password :=\r\n  emVicmE0MjQy=\r\nuser', '[REDACTED:secret]\r\nuser', id='next-line-ends-in-padding-crlf'),
+        pytest.param('password ?=\n  zebra4242 == x', '[REDACTED:secret] == x', id='next-line-value-before-a-comparison'),
+        pytest.param('password ?=\n  $zebra4242 next', '[REDACTED:secret] next', id='next-line-value-starts-with-a-symbol'),
+    ],
+)
+def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str) -> None:
+    """The value is hidden after each sign the rule reads between it and its name.
+
+    Proofs: red_proofs.toml#policy-secret-rule-reads-other-separators, #policy-padding-ends-a-value,
+    #policy-quoted-value-may-start-with-a-symbol, #policy-unmarked-reading-stays-beside-its-rewrite,
+    #policy-hash-rocket-may-stand-before-a-tab, #policy-padding-may-end-a-crlf-line,
+    #policy-value-may-stand-before-a-comparison, #policy-next-line-value-may-start-with-a-symbol.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param('TOKEN ?=\nREGISTRY ?= ghcr.io/acme', id='empty-conditional'),
+        pytest.param('token += 1; token += ch', id='append'),
+        pytest.param('tokens.map((token) => normalizeToken2(token))', id='arrow-function'),
+        pytest.param('TOKEN ?=\nlog("token -> "+fmt(name, 3)+" sent")', id='arrow-in-a-joined-string'),
+        pytest.param("TOKEN ?=\nSELECT u.token->'claims' AS c FROM users u", id='arrow-of-a-json-column'),
+        pytest.param('TOKEN ?=\ntoken -> "user" in the map, token <- user, token \u2192 session', id='arrow-in-prose'),
+        pytest.param('The "token ?=" operator and the "x" form.', id='sign-in-quotes'),
+        pytest.param('log("set password ?= " + name + " changed")', id='sign-at-the-end-of-a-string'),
+        pytest.param("s.startswith('token ?=') or s.endswith('x')", id='sign-in-single-quotes'),
+        pytest.param('print(f"token ?= " + name + " changed")', id='sign-in-a-prefixed-string'),
+        pytest.param('log(user + " token ?= " + name + " changed")', id='sign-between-blanks'),
+        pytest.param('echo $x."token ?= ".$name." changed";', id='sign-before-a-joined-name'),
+        pytest.param("[f('token ?=', a), 'x']; {'token ?=': 'x'}; ['token ?='] + ['x']; {'token ?='} | {'x'}", id='sign-before-each-closing-mark'),
+        pytest.param('say "token ?="; then "token ?=".', id='sign-before-punctuation'),
+        pytest.param('ifdef X\n  TOKEN ?=\n  REGISTRY ?= ghcr.io/acme\nendif', id='empty-indented-conditional'),
+        pytest.param('  TOKEN ?=\n  app.name := x', id='empty-conditional-then-dotted'),
+        pytest.param('  TOKEN ?=\n  app-name += x', id='empty-conditional-then-hyphen'),
+        pytest.param('  TOKEN ?=\n  APP\t= x', id='empty-conditional-then-tab'),
+        pytest.param('  TOKEN ?=\n  APP=x', id='empty-conditional-then-equals'),
+        pytest.param('  TOKEN ?=\n  APP:=x', id='empty-conditional-then-walrus'),
+        pytest.param('  TOKEN ?=\n  APP?=x', id='empty-conditional-then-conditional'),
+        pytest.param('  TOKEN ?=\n  APP+=x', id='empty-conditional-then-append'),
+        pytest.param('an empty `TOKEN ?=`, the line; (`token ?=`) `token ?=`: `token ?=`. Then `token ?=`', id='signs-in-code-marks'),
+        pytest.param('say "token ?=\t" + name + " changed"', id='sign-and-tab-at-the-end-of-a-string'),
+        pytest.param('  TOKEN ?=\n  REGISTRY_HOSTNAME = ghcr.io', id='empty-conditional-then-a-long-name'),
+    ],
+)
+def test_secret_rule_takes_no_prose_for_a_separator(text: str) -> None:
+    """A redaction cannot be undone, so text that names a credential and holds no value stays.
+
+    Proofs: red_proofs.toml#policy-arrow-is-no-separator, #policy-closing-quote-is-no-value,
+    #policy-empty-assignment-keeps-the-next-line, #policy-empty-assignment-keeps-an-indented-setting,
+    #policy-closing-quote-may-follow-a-tab, #policy-setting-name-may-be-long.
+    """
+    assert _redact("secret", text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param('if token == "@": return', id='comparison'),
+        pytest.param("const ok = token === 'if'", id='strict-comparison'),
+        pytest.param('tokens.map(token => normalizeToken2(token))', id='function'),
+        pytest.param("token => typeof token === 'string'", id='function-with-a-comparison'),
+        pytest.param("tokens.some(token =>\n  'admin' === token)", id='function-with-its-body-on-the-next-line'),
+    ],
+)
+def test_secret_rule_reads_no_more_after_a_comparison_or_a_function(text: str) -> None:
+    """A comparison, and `=>` before no quote, are code: the rule reads them as its plain `=` always did.
+
+    Proofs: red_proofs.toml#policy-comparison-is-no-separator, #policy-hash-rocket-needs-a-quoted-value,
+    #policy-hash-rocket-value-is-on-its-line.
+    """
+    plain = {match.span() for match in security_policy._SECRET_ASSIGNMENT.finditer(text)}
+    assert set(security_policy._secret_spans(text)) == plain
+
+
+@pytest.mark.parametrize(
     ("stored", "version"),
     [
         pytest.param("passwd=hunter22", 2, id="passwd=hunter22"),
@@ -1385,6 +1505,7 @@ def test_secret_rule_skips_no_text_that_holds_a_name(text: str) -> None:
         pytest.param("**token:** hunter22", 3, id="marked-label"),
         pytest.param("accessToken=hunter22", 4, id="camel-case-name"),
         pytest.param(LIVE["a GitHub token"], 5, id="bare-token"),
+        pytest.param("password := hunter22", 6, id="separator"),
     ],
 )
 def test_text_stored_under_an_older_rules_version_is_redacted_again(
@@ -1394,7 +1515,7 @@ def test_text_stored_under_an_older_rules_version_is_redacted_again(
 
     Proofs: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule,
     #policy-rules-version-covers-label-markup, #policy-rules-version-covers-the-wider-names,
-    #policy-rules-version-covers-bare-tokens.
+    #policy-rules-version-covers-bare-tokens, #policy-rules-version-covers-separators.
     """
     from recall.lite.store import LiteStore
 
