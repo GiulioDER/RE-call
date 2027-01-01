@@ -16100,6 +16100,18 @@ tests = ["tests/test_recall_hooks.py::test_session_start_guides_upcoming_answers
 recorded = "2026-12-28"
 
 [[proof]]
+id = "hosted-screen-reads-token-emphasis"
+label = "the upload screen reads only the original line and misses tokens in Markdown emphasis"
+target = "recall_rules/__init__.py"
+symbol = "secrets_in"
+find = "        readings = _token_readings(line)"
+replace = "        readings = {line}"
+tests = [
+    "tests/test_hosted_sync.py::test_hosted_sync_withholds_tokens_in_markdown_emphasis",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "hosted-sync-negative-deadline-kept"
 label = "a negative sync deadline is kept and no batch is ever sent"
 target = "recall_hooks/hosted.py"
@@ -36157,8 +36169,8 @@ recorded = "2026-12-19"
 id = "shared-rules-read-only-the-token-for-a-placeholder"
 label = "the run before a signed token can make it a placeholder"
 target = "recall_rules/__init__.py"
-symbol = "secrets_in"
-find = 'match.group(pattern.groupindex.get("token", 0))'
+symbol = "_token_matches"
+find = 'match.group(token)'
 replace = 'match.group(0)'
 tests = [
     "tests/test_hosted_screening.py::test_a_signed_token_after_a_placeholder_in_its_run_fires",
@@ -39937,7 +39949,7 @@ label = "a JWT's span stops before its signature"
 target = "recall_rules/__init__.py"
 symbol = "token_spans"
 find = "                end = signature.end()\n"
-replace = "                end = match.end()\n"
+replace = "                end = signature.start()\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a signed token (JWT)]",
 ]
@@ -40066,9 +40078,9 @@ recorded = "2026-12-31"
 id = "token-span-reads-only-the-token-for-a-placeholder"
 label = "a placeholder word before a JWT makes it an example"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
-find = "            if _is_placeholder(match.group(token)):\n"
-replace = "            if _is_placeholder(match.group(0)):\n"
+symbol = "_token_matches"
+find = "        if not _is_placeholder(match.group(token)):\n"
+replace = "        if not _is_placeholder(match.group(0)):\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_a_signed_token_after_a_placeholder_word",
 ]
@@ -40102,7 +40114,7 @@ recorded = "2026-12-30"
 id = "token-span-reads-through-underscores"
 label = "a token in Markdown underscores is not read"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
+symbol = "_token_readings"
 find = "{text, plain, outer}"
 replace = "{text}"
 tests = [
@@ -40115,7 +40127,7 @@ recorded = "2026-12-30"
 id = "token-span-reads-underscores-beside-a-hyphen-as-marks"
 label = "an underscore with a hyphen on its outer side never counts as a mark around the token"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
+symbol = "_token_readings"
 find = "{text, plain, outer}"
 replace = "{text, outer}"
 tests = [
@@ -40127,7 +40139,7 @@ recorded = "2026-12-30"
 id = "token-span-reads-underscores-beside-a-hyphen-as-text"
 label = "an underscore with a hyphen on its outer side always counts as a mark around the token"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
+symbol = "_token_readings"
 find = "{text, plain, outer}"
 replace = "{text, plain}"
 tests = [
@@ -40168,9 +40180,9 @@ recorded = "2026-12-26"
 id = "token-span-skips-placeholders"
 label = "a documented example counts as a token"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
-find = "            if _is_placeholder(match.group(token)):\n"
-replace = "            if False:\n"
+symbol = "_token_matches"
+find = "        if not _is_placeholder(match.group(token)):\n"
+replace = "        if True:\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[documented-example]",
 ]
@@ -40180,9 +40192,9 @@ recorded = "2026-12-26"
 id = "token-span-starts-at-the-token"
 label = "the span of a JWT starts at the word before it"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
-find = "            start, end = match.span(token)\n"
-replace = "            start, end = match.span()\n"
+symbol = "_token_matches"
+find = "            yield match.span(token)\n"
+replace = "            yield match.span()\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_a_signed_token_after_a_placeholder_word",
 ]

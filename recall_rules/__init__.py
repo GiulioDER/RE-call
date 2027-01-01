@@ -78,7 +78,7 @@ RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("a PyPI API token", re.compile(r"\bpypi-AgEI[A-Za-z0-9_\-]{50,}")),
     ("a private key", re.compile(r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----")),
     # A search goes from the start of a run of token characters to its first `eyJ`: every `eyJ` of a
-    # run shares the run's end, so trying each would be quadratic. `secrets_in` reads the `token`
+    # run shares the run's end, so trying each would be quadratic. `_token_matches` reads the `token`
     # group, so the run before it cannot make the token a placeholder.
     ("a signed token (JWT)", re.compile(
         r"(?<![A-Za-z0-9_\-])(?>[A-Za-z0-9_\-]*?(?=\beyJ))"
@@ -171,10 +171,11 @@ def secrets_in(text: str) -> list[Finding]:
         return []
     findings: list[Finding] = []
     for number, line in enumerate(text.split("\n"), start=1):
+        readings = _token_readings(line)
         for rule, pattern in RULES:
-            for match in pattern.finditer(line):
-                if not _is_placeholder(match.group(pattern.groupindex.get("token", 0))):
-                    findings.append(Finding(line=number, rule=rule))
+            # Several readings can see the same token. Its start identifies it within a rule.
+            starts = {start for reading in readings for start, _ in _token_matches(pattern, reading)}
+            findings.extend(Finding(line=number, rule=rule) for _ in starts)
     return findings
 
 
@@ -191,6 +192,23 @@ _KEY_LINES = re.compile(r"(?:(?:[\s>]|\\[nr])*+[A-Za-z0-9+/=]{16,}+)*")
 _EDGE_UNDERSCORES = re.compile(r"(?<!\w)_{1,3}(?!_)|(?<!_)_{1,3}(?!\w)")
 #: The same, but not where a hyphen stands on the outer side: a token may hold `-_` or `_-`.
 _OUTER_UNDERSCORES = re.compile(r"(?<![\w\-])_{1,3}(?!_)|(?<!_)_{1,3}(?![\w\-])")
+
+
+def _token_readings(text: str) -> set[str]:
+    """Read the original and the Markdown boundaries with positions preserved."""
+    if "_" not in text:
+        return {text}
+    plain, outer = (
+        marks.sub(lambda mark: " " * len(mark.group()), text) for marks in (_EDGE_UNDERSCORES, _OUTER_UNDERSCORES)
+    )
+    return {text, plain, outer}
+
+
+def _token_matches(pattern: re.Pattern[str], reading: str) -> Iterator[tuple[int, int]]:
+    token = pattern.groupindex.get("token", 0)
+    for match in pattern.finditer(reading):
+        if not _is_placeholder(match.group(token)):
+            yield match.span(token)
 
 
 def _private_key_end(text: str, reading: str, start: int) -> int:
@@ -219,16 +237,9 @@ def token_spans(text: str) -> Iterator[tuple[int, int]]:
     """
     if not any(literal in text for literal in LITERALS):
         return
-    plain, outer = (
-        marks.sub(lambda mark: " " * len(mark.group()), text) for marks in (_EDGE_UNDERSCORES, _OUTER_UNDERSCORES)
-    )
-    for pattern, reading in product((pattern for _rule, pattern in RULES), {text, plain, outer}):
-        for match in pattern.finditer(reading):
-            token = pattern.groupindex.get("token", 0)
-            if _is_placeholder(match.group(token)):
-                continue
-            start, end = match.span(token)
-            if token:
+    for pattern, reading in product((pattern for _rule, pattern in RULES), _token_readings(text)):
+        for start, end in _token_matches(pattern, reading):
+            if "token" in pattern.groupindex:
                 signature = _JWT_SIGNATURE.match(text, end)
                 assert signature is not None  # a `*` pattern always matches
                 end = signature.end()
