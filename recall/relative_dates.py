@@ -169,7 +169,7 @@ _UNCLEAR_BEFORE = {
 #: "or" right before a count. "OR" is an operating room or Oregon.
 _OR_BEFORE = re.compile(r"\b[Oo]r\s+\Z")
 #: "or" after a count, with signs between them.
-_OR_AFTER = re.compile(r"[\W_]+[Oo]r\b")
+_OR_AFTER = re.compile(r"[\W_]+[Oo]r(?![^\W_])")
 
 #: Where another person's message starts without quote marks on its lines.
 _OTHER_MESSAGE = re.compile(

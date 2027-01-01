@@ -406,6 +406,7 @@ def test_a_title_is_cut_after_letters_with_stops(text: str) -> None:
         pytest.param("The mill closed ten years ago, or in the nineties.", id="then-or-after-a-comma"),
         pytest.param("The mill closed ten years ago (Or in the nineties?).", id="then-or-in-brackets"),
         pytest.param("The mill closed ten years ago, _or in the nineties_.", id="then-or-in-italics"),
+        pytest.param("The mill closed ten years ago, _or_ in the nineties.", id="then-or-alone-in-italics"),
         pytest.param("I left about two years ago.", id="about"),
         pytest.param("I left at least a year ago.", id="at-least"),
         pytest.param("I left a year ago in the spring.", id="season"),
@@ -416,7 +417,8 @@ def test_a_count_with_another_number_or_a_hedge_is_left_alone(text: str) -> None
     `red_proofs.toml#relative-dates-or-special-blank`, for "or-special-blank",
     `red_proofs.toml#relative-dates-or-after-a-count`, for the cases whose id starts with "then",
     `red_proofs.toml#relative-dates-or-after-capital`, for "then-or-in-brackets",
-    `red_proofs.toml#relative-dates-or-after-underscore`, for "then-or-in-italics",
+    `red_proofs.toml#relative-dates-or-after-underscore`, for the two cases whose id ends in "in-italics",
+    `red_proofs.toml#relative-dates-or-after-underscore-behind`, for "then-or-alone-in-italics",
     `red_proofs.toml#relative-dates-count-in-sentence`, for the others but "fifteen-or-twelve", which both rules
     leave alone."""
     assert _found(text) == []

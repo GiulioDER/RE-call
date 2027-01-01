@@ -24747,6 +24747,7 @@ tests = [
     "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-after-a-comma]",
     "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-in-brackets]",
     "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-in-italics]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-alone-in-italics]",
 ]
 recorded = "2026-12-31"
 
@@ -24755,8 +24756,8 @@ id = "relative-dates-or-after-capital"
 label = "an Or with a capital after a count is not seen"
 target = "recall/relative_dates.py"
 symbol = "_OR_AFTER"
-find = "[\\W_]+[Oo]r\\b"
-replace = "[\\W_]+or\\b"
+find = "[\\W_]+[Oo]r(?![^\\W_])"
+replace = "[\\W_]+or(?![^\\W_])"
 tests = [
     "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-in-brackets]",
 ]
@@ -24767,8 +24768,8 @@ id = "relative-dates-or-after-capitals"
 label = "OR in capitals after a count is taken for the word or"
 target = "recall/relative_dates.py"
 symbol = "_OR_AFTER"
-find = "[\\W_]+[Oo]r\\b"
-replace = "[\\W_]+(?i:or)\\b"
+find = "[\\W_]+[Oo]r(?![^\\W_])"
+replace = "[\\W_]+(?i:or)(?![^\\W_])"
 tests = [
     "tests/test_relative_dates.py::test_a_phrase_with_no_alternative_after_it_is_dated[operating-room]",
 ]
@@ -24791,7 +24792,7 @@ id = "relative-dates-or-after-in-a-word"
 label = "a word that begins with or is taken for the word or"
 target = "recall/relative_dates.py"
 symbol = "_OR_AFTER"
-find = "[\\W_]+[Oo]r\\b"
+find = "[\\W_]+[Oo]r(?![^\\W_])"
 replace = "[\\W_]+[Oo]r"
 tests = [
     "tests/test_relative_dates.py::test_a_phrase_with_no_alternative_after_it_is_dated[starts-with-or]",
@@ -24827,12 +24828,25 @@ id = "relative-dates-or-after-underscore"
 label = "an underscore before the word or hides it from the count"
 target = "recall/relative_dates.py"
 symbol = "_OR_AFTER"
-find = "[\\W_]+[Oo]r\\b"
-replace = "\\W+[Oo]r\\b"
+find = "[\\W_]+[Oo]r(?![^\\W_])"
+replace = "\\W+[Oo]r(?![^\\W_])"
 tests = [
     "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-in-italics]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-alone-in-italics]",
 ]
 recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-underscore-behind"
+label = "an underscore behind the word or hides it from the count"
+target = "recall/relative_dates.py"
+symbol = "_OR_AFTER"
+find = "[\\W_]+[Oo]r(?![^\\W_])"
+replace = "[\\W_]+[Oo]r\\b"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-alone-in-italics]",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "relative-dates-or-before-a-count"
