@@ -134,12 +134,10 @@ def render(
 ) -> str:
     """The block for `entries` (best match first), or "" when none is shown.
 
-    With `whole_files` 0 (the hook, and a diff scope) it holds at most `MAX_BUGS` bugs and
-    `MAX_LESSONS` lessons in `MAX_BLOCK_CHARS`. With `whole_files` N > 0, a scope of N whole files,
-    bugs have no count cap and use severity before recency within each match level.
-    The block may hold `MAX_BLOCK_CHARS * N`. In either scope, lessons in force lead the brief and
-    fill the shared lesson cap first. Lessons outside their window follow bugs, and so do lessons
-    that are superseded or whose supersession is ambiguous.
+    The kind table and `MAX_BLOCK_CHARS` bound hook and diff scopes. A scope of N whole files
+    allows `MAX_BLOCK_CHARS * N` characters and uncapped bugs, ranked by severity before recency
+    within each match level. Lessons in force lead and fill the shared lesson cap first.
+    Superseded, ambiguous and out-of-window lessons follow bugs.
     The notes at the end report lessons cut by the count cap, including unclear supersession,
     and lines cut by the size cap.
     """
@@ -150,12 +148,16 @@ def render(
         raise ValueError(f"whole_files must be 0 or more, not {whole_files}")
     uncapped: set[str] = {"bug"} if whole_files else set()
     block_chars = MAX_BLOCK_CHARS * max(whole_files, 1)
+    lesson_cap = _KIND_VIEW["lesson"][2]
     views = [_brief_view(entry, file_level_only) for entry in entries]
     ordered = _newest_first(views, file_level_only)
     if whole_files:
         ordered = _severity_first(ordered)
     buckets: dict[str, list[tuple[_BriefEntry, bool]]] = {kind: [] for kind in _KIND_VIEW}
-    inactive_candidates: list[tuple[_BriefEntry, bool]] = []
+    active_lessons = buckets["lesson"]
+    inactive_lessons: list[tuple[_BriefEntry, bool]] = []
+    lesson_count = 0
+    omitted_ambiguous = False
     for view in ordered:
         entry = view.entry
         kind = entry.get("kind")
@@ -167,22 +169,28 @@ def render(
         successor = entry.get("superseded_by")
         if successor is not None and successor in retraction_files:
             continue
+        if kind == "lesson":
+            lesson_count += 1
+            inactive_slots = lesson_cap - len(active_lessons)
+            if inactive_slots <= 0 or (successor is not None and len(inactive_lessons) >= inactive_slots):
+                omitted_ambiguous |= successor == AMBIGUOUS
+                continue
         in_window = window_contains(parse_window(entry.get("valid_from"), entry.get("valid_until")), now)
         if kind == "lesson" and (not in_window or entry.get("superseded_by") is not None):
-            bucket = inactive_candidates
+            if len(inactive_lessons) >= lesson_cap - len(active_lessons):
+                continue
+            bucket = inactive_lessons
         bucket.append((view, in_window))
-    active_lessons = buckets["lesson"][:MAX_LESSONS]
-    inactive_slots = MAX_LESSONS - len(active_lessons)
-    inactive_lessons = inactive_candidates[:inactive_slots]
+        if kind == "lesson" and len(active_lessons) + len(inactive_lessons) > lesson_cap:
+            displaced, _ = inactive_lessons.pop()
+            omitted_ambiguous |= displaced.entry.get("superseded_by") == AMBIGUOUS
     lines = active_lessons + buckets["bug"] + inactive_lessons
     if not lines:
         return ""
-    omitted_inactive = inactive_candidates[inactive_slots:]
-    omitted_count = len(buckets["lesson"]) - len(active_lessons) + len(omitted_inactive)
+    omitted_count = lesson_count - len(active_lessons) - len(inactive_lessons)
     lesson_note = ""
     if omitted_count:
-        ambiguous = any(view.entry.get("superseded_by") == AMBIGUOUS for view, _ in omitted_inactive)
-        detail = ", with unclear supersession" if ambiguous else ""
+        detail = ", with unclear supersession" if omitted_ambiguous else ""
         lesson_note = f"(Lesson cap omitted {omitted_count}{detail})"
     head = [
         f"## {HEADING}",

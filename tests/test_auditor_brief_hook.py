@@ -235,7 +235,7 @@ import pytest
 import recall.records_files as records_files
 import recall_hooks
 from recall.anchors import symbol_sha
-from recall_hooks import auditor_brief
+from recall_hooks import auditor_brief, auditor_brief_render
 from tests.audit_memory_support import EXPECTED, REPO
 
 BUG = EXPECTED["RE-call__0123456789ab__BUG-001.md"]
@@ -2392,8 +2392,11 @@ def test_brief_reports_lessons_omitted_by_the_count_cap(
     valid_until: str | None,
     long_lines: bool,
     expected_notice: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """red_proofs.toml#auditor-brief-lesson-cap-omissions"""
+    """red_proofs.toml#auditor-brief-lesson-cap-omissions
+    red_proofs.toml#auditor-brief-lesson-cap-notice-budget
+    """
     lesson_rule = "x" * auditor_brief.MAX_LINE_CHARS if long_lines else "Check the lease."
     lessons = [
         {
@@ -2410,14 +2413,59 @@ def test_brief_reports_lessons_omitted_by_the_count_cap(
     bugs = [_long_bug(n) for n in range(auditor_brief.MAX_BUGS)] if long_lines else [
         _entry(1, "exact", "Pool._lease")
     ]
-    block = _render([*lessons, *bugs, omitted])
+    entries = [*lessons, *bugs]
+    block_cap = auditor_brief_render.MAX_BLOCK_CHARS
+    if long_lines:
+        block_cap = len(_render(entries)) + len(expected_notice)
+        monkeypatch.setattr(auditor_brief_render, "MAX_BLOCK_CHARS", block_cap)
+    block = _render([*entries, omitted])
     assert omitted["id"] not in block
     assert block.splitlines().count(expected_notice) == 1
-    assert len(block) <= auditor_brief.MAX_BLOCK_CHARS
+    assert len(block) <= block_cap
     if long_lines:
         assert block.splitlines()[-2].endswith("more not shown: size cap)")
     else:
-        assert block.replace(expected_notice + "\n", "") == _render([*lessons, *bugs])
+        assert block.replace(expected_notice + "\n", "") == _render(entries)
+
+
+def test_brief_counts_in_force_and_ambiguous_lesson_overflow() -> None:
+    """red_proofs.toml#auditor-brief-lesson-cap-mixed-omissions"""
+    cap = auditor_brief.MAX_LESSONS
+    lessons = []
+    for number in range(cap + 2):
+        date = "2026-10-20" if number == cap + 1 else "2026-10-01"
+        lesson = {**_lesson(number), "date": date}
+        lessons.append({
+            **_entry(number, "exact", "Pool._lease"),
+            "kind": "lesson", "id": lesson["id"], "recall_record": lesson,
+        })
+    lessons[-1]["superseded_by"] = "<ambiguous>"
+
+    lines = _render(lessons).splitlines()
+    assert [line.split()[1] for line in lines if line.startswith("LESSON ")] == [
+        lesson["id"] for lesson in lessons[:cap]
+    ]
+    assert [line for line in lines if line.startswith("(Lesson cap omitted ")] == [
+        "(Lesson cap omitted 2, with unclear supersession)"
+    ]
+
+
+def test_brief_uses_the_configured_lesson_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#auditor-brief-lesson-cap-from-kind-view"""
+    label, text_field, _ = auditor_brief_render._KIND_VIEW["lesson"]
+    monkeypatch.setitem(auditor_brief_render._KIND_VIEW, "lesson", (label, text_field, 1))
+    lessons = []
+    for number in range(91, 94):
+        lesson = _lesson(number)
+        lessons.append({
+            **_entry(number, "exact", "Pool._lease"),
+            "kind": "lesson", "id": lesson["id"], "recall_record": lesson,
+        })
+    lessons[-1]["valid_until"] = "2026-10-27"
+
+    lines = _render(lessons).splitlines()
+    assert [line.split()[1] for line in lines if line.startswith("LESSON ")] == [lessons[0]["id"]]
+    assert lines.count("(Lesson cap omitted 2)") == 1
 
 
 @pytest.mark.parametrize("prompt", [f"Audit the change to {FILE}.", ""], ids=["named-file", "diff"])
