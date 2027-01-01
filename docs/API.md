@@ -900,10 +900,12 @@ A hit on that memo then carries `dates`:
 `start` and `end` are positions in the text as stored, which is the hit's `text`. They count Unicode
 characters (code points), as Python does. The LangChain and LlamaIndex adapters put a warning in front
 of the text of a hit that is not trusted, so there the positions count from the first character after
-that warning and its line break. A phrase has one `date`, or a `first_day` and `last_day`. Nothing else changes: ranking, verdicts, chunk ids,
-revisions, citations and vectors are the same with the switch on or off, and a passage with no dates
-has no `dates` key. The dates do take room, so a server that packs evidence into a token budget may
-fit fewer passages.
+that warning and its line break.
+
+A phrase has one `date`, or a `first_day` and `last_day`. Nothing else changes: ranking, verdicts,
+chunk ids, revisions, citations and vectors are the same with the switch on or off, and a passage with
+no dates has no `dates` key. The dates do take room, so a server that packs evidence into a token
+budget may fit fewer passages.
 
 | Where | What it shows |
 |---|---|
