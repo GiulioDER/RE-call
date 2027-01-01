@@ -30223,6 +30223,62 @@ tests = [
 recorded = "2026-12-30"
 
 [[proof]]
+id = "relative-dates-emphasis"
+label = "a word right behind an underscore is not seen as a sign of time"
+target = "recall/relative_dates.py"
+symbol = "_START"
+find = "_START = r\"(?<![^\\W_])(?<![^\\W_]_)(?<![^\\W_]__)\""
+replace = "_START = r\"\\b\""
+tests = [
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[weekday-in-italics]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[hedge-between-underscores]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[only-a-day-in-italics]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-emphasis-end"
+label = "a word right before an underscore is not seen as a sign of time"
+target = "recall/relative_dates.py"
+symbol = "_END"
+find = "_END = r\"(?!_*[^\\W_])\""
+replace = "_END = r\"\\b\""
+tests = [
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[weekday-in-italics]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[day-in-bold]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[hedge-between-underscores]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[only-a-day-in-bold-before-the-colon]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-emphasis-end-in-a-name"
+label = "a word that opens a name with underscores counts as a sign of time"
+target = "recall/relative_dates.py"
+symbol = "_END"
+find = "_END = r\"(?!_*[^\\W_])\""
+replace = "_END = r\"(?![^\\W_])\""
+tests = [
+    "tests/test_relative_dates.py::test_a_name_with_underscores_is_no_sign_of_time[day_count]",
+    "tests/test_relative_dates.py::test_a_name_with_underscores_is_no_sign_of_time[may__run]",
+    "tests/test_relative_dates.py::test_a_name_with_underscores_is_no_sign_of_time[week_2_plan]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-emphasis-in-a-name"
+label = "a word that closes a name with underscores counts as a sign of time"
+target = "recall/relative_dates.py"
+symbol = "_START"
+find = "_START = r\"(?<![^\\W_])(?<![^\\W_]_)(?<![^\\W_]__)\""
+replace = "_START = r\"(?<![^\\W_])\""
+tests = [
+    "tests/test_relative_dates.py::test_a_name_with_underscores_is_no_sign_of_time[test_last]",
+    "tests/test_relative_dates.py::test_a_name_with_underscores_is_no_sign_of_time[sync__today]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "relative-dates-evidence-item"
 label = "an evidence item drops the dates of its bundle"
 target = "recall/application/response_shaping.py"
@@ -31605,6 +31661,18 @@ tests = [
 recorded = "2026-12-31"
 
 [[proof]]
+id = "relative-dates-title-in-a-section"
+label = "a dated title inside a dated section ends that section"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "if not level and _names_another_day(title, said):"
+replace = "if _names_another_day(title, said):"
+tests = [
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[day-in-the-section-of-a-month]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "relative-dates-title-indented"
 label = "a line of indented code that begins with # is read as a heading"
 target = "recall/relative_dates.py"
@@ -31701,6 +31769,34 @@ tests = [
     "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[month-colon]",
 ]
 recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-number-before"
+label = "an hour behind the month is read as the memo's own day"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "{no_number}{month}"
+replace = "{month}"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-number-in-a-clock-time]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-number-after-an-ordinal]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-number-after-of]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-after-another]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-after-another-year]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-title-of"
+label = "the memo's own day after \"of\" counts as another day"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "(?<!\\d\\sof\\s)"
+replace = "(?<!\\sof\\s)"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-day-after-of]",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "relative-dates-title-over-a-list"
@@ -31842,6 +31938,18 @@ tests = [
     "tests/test_relative_dates.py::test_how_far_a_title_reaches[own-day-over-a-list]",
 ]
 recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-underline-level"
+label = "a heading over \"---\" is as high as one over \"===\""
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "here = 1 if \"=\" in below[0] else 2"
+replace = "here = 2"
+tests = [
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[second-level-with-a-line-under-it]",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "relative-dates-title-underlined"

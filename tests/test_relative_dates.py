@@ -341,10 +341,13 @@ def test_quoted_words_are_left_alone(text: str) -> None:
         pytest.param("We met yesterday (Fri).", id="short-weekday"),
         pytest.param("Because it was the 12th, we met yesterday.", id="ordinal"),
         pytest.param("It was the 5th for Dr. Lee yesterday.", id="title"),
+        pytest.param("On _Monday_ Ann said that she left yesterday.", id="weekday-in-italics"),
+        pytest.param("On __3 May__ Ann said that she left yesterday.", id="day-in-bold"),
     ],
 )
 def test_a_sentence_with_another_time_in_it_is_left_alone(text: str) -> None:
-    """`red_proofs.toml#relative-dates-time-in-sentence`."""
+    """`red_proofs.toml#relative-dates-time-in-sentence`, `red_proofs.toml#relative-dates-emphasis`,
+    `red_proofs.toml#relative-dates-emphasis-end`."""
     assert _found(text) == []
 
 
@@ -409,6 +412,7 @@ def test_a_title_is_cut_after_letters_with_stops(text: str) -> None:
         pytest.param("The mill closed ten years ago, _or in the nineties_.", id="then-or-in-italics"),
         pytest.param("The mill closed ten years ago, _or_ in the nineties.", id="then-or-alone-in-italics"),
         pytest.param("I left about two years ago.", id="about"),
+        pytest.param("I left _about_ two years ago.", id="hedge-between-underscores"),
         pytest.param("I left at least a year ago.", id="at-least"),
         pytest.param("I left a year ago in the spring.", id="season"),
     ],
@@ -420,6 +424,8 @@ def test_a_count_with_another_number_or_a_hedge_is_left_alone(text: str) -> None
     `red_proofs.toml#relative-dates-or-after-capital`, for "then-or-in-brackets",
     `red_proofs.toml#relative-dates-or-after-underscore`, for the two cases whose id ends in "in-italics",
     `red_proofs.toml#relative-dates-or-after-underscore-behind`, for "then-or-alone-in-italics",
+    `red_proofs.toml#relative-dates-emphasis` and `red_proofs.toml#relative-dates-emphasis-end`, for
+    "hedge-between-underscores",
     `red_proofs.toml#relative-dates-count-in-sentence`, for the others but "fifteen-or-twelve", which both rules
     leave alone."""
     assert _found(text) == []
@@ -463,6 +469,12 @@ def test_a_phrase_with_no_alternative_after_it_is_dated(text: str, words: str) -
     `red_proofs.toml#relative-dates-or-after-later`, for "or-later",
     `red_proofs.toml#relative-dates-or-after-counts-only`, for "no-count"."""
     assert [item[0] for item in _found(text)] == [words]
+
+
+@pytest.mark.parametrize("name", ["day_count", "may__run", "test_last", "sync__today", "week_2_plan"])
+def test_a_name_with_underscores_is_no_sign_of_time(name: str) -> None:
+    """`red_proofs.toml#relative-dates-emphasis-in-a-name`, `red_proofs.toml#relative-dates-emphasis-end-in-a-name`."""
+    assert [item[0] for item in _found(f"We renamed {name} yesterday.")] == ["yesterday"]
 
 
 def test_the_rule_on_or_reaches_counts_only() -> None:
@@ -595,6 +607,8 @@ def test_a_time_in_another_sentence_does_not_matter(text: str) -> None:
         pytest.param("Release 1.2:\n---\n- Ann shipped the parser yesterday", id="dash-underlined-heading"),
         pytest.param("**Standup on 3 May:**\n- Ann shipped the parser yesterday", id="bold"),
         pytest.param("_Standup on 3 May:_\n- Ann shipped the parser yesterday", id="underscore"),
+        pytest.param("_Friday:_\n- Ann shipped the parser yesterday", id="only-a-day-in-italics"),
+        pytest.param("__3 May__:\n- Ann shipped the parser yesterday", id="only-a-day-in-bold-before-the-colon"),
         pytest.param("Standup on 3 May: \t\n- Ann shipped the parser yesterday", id="blanks-after-the-colon"),
         pytest.param("Standup on 3 May:\u00a0\n- Ann shipped the parser yesterday", id="fixed-blank-after-the-colon"),
         pytest.param("Standup on 3 May:\u2009\n- Ann shipped the parser yesterday", id="thin-blank-after-the-colon"),
@@ -664,7 +678,8 @@ def test_a_list_under_a_line_that_gives_its_day_is_left_alone(text: str) -> None
     `red_proofs.toml#relative-dates-list-under-a-number`, `red_proofs.toml#relative-dates-list-code-between`,
     `red_proofs.toml#relative-dates-list-marks`, `red_proofs.toml#relative-dates-list-emoji-list`,
     `red_proofs.toml#relative-dates-list-emoji-bold`, `red_proofs.toml#relative-dates-list-emoji-class`,
-    `red_proofs.toml#relative-dates-list-en-dash`, `red_proofs.toml#relative-dates-list-item-paragraph`."""
+    `red_proofs.toml#relative-dates-list-en-dash`, `red_proofs.toml#relative-dates-list-item-paragraph`,
+    `red_proofs.toml#relative-dates-emphasis`, `red_proofs.toml#relative-dates-emphasis-end`."""
     assert _found(text) == []
     assert _found(text.replace("\n", "\r\n")) == []
 
@@ -824,13 +839,19 @@ def test_a_list_under_another_line_and_the_text_around_a_list_are_dated(text: st
         pytest.param("## 8 - 10 May", id="own-day-ends-a-spaced-range"),
         pytest.param("## May 10-12", id="own-day-opens-a-range"),
         pytest.param("## 9 and 10 May", id="own-day-of-two"),
+        pytest.param("## 3 May, 10:30", id="own-number-in-a-clock-time"),
+        pytest.param("## 3rd May 10 a.m.", id="own-number-after-an-ordinal"),
+        pytest.param("## 3 of May 10:30", id="own-number-after-of"),
+        pytest.param("**3rd of May, 10 May**", id="own-day-after-another"),
+        pytest.param("## 2022 May 10", id="own-day-after-another-year"),
     ],
 )
 def test_text_under_a_title_that_names_another_day_is_left_alone(title: str) -> None:
     """`red_proofs.toml#relative-dates-title-another-year`, `red_proofs.toml#relative-dates-title-bold-underscores`,
     `red_proofs.toml#relative-dates-title-dash`, `red_proofs.toml#relative-dates-title-day`,
     `red_proofs.toml#relative-dates-title-day-before-month`, `red_proofs.toml#relative-dates-title-line`,
-    `red_proofs.toml#relative-dates-title-month`, `red_proofs.toml#relative-dates-title-own-range`,
+    `red_proofs.toml#relative-dates-title-month`, `red_proofs.toml#relative-dates-title-number-before`,
+    `red_proofs.toml#relative-dates-title-own-range`,
     `red_proofs.toml#relative-dates-title-own-spaced-range`, `red_proofs.toml#relative-dates-title-underlined`,
     `red_proofs.toml#relative-dates-title-weekday-alone`."""
     text = f"{title}\n\nBo left.\n\nAnn shipped it yesterday."
@@ -848,6 +869,9 @@ def test_text_under_a_title_that_names_another_day_is_left_alone(title: str) -> 
         pytest.param("## Wednesday, 10 May 2023", id="own-weekday"),
         pytest.param("## Wed May 10th", id="own-short-weekday"),
         pytest.param("## 2023-05-10 (10 May)", id="own-day-twice"),
+        pytest.param("## 10 May, 10:30", id="own-day-with-a-clock-time"),
+        pytest.param("## May 10, 10:30", id="own-month-first-with-a-clock-time"),
+        pytest.param("## Minutes of May 10", id="own-day-after-of"),
         pytest.param("## Next steps", id="next"),
         pytest.param("## Release 1.2", id="version"),
         pytest.param("## Tests 14/20", id="count"),
@@ -864,8 +888,9 @@ def test_text_under_a_title_that_names_another_day_is_left_alone(title: str) -> 
 )
 def test_text_under_another_title_is_dated(title: str) -> None:
     """`red_proofs.toml#relative-dates-title-count`, `red_proofs.toml#relative-dates-title-item`,
-    `red_proofs.toml#relative-dates-title-last-sentence`, `red_proofs.toml#relative-dates-title-own-day`,
-    `red_proofs.toml#relative-dates-title-own-numbers`, `red_proofs.toml#relative-dates-title-own-weekday`,
+    `red_proofs.toml#relative-dates-title-last-sentence`, `red_proofs.toml#relative-dates-title-of`,
+    `red_proofs.toml#relative-dates-title-own-day`, `red_proofs.toml#relative-dates-title-own-numbers`,
+    `red_proofs.toml#relative-dates-title-own-weekday`,
     `red_proofs.toml#relative-dates-title-wrapped-sentence`. The cases that no row names are controls."""
     text = f"{title}\n\nAnn shipped it yesterday."
     assert _found(text)[-1:] == [("yesterday", "2023-05-09", "2023-05-09", False)]
@@ -886,6 +911,8 @@ def test_the_memos_own_day_is_known_beside_a_longer_short_weekday(title: str, sa
     [
         pytest.param("## 3 May\n\n### Parser\n\nAnn shipped it yesterday.", 0, id="lower-heading"),
         pytest.param("## 3 May\n\n### 10 May\n\nAnn shipped it yesterday.", 0, id="own-day-below"),
+        pytest.param("# May 2023\n\n## 3 May\n\nAnn shipped it yesterday.", 0, id="day-in-the-section-of-a-month"),
+        pytest.param("3 May\n===\n\nParser\n---\n\nAnn shipped it yesterday.", 0, id="second-level-with-a-line-under-it"),
         pytest.param("## 3 May\n\nParser:\n\nAnn shipped it yesterday.", 0, id="label"),
         pytest.param("## 3 May\n\nBo left.\n\n## Parser\n\nAnn shipped it yesterday.", 1, id="same-level"),
         pytest.param("### 3 May\n\nBo left.\n\n## Parser\n\nAnn shipped it yesterday.", 1, id="higher-heading"),
@@ -911,7 +938,8 @@ def test_how_far_a_title_reaches(text: str, dates: int) -> None:
     `red_proofs.toml#relative-dates-title-line`, `red_proofs.toml#relative-dates-title-lower-heading`,
     `red_proofs.toml#relative-dates-title-over-a-list`, `red_proofs.toml#relative-dates-title-over-a-rule`,
     `red_proofs.toml#relative-dates-title-own-day`, `red_proofs.toml#relative-dates-title-own-label`,
-    `red_proofs.toml#relative-dates-title-same-level`. The cases that no row names are controls."""
+    `red_proofs.toml#relative-dates-title-same-level`, `red_proofs.toml#relative-dates-title-in-a-section`,
+    `red_proofs.toml#relative-dates-title-underline-level`. The cases that no row names are controls."""
     assert len(_found(text)) == len(_found(text.replace("\n", "\r\n"))) == dates
 
 

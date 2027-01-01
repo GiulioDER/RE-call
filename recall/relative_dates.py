@@ -56,19 +56,23 @@ _PHRASE = re.compile(
     _FLAGS,
 )
 
+#: The edges of a word. An underscore is one where it marks emphasis ("_Monday_"), not inside a name ("day_count").
+_START = r"(?<![^\W_])(?<![^\W_]_)(?<![^\W_]__)"
+_END = r"(?!_*[^\W_])"
 #: Another sign of time in a sentence, which can move the phrase's date or name it already.
 _TIME = re.compile(
-    rf"\b(?:(?:{_WEEKDAY})s?|{_MONTH}|(?-i:Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)|today|tonight|yesterday|tomorrow"
-    r"|ago|last|next|hours?|days?|weeks?|weekends?|fortnights?|months?|quarters?|years?|decades?)\b"
-    r"|\b\d{4}\b|\b\d{1,2}(?:[/.:]\d{1,2}|st|nd|rd|th)\b",
+    rf"{_START}(?:(?:{_WEEKDAY})s?|{_MONTH}|(?-i:Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)|today|tonight|yesterday|tomorrow"
+    r"|ago|last|next|hours?|days?|weeks?|weekends?|fortnights?|months?|quarters?|years?|decades?"
+    rf"|\d{{4}}|\d{{1,2}}(?:[/.:]\d{{1,2}}|st|nd|rd|th)){_END}",
     _FLAGS,
 )
 #: What else can change a count ("5 or 6 days ago", "about a year ago", "a year ago this spring").
 _COUNT_CHANGED = re.compile(
-    rf"\d|\b(?:{'|'.join(word for word in _COUNTS if word != 'a')}"
+    rf"\d|{_START}(?:{'|'.join(word for word in _COUNTS if word != 'a')}"
     r"|(?:twen|thir|fou?r|fif|six|seven|eigh|nine)(?:teen|ty)|(?:dozen|hundred|thousand|[a-z]*illion)s?"
     r"|half|couple|few|several|about|around|roughly|some|maybe|perhaps|almost|nearly"
-    r"|over|under|exactly|within|between|than|least|most|every|spring|summer|autumn|fall|winter|christmas|easter)\b",
+    r"|over|under|exactly|within|between|than|least|most|every|spring|summer|autumn|fall|winter|christmas|easter)"
+    rf"{_END}",
     _FLAGS,
 )
 
@@ -473,9 +477,11 @@ def _names_another_day(title: str, said: date) -> bool:
     """Whether `title` names a day, a week or a month, other than the full day `said` with or without its year."""
     name = _MONTHS[said.month - 1]
     month, day = rf"{name[:3]}(?:t|{name[3:]})?", rf"0?{said.day}(?:st|nd|rd|th)?"
+    # In "3 May, 10:30" the month goes with the number before it, and the 10 is no day.
+    no_number = r"(?<!\d[\s-])(?<!\d\sof\s)(?<!\d[a-z]{2}[\s-])(?<!\d[a-z]{2}\sof\s)"
     title, found = re.subn(
         rf"\b(?:{said.year}(?P<cut>[-/.])0?{said.month}(?P=cut){day}|{day}\.0?{said.month}\.{said.year}"
-        rf"|(?:{day}[\s-](?:of\s)?{month}|{month}\.?,?\s{day})(?:,?[\s-]{said.year}|(?!,?[\s-]\d{{4}})))(?:\b|(?=T\d))",
+        rf"|(?:{day}[\s-](?:of\s)?{month}|{no_number}{month}\.?,?\s{day})(?:,?[\s-]{said.year}|(?!,?[\s-]\d{{4}})))(?:\b|(?=T\d))",
         "\0", title.replace("_", " "), flags=_FLAGS)
     if found:
         weekday = _WEEKDAYS[said.weekday()]
