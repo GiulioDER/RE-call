@@ -872,6 +872,8 @@ def test_text_under_a_title_that_names_another_day_is_left_alone(title: str) -> 
         pytest.param("## 10 May, 10:30", id="own-day-with-a-clock-time"),
         pytest.param("## May 10, 10:30", id="own-month-first-with-a-clock-time"),
         pytest.param("## Minutes of May 10", id="own-day-after-of"),
+        pytest.param("## 10:30 May 10", id="own-day-after-a-clock-time"),
+        pytest.param("## 9am May 10", id="own-day-after-an-hour"),
         pytest.param("## Next steps", id="next"),
         pytest.param("## Release 1.2", id="version"),
         pytest.param("## Tests 14/20", id="count"),
@@ -889,6 +891,7 @@ def test_text_under_a_title_that_names_another_day_is_left_alone(title: str) -> 
 def test_text_under_another_title_is_dated(title: str) -> None:
     """`red_proofs.toml#relative-dates-title-count`, `red_proofs.toml#relative-dates-title-item`,
     `red_proofs.toml#relative-dates-title-last-sentence`, `red_proofs.toml#relative-dates-title-of`,
+    `red_proofs.toml#relative-dates-title-clock-before`, `red_proofs.toml#relative-dates-title-ordinal-before`,
     `red_proofs.toml#relative-dates-title-own-day`, `red_proofs.toml#relative-dates-title-own-numbers`,
     `red_proofs.toml#relative-dates-title-own-weekday`,
     `red_proofs.toml#relative-dates-title-wrapped-sentence`. The cases that no row names are controls."""

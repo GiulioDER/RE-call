@@ -1077,7 +1077,8 @@ This also leaves out correct dates, when the text counts from the day of the mem
 - under a lower title in the section of another day or a month: "### Parser" inside "## 3 May", "Parser:"
   after "3 May:", or "## 10 May" inside "# May 2023";
 - under the memo's own day with slashes ("## 05/10/2023"), whose order cannot be known, with a short year
-  ("## 10.05.23"), or beside another number that can be a day ("## Sprint 4 - 10 May", "## 2023 May 10");
+  ("## 10.05.23"), or beside another number that can be a day ("## Sprint 4 - 10 May"), or with the month
+  first and right behind any number but a clock time such as "10:30" or "9am" ("## 2023 May 10", "## Q2 May 10");
 - under words that only look like a day, such as "## Part 1/2", "## Support 24/7" or "## Sun exposure".
 
 So short sentences with one date each, in paragraphs without quotations, are dated best.
@@ -1146,9 +1147,10 @@ Known limits, where a wrong date can be shown:
   "## Week #18", "## W18", "***Crew, 3 May***", and "## 3 May" with two spaces or a no-break space before
   "May". So are these on a line without "#", bold or a colon: `Monday — 3 May`, "Monday/Tuesday", "3 to 5
   May" and "2023-05-03T09:30";
-- a title with the memo's own day counts as that day although it also names another day or another year in one
-  of these ways: "## May 10, 11", "## 9 or 10 May", "## 9 through 10 May", "## May 10 until 12", `## 8—10 May`,
-  "## 09.-10.05.2023", "## Wed 3 - Wed 10 May", "## 10 May 22", "## 10 May (2022)" and "## 2022, 10 May";
+- a title with the memo's own day can count as that day although it also names another day or another year, for
+  example in "## 2022 10 May", "## 2022, 10 May", "## 2022, May 10", "## 10 May 22", "## 10 May (2022)",
+  "## 9, 10 May", "## May 10, 11", "## 9 or 10 May", "## 9 through 10 May", "## May 10 until 12", `## 8—10 May`,
+  "## 09.-10.05.2023" and "## Wed 3 - Wed 10 May";
 - a day such as "05-03-23" is not seen above a list or in a sentence: "We met Bo on 05-03-23 and he left
   yesterday." gets a date;
 - a section under a dated title can end too early, so the text after it gets a date: at a list item that is

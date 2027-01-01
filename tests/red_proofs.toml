@@ -31560,6 +31560,16 @@ tests = [
 recorded = "2026-12-31"
 
 [[proof]]
+id = "relative-dates-title-clock-before"
+label = "the minutes of a clock time take the month behind them"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "(?:(?<!\\d[\\s-])|(?<=:\\d\\d[\\s-]))"
+replace = "(?<!\\d[\\s-])"
+tests = ["tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-day-after-a-clock-time]"]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "relative-dates-title-code"
 label = "a line inside a code block is read as a title"
 target = "recall/relative_dates.py"
@@ -31796,6 +31806,16 @@ replace = "(?<!\\sof\\s)"
 tests = [
     "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-day-after-of]",
 ]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-title-ordinal-before"
+label = "an hour with am takes the month behind it"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "(?<!\\d(?:st|nd|rd|th)[\\s-])"
+replace = "(?<!\\d[a-z]{2}[\\s-])"
+tests = ["tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-day-after-an-hour]"]
 recorded = "2027-01-01"
 
 [[proof]]
