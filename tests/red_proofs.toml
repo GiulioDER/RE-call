@@ -35157,6 +35157,30 @@ tests = [
 recorded = "2026-12-19"
 
 [[proof]]
+id = "secret-redactor-extracted-policy-secures-raw-and-blocks"
+label = "the extracted-document rule leaves credentials in the raw text view"
+target = "recall/security_policy.py"
+symbol = "SourceSecurityPolicy.redact_extracted_with_decision"
+find = "        return _redacted(text, *decision.redactions), tuple(\n"
+replace = "        return text, tuple(\n"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy extracted text-env-password]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "secret-redactor-pem-projection-secures-blocks"
+label = "the block projection leaves the discovered PEM body unchanged"
+target = "recall/security_policy.py"
+symbol = "_redact_block_keys"
+find = "    spans = iter(_extracted_private_key_spans(combined))\n    span = next(spans, None)\n"
+replace = "    spans = iter(())\n    span = None\n"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy PEM blocks-pem-private-key]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "secret-verify-accepts-repeated-expected-names"
 label = "secret verify collapses repeated expectations while parsing"
 target = "recall/cli_commands/secret_cmd.py"

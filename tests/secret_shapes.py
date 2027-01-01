@@ -36,8 +36,12 @@ class Shape:
 #: Kinds: `dsn` is a whole connection string; `dsn-in-text` is text holding one, or a fragment
 #: libpq quotes from one, with the DSN known to the redactor; `assignment` is `NAME=value` or a
 #: JSON field; `header` is an authorization header; `url` is a credential in a URL's query or
-#: userinfo; `argv` is a launch command, one item per argument.
+#: userinfo; `argv` is a launch command, one item per argument; `pem` is encoded private-key material.
 SHAPES: dict[str, Shape] = {
+    "pem-private-key": Shape(
+        "pem",
+        "-----" + "BEGIN PRIVATE KEY-----\n" + SECRET + "xyz1\n" + "-----" + "END PRIVATE KEY-----",
+    ),
     "dsn-url": Shape("dsn", DSN_URL, dsn=DSN_URL),
     "dsn-url-encoded-password": Shape(
         "dsn",
