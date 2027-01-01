@@ -524,6 +524,7 @@ belongs here."""
     "recall.fix",
     "recall.lint",
     "recall.task_decisions",
+    "recall.team_decisions",
 ]
 "6.25" = [
     "recall.generation_state_changes",
@@ -548,6 +549,7 @@ belongs here."""
     "recall.application.provenance",
     "recall.application.readiness",
     "recall.application.reasoning_admin",
+    "recall.application.team_generation",
     "recall.application.reasoning_api",
     "recall.application.reasoning_common",
     "recall.application.reasoning_diagnostics",
@@ -616,6 +618,7 @@ belongs here."""
     "recall.cli_commands.secret_cmd",
     "recall.cli_commands.setup_cmd",
     "recall.cli_commands.supersession_cmd",
+    "recall.cli_commands.team_cmd",
     "recall.cli_commands.setup_wizard",
     "recall.cli_commands.uninstall_cmd",
     "recall.cli_commands.wizard_cmd",
@@ -763,6 +766,7 @@ belongs here."""
     "recall_mcp.server_reasoning",
     "recall_mcp.server_search",
     "recall_mcp.server_task_decisions",
+    "recall_mcp.server_team",
     "recall_mcp.service",
     "recall_mcp.settings",
     "recall_mcp.stale_reports_api",

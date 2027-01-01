@@ -466,3 +466,11 @@ PostgreSQL stores pending holds for pruned sources in a tenant-isolated table. A
 as the schema owner. Before starting the updated services, rerun `recall schema grants --role <role>`
 for each designated serving role. Use the same `--table` setting and `--enterprise` or `--strict`
 flags as in that role's current setup, and apply the printed SQL as the schema owner.
+
+### Migration 0049 adds reviewed project storage
+
+The migration adds tenant-scoped proposals, project state and reviewed-candidate metadata.
+Existing serving grants cover the new withdrawal fields on the existing tenant pointer.
+Run `recall schema grants --team-decisions --role ROLE` separately to grant the dedicated
+reviewed decision server access to proposals and review state. Those grants are additional to the
+normal strict serving grants. See [Reviewed team decisions](verify/team-decisions.md).

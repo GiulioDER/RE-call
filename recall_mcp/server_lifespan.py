@@ -452,7 +452,12 @@ def _open_serving_backend(
     embedder_name = config.embedder_name
     clock_installed = False
     try:
+        from recall.embeddings import embedder_is_hosted
+        from recall_mcp.server_team import team_enabled
+
         embedder = make_embedder(embedder_name, env=runtime_env)
+        if team_enabled(runtime_env) and embedder_is_hosted(embedder):
+            raise RuntimeError("reviewed decision projects require a local embedding backend")
         answer_provider = resolve_answer_provider(runtime_env)
         answer_profile = resolve_answer_profile(runtime_env)
         proof_provider = resolve_proof_provider(runtime_env)

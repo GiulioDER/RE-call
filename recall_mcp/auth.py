@@ -76,6 +76,7 @@ SCOPE_FEDERATE = "recall:federate"
 #: the whole tenant are different blast radii, and a token that can do the first should not be
 #: able to do the second by default.
 SCOPE_ADMIN = "recall:admin"
+SCOPE_TEAM_REVIEW = "recall:team_review"
 ALL_SCOPES = (
     SCOPE_READ,
     SCOPE_WRITE,
@@ -83,6 +84,7 @@ ALL_SCOPES = (
     SCOPE_FORGET,
     SCOPE_FEDERATE,
     SCOPE_ADMIN,
+    SCOPE_TEAM_REVIEW,
 )
 
 #: Minimum accepted token length. 32 characters is ~192 bits at base64/hex alphabets — far past

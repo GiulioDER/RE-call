@@ -194,6 +194,10 @@ def _retrieval_plan_for(
         modality=modality,
         route_id=route_id,
     )
+    from recall_mcp.server_team import team_enabled
+
+    if team_enabled(_runtime_env_for(state)) and plan.selected_tenants != (tenant,):
+        raise PermissionError("reviewed decision projects serve only the caller's own tenant")
     registry = state.get("stores")
     if isinstance(registry, StoreRegistry):
         token = get_access_token()

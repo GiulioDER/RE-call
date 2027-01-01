@@ -1485,10 +1485,10 @@ target = "recall_mcp/server.py"
 symbol = "_require"
 find = '''
     store = await _to_thread(lambda: registry.get(tenant))
-    if scope != SCOPE_READ and idempotency_key:'''
+    from recall_mcp.server_team import team_enabled'''
 replace = '''
     store = state["store"]
-    if scope != SCOPE_READ and idempotency_key:'''
+    from recall_mcp.server_team import team_enabled'''
 tests = [
     "tests/test_mcp_tool_authorization.py::test_a_tool_resolves_every_store_it_touches_for_the_callers_own_tenant[recall_current_facts]",
     "tests/test_mcp_tool_authorization.py::test_a_tool_uses_the_store_require_handed_back[recall_index]",
@@ -25636,8 +25636,8 @@ id = "promotion-records-the-removal-after-publication"
 label = "a promotion writes the records of omitted memos after it published"
 target = "recall/generations.py"
 symbol = "GenerationManager.promote"
-find = "            omitted_records = self._record_omitted_supersession(conn, active, generation_id)\n            if active:\n                conn.execute(\n                    \"UPDATE recall_generations SET state = 'retired', \"\n                    \"retired_at = clock_timestamp() \"\n                    \"WHERE tenant_id = %s AND generation_id = %s AND state = 'active'\",\n                    (self.tenant_id, active),\n                )\n            conn.execute(\n                \"UPDATE recall_generations SET state = 'active', \"\n                \"activated_at = clock_timestamp(), retired_at = NULL \"\n                \"WHERE tenant_id = %s AND generation_id = %s\",\n                (self.tenant_id, generation_id),\n            )\n            conn.execute(\n                \"UPDATE recall_tenant_state SET active_generation_id = %s, \"\n                \"previous_generation_id = %s, updated_at = clock_timestamp() \"\n                \"WHERE tenant_id = %s\",\n                (generation_id, active, self.tenant_id),\n            )\n            self._audit(\n                conn,\n                \"generation_promoted_certified\" if self.certification_required else \"generation_promoted_unsafe_development\",\n                generation_id=generation_id,\n                payload={\"previous_generation_id\": active},\n            )\n        self.last_omitted_records = omitted_records\n"
-replace = "            if active:\n                conn.execute(\n                    \"UPDATE recall_generations SET state = 'retired', \"\n                    \"retired_at = clock_timestamp() \"\n                    \"WHERE tenant_id = %s AND generation_id = %s AND state = 'active'\",\n                    (self.tenant_id, active),\n                )\n            conn.execute(\n                \"UPDATE recall_generations SET state = 'active', \"\n                \"activated_at = clock_timestamp(), retired_at = NULL \"\n                \"WHERE tenant_id = %s AND generation_id = %s\",\n                (self.tenant_id, generation_id),\n            )\n            conn.execute(\n                \"UPDATE recall_tenant_state SET active_generation_id = %s, \"\n                \"previous_generation_id = %s, updated_at = clock_timestamp() \"\n                \"WHERE tenant_id = %s\",\n                (generation_id, active, self.tenant_id),\n            )\n            self._audit(\n                conn,\n                \"generation_promoted_certified\" if self.certification_required else \"generation_promoted_unsafe_development\",\n                generation_id=generation_id,\n                payload={\"previous_generation_id\": active},\n            )\n        with self._connect() as conn:\n            omitted_records = self._record_omitted_supersession(conn, active, generation_id)\n        self.last_omitted_records = omitted_records\n"
+find = "            omitted_records = self._record_omitted_supersession(conn, active, generation_id)\n            if active:\n                conn.execute(\n                    \"UPDATE recall_generations SET state = 'retired', \"\n                    \"retired_at = clock_timestamp() \"\n                    \"WHERE tenant_id = %s AND generation_id = %s AND state = 'active'\",\n                    (self.tenant_id, active),\n                )\n            conn.execute(\n                \"UPDATE recall_generations SET state = 'active', \"\n                \"activated_at = clock_timestamp(), retired_at = NULL \"\n                \"WHERE tenant_id = %s AND generation_id = %s\",\n                (self.tenant_id, generation_id),\n            )\n            conn.execute(\n                \"UPDATE recall_tenant_state SET active_generation_id = %s, \"\n                \"previous_generation_id = %s, active_team_withdrawal_version = %s, \"\n                \"updated_at = clock_timestamp() WHERE tenant_id = %s\",\n                (generation_id, active, team_version, self.tenant_id),\n            )\n            self._audit(\n                conn,\n                \"generation_promoted_certified\" if self.certification_required else \"generation_promoted_unsafe_development\",\n                generation_id=generation_id,\n                payload={\"previous_generation_id\": active},\n            )\n        self.last_omitted_records = omitted_records\n"
+replace = "            if active:\n                conn.execute(\n                    \"UPDATE recall_generations SET state = 'retired', \"\n                    \"retired_at = clock_timestamp() \"\n                    \"WHERE tenant_id = %s AND generation_id = %s AND state = 'active'\",\n                    (self.tenant_id, active),\n                )\n            conn.execute(\n                \"UPDATE recall_generations SET state = 'active', \"\n                \"activated_at = clock_timestamp(), retired_at = NULL \"\n                \"WHERE tenant_id = %s AND generation_id = %s\",\n                (self.tenant_id, generation_id),\n            )\n            conn.execute(\n                \"UPDATE recall_tenant_state SET active_generation_id = %s, \"\n                \"previous_generation_id = %s, active_team_withdrawal_version = %s, \"\n                \"updated_at = clock_timestamp() WHERE tenant_id = %s\",\n                (generation_id, active, team_version, self.tenant_id),\n            )\n            self._audit(\n                conn,\n                \"generation_promoted_certified\" if self.certification_required else \"generation_promoted_unsafe_development\",\n                generation_id=generation_id,\n                payload={\"previous_generation_id\": active},\n            )\n        with self._connect() as conn:\n            omitted_records = self._record_omitted_supersession(conn, active, generation_id)\n        self.last_omitted_records = omitted_records\n"
 tests = [
     "tests/test_generation_retirement_cca.py::test_omitted_record_append_failure_preserves_previous_active_generation",
     "tests/test_generation_retirement_cca.py::test_publication_boundary_never_exposes_a_before_its_ghost_is_durable",
@@ -32583,6 +32583,56 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[an npm access token]",
 ]
 recorded = "2026-12-31"
+
+[[proof]]
+id = "reviewed-team-decision-digest-must-match"
+label = "approval accepts a digest from another revision"
+target = "recall/team_decisions.py"
+symbol = "TeamDecisions.review"
+find = "            if decision.content_hash != digest:"
+replace = "            if False:"
+tests = ["tests/test_team_decisions.py::test_exact_review_requires_distinct_actor_and_current_predecessor"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "reviewed-team-decision-explicit-subject-binding"
+label = "a reviewer from another project can use its tenant identity"
+target = "recall_mcp/server_team.py"
+symbol = "_actor"
+find = "    if not isinstance(tenants, list) or tenant not in tenants:"
+replace = "    if False:"
+tests = ["tests/test_team_decisions.py::test_authenticated_reviewer_is_bound_to_issuer_subject_and_tenant"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "reviewed-team-decision-old-active-read"
+label = "search still opens a snapshot that predates a withdrawal"
+target = "recall/generation_reader.py"
+symbol = "GenerationReader._active_generation_state"
+find = '                "OR s.team_withdrawal_version = s.active_team_withdrawal_version)",'
+replace = '                "OR TRUE)",'
+tests = ["tests/test_team_decisions.py::test_candidate_excludes_pending_and_withdrawal_blocks_older_generation"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "reviewed-team-decision-self-approval"
+label = "the principal who proposed a revision can approve it"
+target = "recall/team_decisions.py"
+symbol = "TeamDecisions.review"
+find = "            if decision.submitted_by == self.actor:"
+replace = "            if False:"
+tests = ["tests/test_team_decisions.py::test_exact_review_requires_distinct_actor_and_current_predecessor"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "reviewed-team-decision-stale-promotion"
+label = "a prepared generation can publish after its approval inventory changes"
+target = "recall/team_decisions.py"
+symbol = "check_publication"
+find = "    if project is None or candidate != (*project, target.manifest_digest) or project[1] != state[0]:"
+replace = "    if project is None or project[1] != state[0]:"
+tests = ["tests/test_team_decisions.py::test_candidate_excludes_pending_and_withdrawal_blocks_older_generation"]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "rewrite-apply-preview-ignores-a-rejection"

@@ -88,6 +88,7 @@ ALL_TOOL_NAMES: frozenset[str] = frozenset(
         "recall_sum_receipt_items",
         # Experimental: calls a hosted model, so it is registered only with RECALL_TASK_DECISIONS=1.
         "recall_task_decisions",
+        "recall_team_decision",
     }
 )
 

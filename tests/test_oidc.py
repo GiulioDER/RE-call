@@ -489,7 +489,7 @@ class TestStaticTokensAreDevelopmentOnly:
 
 class TestAdminScope:
     def test_admin_exists_and_is_not_implied_by_write(self) -> None:
-        from recall_mcp.auth import ALL_SCOPES, SCOPE_FACT_WRITE, SCOPE_FORGET
+        from recall_mcp.auth import ALL_SCOPES, SCOPE_FACT_WRITE, SCOPE_FORGET, SCOPE_TEAM_REVIEW
 
         assert SCOPE_ADMIN == "recall:admin"
         assert set(ALL_SCOPES) == {
@@ -497,6 +497,7 @@ class TestAdminScope:
             SCOPE_WRITE,
             SCOPE_FORGET,
             SCOPE_ADMIN,
+            SCOPE_TEAM_REVIEW,
             SCOPE_FEDERATE,
             SCOPE_FACT_WRITE,
         }
