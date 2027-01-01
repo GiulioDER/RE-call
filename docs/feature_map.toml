@@ -520,8 +520,8 @@ exemplar = true
 verify = "docs/verify/forget.md"
 cli = ["forget", "withdraw"]
 mcp = ["recall_forget", "recall_withdraw"]
-modules = ["recall/fact_redaction.py", "recall/fact_retraction.py", "recall/cli_commands/erasure.py", "recall_mcp/server_memory_admin.py#async def recall_forget"]
-tests = ["tests/test_forget*.py", "tests/test_erasure*.py", "tests/test_withdraw*.py"]
+modules = ["recall/exact_erasure.py", "recall/fact_redaction.py", "recall/fact_retraction.py", "recall/cli_commands/erasure.py", "recall_mcp/server_memory_admin.py#async def recall_forget"]
+tests = ["tests/test_exact_address_erasure.py", "tests/test_forget*.py", "tests/test_erasure*.py", "tests/test_withdraw*.py"]
 docs = ["docs/API.md"]
 change = ["docs/verify/forget.md"]
 

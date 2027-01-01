@@ -13,7 +13,7 @@ Invariants and the failure each one catches:
   says `pending`, and once the next generation is promoted the key reads current with the new value
   alone: the write failing on the lite-only refresh, a receipt claiming the memo indexed, or an edge
   the generation does not resolve.
-- Q2 `recall_forget_memo` of a built memo erases its rows and its fact, and deletes the file, so the
+- Q2 `recall_forget_memo` of a memo built from its own file erases its rows and its fact, and deletes the file, so the
   next build leaves it out: the forget naming the memo by a path the generation does not store, and
   refusing as incomplete.
 - Q3 `recall_withdraw` given a memo id deletes the file too: the held tool falling back to the plain
@@ -29,6 +29,7 @@ Red proof: in the pull request that added this file.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -37,7 +38,8 @@ from typing import Any
 
 import pytest
 
-from recall_mcp.assistant import SETTLE_ENV
+from recall.lite.memo_requests import load_ledger
+from recall_mcp.assistant import SETTLE_ENV, AssistantMemos
 from recall_mcp.settings import Settings
 from tests.conftest import requires_db
 from tests.test_code_anchor_chunks import manager  # noqa: F401  # `manager` is a fixture
@@ -64,7 +66,7 @@ def corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.Fixt
     monkeypatch.setenv("RECALL_INDEX_ROOT", str(root))
     monkeypatch.setenv("RECALL_ASSISTANT_MEMOS", str(root / "memos"))
     monkeypatch.setenv(SETTLE_ENV, "1")
-    monkeypatch.setenv("RECALL_STATED_FACT_SOURCES", uri(generations, "memos"))
+    monkeypatch.setenv("RECALL_STATED_FACT_SOURCES", f"{uri(generations, 'memos')},memos")
     promote(generations, _corpus_files(root), "corpus-v0")
     return generations, root
 
@@ -102,13 +104,38 @@ def _remember(call: Any, obj: str, day: str, **kwargs: Any) -> Any:
     return answer if answer.startswith("RAISED") else json.loads(answer)
 
 
-def _build_tea(corpus: tuple[Any, Path]) -> None:
-    """pref-0001 (tea) written by the surface and promoted in a generation."""
+def promote_local(generations: Any, root: Path, names: list[str], version: str) -> None:
+    """A promoted generation of the files `names` under `root`, read from disk by their `file://` URIs."""
+    from recall.lineage import IndexManifestV1, ManifestObjectV1
+    from recall.manifest import LocalObjectReader
+    from tests.test_generations import _Embedder, _pipeline
+
+    entries = []
+    for path in (root / name for name in sorted(names)):
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        entries.append(ManifestObjectV1(path.as_uri(), digest, "text/markdown", len(data), digest))
+    manifest = IndexManifestV1(generations.tenant_id, version, tuple(entries))
+    generation = generations.create(manifest, _pipeline("model-a")).generation_id
+    generations.build(generation, LocalObjectReader([root]), _Embedder(1), lambda text: [text])
+    generations.validate(generation)
+    generations.promote(generation, unsafe_development=True)
+
+
+def _build_tea(corpus: tuple[Any, Path], *, local: bool = False, request_id: str = "") -> None:
+    """pref-0001 (tea) written by the surface and promoted in a generation, of `file://` sources if `local`."""
     generations, root = corpus
     with served(generations) as store:
-        first = _remember(_tools(store), "tea", "2026-01-01")
+        first = _remember(_tools(store), "tea", "2026-01-01", request_id=request_id)
+    assert not isinstance(first, str), first
+    if request_id:  # a write with a request id also answers with its receipt
+        first.pop("receipt", None)
     assert first == {"memo_id": "pref-0001", "settle": {"settled": None}}, first
-    promote(generations, _corpus_files(root), "corpus-v1")
+    files = _corpus_files(root)
+    if local:
+        promote_local(generations, root, list(files), "corpus-v1")
+    else:
+        promote(generations, files, "corpus-v1")
     with served(generations) as store:
         built = listed(store)
     assert built == [("tea", ("memos/pref-0001.md",))], f"the generation does not name the memo by its file: {built}"
@@ -151,16 +178,21 @@ def test_q1_a_settled_write_supersedes_the_built_memo(corpus: tuple[Any, Path]) 
 
 @requires_db
 def test_q2_forget_memo_erases_a_built_memo_and_its_file(corpus: tuple[Any, Path]) -> None:
-    """Node tests/test_assistant_postgres.py::test_q2_forget_memo_erases_a_built_memo_and_its_file."""
-    _build_tea(corpus)
+    """Node tests/test_assistant_postgres.py::test_q2_forget_memo_erases_a_built_memo_and_its_file.
+
+    One call by the id leaves no row, no file and no request the memo's write could be replayed by.
+    red_proofs.toml#assistant-erasure-local-uri-not-read-as-its-path"""
+    _build_tea(corpus, local=True, request_id="write-1")
     generations, root = corpus
     with served(generations) as store:
         answer = _tools(store)("recall_forget_memo", memo_id="pref-0001")
-        got = listed(store)
+        got, left = listed(store), store.sources_for_identifiers(["memos/pref-0001.md"])
     assert not answer.startswith("RAISED"), answer
     assert json.loads(answer)["deleted"] == 1, answer
-    assert got == [], f"the forgotten memo's fact is still listed: {got}"
+    assert (got, left) == ([], {}), f"the forgotten memo's fact or rows are still there: {got}, {left}"
     assert not (root / "memos" / "pref-0001.md").exists(), "the next build would index the forgotten memo again"
+    journal = load_ledger(AssistantMemos(root / "memos", index_root=root).ledger_path)["requests"]
+    assert journal["write-1"].get("erased") is True, journal
 
 
 @requires_db
@@ -168,7 +200,7 @@ def test_a_forget_memo_that_gives_up_on_the_erasure_lock_says_so_and_deletes_not
     corpus: tuple[Any, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """red_proofs.toml#forget-memo-hides-a-busy-erasure-lock"""
-    _build_tea(corpus)
+    _build_tea(corpus, local=True)
     generations, root = corpus
     memo = root / "memos" / "pref-0001.md"
     monkeypatch.setattr("recall.fact_pg.ERASURE_LOCK_WAIT_S", 0.3)
@@ -186,8 +218,9 @@ def test_a_forget_memo_that_gives_up_on_the_erasure_lock_says_so_and_deletes_not
 
 @requires_db
 def test_q3_withdraw_by_memo_id_deletes_the_file(corpus: tuple[Any, Path]) -> None:
-    """Node tests/test_assistant_postgres.py::test_q3_withdraw_by_memo_id_deletes_the_file."""
-    _build_tea(corpus)
+    """Node tests/test_assistant_postgres.py::test_q3_withdraw_by_memo_id_deletes_the_file.
+    red_proofs.toml#assistant-erasure-local-uri-not-read-as-its-path"""
+    _build_tea(corpus, local=True)
     generations, root = corpus
     with served(generations) as store:
         answer = _tools(store)("recall_withdraw", sources=["pref-0001"])

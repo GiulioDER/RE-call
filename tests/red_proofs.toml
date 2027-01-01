@@ -724,18 +724,821 @@ tests = ["tests/test_architecture_layers.py::test_ci_refuses_function_local_impo
 recorded = "2026-12-21"
 
 [[proof]]
+id = "assistant-erasure-absent-memo-name-goes-to-the-ordinary-eraser"
+label = "the short name of a memo that is gone goes to the ordinary eraser"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_folder_memos"
+find = "    memos = {source: memo for source in sources if (memo := assistant.folder_memo(source)) is not None}\n"
+replace = "    memos = {source: memo for source in sources if (memo := assistant.folder_memo(source)) is not None and (assistant.folder / f\"{memo}.md\").exists()}\n"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_repeated_short_name_never_reaches_the_persons_memory[note-0001.md-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_erasure_names.py::test_a_repeated_short_name_never_reaches_the_persons_memory[note-0001.md-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_erasure_names.py::test_a_repeated_short_name_never_reaches_the_persons_memory[note-0001.md-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_erasure_names.py::test_a_repeated_short_name_never_reaches_the_persons_memory[note-0001.md-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_erasure_names.py::test_a_repeated_short_name_never_reaches_the_persons_memory[note-0001.md-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_erasure_names.py::test_a_repeated_short_name_never_reaches_the_persons_memory[note-0001.md-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_erasure_names.py::test_a_repeated_short_name_never_reaches_the_persons_memory[note-0001-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_erasure_names.py::test_a_repeated_short_name_never_reaches_the_persons_memory[note-0001-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_erasure_names.py::test_a_repeated_short_name_never_reaches_the_persons_memory[note-0001-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_erasure_names.py::test_a_repeated_short_name_never_reaches_the_persons_memory[note-0001-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_erasure_names.py::test_a_repeated_short_name_never_reaches_the_persons_memory[note-0001-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_erasure_names.py::test_a_repeated_short_name_never_reaches_the_persons_memory[note-0001-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_erasure_names.py::test_without_the_memo_a_short_name_leaves_the_memory_stored_under_it[note-0007.md-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_without_the_memo_a_short_name_leaves_the_memory_stored_under_it[note-0007.md-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_without_the_memo_a_short_name_leaves_the_memory_stored_under_it[note-0007-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_without_the_memo_a_short_name_leaves_the_memory_stored_under_it[note-0007-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_without_the_memo_a_short_name_leaves_the_memory_stored_under_it[memos/note-0007.md-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_without_the_memo_a_short_name_leaves_the_memory_stored_under_it[memos/note-0007.md-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_without_the_memo_a_name_stored_otherwise_erases_nothing[recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_without_the_memo_a_name_stored_otherwise_erases_nothing[recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001.md-note-0001.md-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001.md-note-0001.md-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001-note-0001-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001-note-0001-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001-note-0001.md-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001-note-0001.md-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[memos/note-0001.md-memos/note-0001.md-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[memos/note-0001.md-memos/note-0001.md-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_the_legacy_table_tells_the_two_apart[True-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_the_legacy_table_tells_the_two_apart[True-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_the_legacy_table_tells_the_two_apart[False-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_the_legacy_table_tells_the_two_apart[False-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_tells_the_two_apart[recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_tells_the_two_apart[recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_the_command_line_erases_a_memory_stored_under_a_memo_name",
+    "tests/test_assistant_erasure_names.py::test_a_withdrawal_of_two_names_is_not_stopped_by_a_forgotten_namesake",
+    "tests/test_assistant_erasure_names.py::test_a_hidden_memory_does_not_change_the_answer_for_a_memo_that_is_not_there[recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_hidden_memory_does_not_change_the_answer_for_a_memo_that_is_not_there[recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-address-through-a-link-passed-over"
+label = "a stored address that leads to the memo through a link is passed over"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "and path not in (place.resolve(), place.parent.resolve() / place.name)"
+replace = "and True"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-file-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-file-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-folder-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-folder-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-folder-of-a-linked-memo-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-folder-of-a-linked-memo-recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-answer-does-not-say-no-row-was-found"
+label = "the answer says a memo with no stored row was erased"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._erase_memo"
+find = " No stored row of {memo_id} was found; its file was deleted."
+replace = " {memo_id} was erased."
+tests = [
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[False-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[False-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[False-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[False-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[False-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[False-recall_withdraw-sources_withdrawn-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-answer-gives-the-stored-address"
+label = "the answer names the addresses the memo was stored under"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "[] if result.sources_not_found else [name for name in memos if memos[name] == memo]"
+replace = "[] if result.sources_not_found else result.sources_removed if operation == \"recall_forget\" else result.sources_withdrawn"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[True-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[True-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[True-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[True-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[True-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[True-recall_withdraw-sources_withdrawn-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-bare-name-passed-over-for-the-full-path"
+label = "on PostgreSQL a memory stored under the bare name does not stop the memo's full path"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "not (is_full_source(source) and place"
+replace = "is_full_source(source) and not (place"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-root-True-bare-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-root-True-bare-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-memos-True-bare-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-memos-True-bare-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_beside_a_bare_name_the_memo_goes_by_its_address_and_its_file_by_hand",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-denied-address-is-told"
+label = "a caller the policy denies is told the address the memo is stored under"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "            raise _refused_as_named(name) from refused\n"
+replace = "            raise refused\n"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_denied_caller_is_not_told_where_the_memo_is_stored[recall_forget-id]",
+    "tests/test_assistant_erasure_names.py::test_a_denied_caller_is_not_told_where_the_memo_is_stored[recall_forget-name]",
+    "tests/test_assistant_erasure_names.py::test_a_denied_caller_is_not_told_where_the_memo_is_stored[recall_forget_memo-id]",
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_decides_who_erases_the_memo[legacy-True-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_decides_who_erases_the_memo[legacy-True-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_decides_who_erases_the_memo[generation-True-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_decides_who_erases_the_memo[generation-True-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_exact_addresses.py::test_a_refusal_of_a_memo_id_names_no_address[recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_refusal_of_a_memo_id_names_no_address[recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_refusal_of_a_memo_id_names_no_address[recall_forget_memo-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-eraser-asks-by-the-shared-name"
+label = "on PostgreSQL a memo is erased by its file's name whatever is stored under it"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._erase_memo"
+find = "                    sorted(self._stored_sources(store, path)[0]),\n                    security_policy=security_policy,\n                    security_context=security_context,\n                    erase_memo_requests=False,  # cancelled above, and restored if this fails\n                    exact=True,\n"
+replace = "                    [path.relative_to(self.index_root).as_posix()],\n                    security_policy=security_policy,\n                    security_context=security_context,\n                    erase_memo_requests=False,  # cancelled above, and restored if this fails\n                    exact=False,\n"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget-id-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget-name-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget-path-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_withdraw-id-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_withdraw-name-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_withdraw-path-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget_memo-id-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_only_by_its_path_loses_that_row_with_its_file[recall_forget-id]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_only_by_its_path_loses_that_row_with_its_file[recall_forget-name]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_only_by_its_path_loses_that_row_with_its_file[recall_forget-path]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_only_by_its_path_loses_that_row_with_its_file[recall_withdraw-id]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_only_by_its_path_loses_that_row_with_its_file[recall_withdraw-name]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_only_by_its_path_loses_that_row_with_its_file[recall_withdraw-path]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_only_by_its_path_loses_that_row_with_its_file[recall_forget_memo-id]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget-id-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget-name-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget-path-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_withdraw-id-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_withdraw-name-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_withdraw-path-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget_memo-id-True]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-True-recall_forget-id]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-True-recall_forget-name]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-True-recall_forget-path]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-True-recall_withdraw-id]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-True-recall_withdraw-name]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-True-recall_withdraw-path]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-True-recall_forget_memo-id]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-False-recall_forget-id]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-False-recall_forget-name]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-False-recall_forget-path]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-False-recall_withdraw-id]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-False-recall_withdraw-name]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-False-recall_withdraw-path]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-alone-False-recall_forget_memo-id]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-True-recall_forget-id]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-True-recall_forget-name]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-True-recall_forget-path]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-True-recall_withdraw-id]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-True-recall_withdraw-name]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-True-recall_withdraw-path]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-True-recall_forget_memo-id]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-False-recall_forget-id]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-False-recall_forget-name]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-False-recall_forget-path]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-False-recall_withdraw-id]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-False-recall_withdraw-name]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-False-recall_withdraw-path]",
+    "tests/test_assistant_erasure_names.py::test_a_build_that_files_the_memo_otherwise_loses_its_row_with_the_file[folder-with-a-space-False-recall_forget_memo-id]",
+    "tests/test_assistant_erasure_names.py::test_a_withdrawal_leaves_a_forgotten_namesake_as_it_was",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[legacy-after-the-check-no-row-recall_forget]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[legacy-after-the-check-no-row-recall_withdraw]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[legacy-after-the-check-no-row-recall_forget_memo]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[legacy-after-the-check-row-replaced-recall_forget]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[legacy-after-the-check-row-replaced-recall_withdraw]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[legacy-after-the-check-row-replaced-recall_forget_memo]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[generation-after-the-check-no-row-recall_forget]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[generation-after-the-check-no-row-recall_withdraw]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[generation-after-the-check-no-row-recall_forget_memo]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[generation-after-the-check-row-replaced-recall_forget]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[generation-after-the-check-row-replaced-recall_withdraw]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[generation-after-the-check-row-replaced-recall_forget_memo]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[legacy-after-the-last-lookup-no-row-recall_forget]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[legacy-after-the-last-lookup-no-row-recall_withdraw]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[legacy-after-the-last-lookup-no-row-recall_forget_memo]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[legacy-after-the-last-lookup-row-replaced-recall_forget]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[legacy-after-the-last-lookup-row-replaced-recall_withdraw]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[legacy-after-the-last-lookup-row-replaced-recall_forget_memo]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[generation-after-the-last-lookup-no-row-recall_forget]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[generation-after-the-last-lookup-no-row-recall_withdraw]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[generation-after-the-last-lookup-no-row-recall_forget_memo]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[generation-after-the-last-lookup-row-replaced-recall_forget]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[generation-after-the-last-lookup-row-replaced-recall_withdraw]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_stored_while_the_memo_is_erased_is_left[generation-after-the-last-lookup-row-replaced-recall_forget_memo]",
+    "tests/test_assistant_erasure_names.py::test_a_collected_memory_of_the_memos_name_keeps_its_facts[recall_forget]",
+    "tests/test_assistant_erasure_names.py::test_a_collected_memory_of_the_memos_name_keeps_its_facts[recall_withdraw]",
+    "tests/test_assistant_erasure_names.py::test_a_collected_memory_of_the_memos_name_keeps_its_facts[recall_forget_memo]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-file-name-alone-stops-the-full-path"
+label = "a memory that shares only the file name of a stored memo stops the memo's full path"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "{name for name in tails if rows & set(found.get(name, ()))} | {key}"
+replace = "tails"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_memory_of_the_memos_file_name_alone_does_not_stop_its_full_path[a-memory-of-another-root-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_of_the_memos_file_name_alone_does_not_stop_its_full_path[a-memory-of-another-root-recall_withdraw-sources_withdrawn-legacy]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-file-of-the-person-stops-the-full-path"
+label = "a file under the index root that is not the memo stops the full path of a memo no build has read"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "and os.path.exists(place)"
+replace = "and False"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_memory_of_the_memos_file_name_alone_does_not_stop_its_full_path[a-file-of-the-person-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_of_the_memos_file_name_alone_does_not_stop_its_full_path[a-file-of-the-person-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_of_the_memos_file_name_alone_does_not_stop_its_full_path[a-file-of-the-person-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_of_the_memos_file_name_alone_does_not_stop_its_full_path[a-file-of-the-person-recall_withdraw-sources_withdrawn-legacy]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-id-does-not-ask-for-the-file-name"
+label = "a memo asked for by its id is erased beside a memory filed under its file name"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = ", *([] if full else [path.relative_to(self.index_root).as_posix()])]"
+replace = "]"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-bare-id-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-bare-id-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-elsewhere-id-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-elsewhere-id-recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-link-to-the-memos-file-passed-over"
+label = "a stored address that is a link to the memo's file is passed over"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "(place.resolve(), place.parent.resolve() / place.name)"
+replace = "(place.parent.resolve() / place.name,)"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-file-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-file-recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-link-to-the-memos-folder-passed-over"
+label = "a stored address in a link to the memo's folder is passed over when the memo is itself a link"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "(place.resolve(), place.parent.resolve() / place.name)"
+replace = "(place.resolve(),)"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-folder-of-a-linked-memo-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-folder-of-a-linked-memo-recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-lite-path-refused-for-a-namesake"
+label = "on a lite store the full path of a stored memo is refused beside a namesake"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "layouts = set() if isinstance(store, LiteStore) else {name"
+replace = "layouts = {name"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-root-True-bare-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-root-True-bare-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-root-True-elsewhere-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-root-True-elsewhere-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-bare-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-bare-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-elsewhere-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-elsewhere-path-recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-local-uri-not-read-as-its-path"
+label = "a memo's own file:// source counts as another memory"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "        own = {*mine, *(source for source in listed if source_location(source) == path.as_posix()\n                        and (\"://\" not in source or local_path_for(source, resolve=False) == path))}"
+replace = "        own = {str(path)}"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_generation_of_local_files_knows_the_memo_by_its_path[root-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_of_local_files_knows_the_memo_by_its_path[root-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_tells_the_two_apart[recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_tells_the_two_apart[recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget-id-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget-id-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget-name-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget-name-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget-path-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget-path-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_withdraw-id-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_withdraw-id-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_withdraw-name-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_withdraw-name-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_withdraw-path-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_withdraw-path-False]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget_memo-id-True]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_stored_by_its_path_and_by_its_uri_is_one_memo[recall_forget_memo-id-False]",
+    "tests/test_assistant_postgres.py::test_q2_forget_memo_erases_a_built_memo_and_its_file",
+    "tests/test_assistant_postgres.py::test_q3_withdraw_by_memo_id_deletes_the_file",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-memo-judged-by-its-file-alone"
+label = "a memo with rows and no file counts as absent"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "        if on_disk or (rows and not full):"
+replace = "        if on_disk:"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_memo_whose_file_is_gone_is_still_told_from_its_namesake[recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_whose_file_is_gone_is_still_told_from_its_namesake[recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_name_with_no_certain_memo_is_refused[file-gone-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_name_with_no_certain_memo_is_refused[file-gone-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_the_refusal_says_how_to_look_and_when_the_memo_is_gone[lite-file-gone]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-memo-with-no-row-is-listed"
+label = "a memo with no stored row is listed as erased"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "[] if result.sources_not_found else [name"
+replace = "[name"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[False-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[False-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[False-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[False-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[False-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_erasure_names.py::test_the_answer_says_whether_a_row_of_the_memo_was_erased[False-recall_withdraw-sources_withdrawn-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-name-read-without-the-store"
+label = "a name the memo folder knows is erased as its memo whatever else is stored under it"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "            others |= {source for form in forms for source in found.get(form, ())} - own\n"
+replace = "            others = set()\n"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001.md-note-0001.md-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001.md-note-0001.md-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001-note-0001-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001-note-0001-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001-note-0001.md-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[note-0001-note-0001.md-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[memos/note-0001.md-memos/note-0001.md-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_name_two_memories_have_is_refused_until_one_is_chosen[memos/note-0001.md-memos/note-0001.md-recall_withdraw-sources_withdrawn]",
+    "tests/test_memo_corrections.py::test_forget_refuses_a_memo_indexed_from_another_path",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-names-looked-up-before-they-are-counted"
+label = "a call over the limit looks its names up before it is refused"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_folder_memos"
+find = "    _preflight_erasure(store, sources, shadow, None, None, verb=\"deletion\")\n"
+replace = ""
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_call_over_the_limit_is_refused_before_a_name_is_looked_up[recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_call_over_the_limit_is_refused_before_a_name_is_looked_up[recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_the_limit_on_names_counts_the_memos[recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_the_limit_on_names_counts_the_memos[recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-names-tests-share-a-tenant"
+label = "the stores of this test file share one tenant, and its history of erased names"
+target = "tests/test_assistant_erasure_names.py"
+symbol = "own_tenant"
+find = 'f"erasure-names-{uuid.uuid4().hex}"'
+replace = '"erasure-names"'
+tests = [
+    "tests/test_assistant_erasure_names.py::test_two_stores_of_one_test_do_not_see_each_others_recorded_names",
+]
+db = true
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-namesake-passed-over-for-the-full-path"
+label = "a memory filed under the memo's name is not counted when the memo is asked for by its full path"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "            others |= {"
+replace = "            others = {"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-root-False-bare-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-root-False-bare-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-root-False-elsewhere-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-root-False-elsewhere-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-False-bare-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-False-bare-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-False-elsewhere-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-False-elsewhere-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-root-True-bare-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-root-True-bare-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-root-True-elsewhere-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-root-True-elsewhere-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-root-False-bare-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-root-False-bare-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-root-False-elsewhere-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-root-False-elsewhere-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-memos-True-bare-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-memos-True-bare-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-memos-True-elsewhere-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-memos-True-elsewhere-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-memos-False-bare-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-memos-False-bare-path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-memos-False-elsewhere-path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[legacy-memos-False-elsewhere-path-recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-one-source-of-the-name-is-the-memo"
+label = "every stored source of the memo's name counts as the memo, whatever address it is"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "        own = {*mine, *(source for source in listed if source_location(source) == path.as_posix()\n                        and (\"://\" not in source or local_path_for(source, resolve=False) == path))}"
+replace = "        own = {*mine, *listed}"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_memory_in_an_object_store_is_not_taken_for_the_memo[built]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_in_an_object_store_is_not_taken_for_the_memo[edited]",
+    "tests/test_assistant_erasure_names.py::test_a_memory_in_an_object_store_is_not_taken_for_the_memo[another]",
+    "tests/test_assistant_erasure_names.py::test_a_name_with_no_certain_memo_is_refused[copy-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_name_with_no_certain_memo_is_refused[copy-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_name_with_no_certain_memo_is_refused[copy-and-other-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_name_with_no_certain_memo_is_refused[copy-and-other-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_name_with_no_certain_memo_is_refused[file-gone-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_name_with_no_certain_memo_is_refused[file-gone-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_adopted_rows_beside_a_generation_leave_the_memo_uncertain[object-store-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_adopted_rows_beside_a_generation_leave_the_memo_uncertain[object-store-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_adopted_rows_beside_a_generation_leave_the_memo_uncertain[third-elsewhere-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_adopted_rows_beside_a_generation_leave_the_memo_uncertain[third-elsewhere-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_of_local_files_knows_the_memo_by_its_path[elsewhere-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_of_local_files_knows_the_memo_by_its_path[elsewhere-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_of_another_folder_is_not_erased_for_the_memo[id-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_of_another_folder_is_not_erased_for_the_memo[id-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_of_another_folder_is_not_erased_for_the_memo[name-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_of_another_folder_is_not_erased_for_the_memo[name-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_of_another_folder_is_not_erased_for_the_memo[path-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_generation_of_another_folder_is_not_erased_for_the_memo[path-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_the_legacy_table_tells_the_two_apart[True-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_the_legacy_table_tells_the_two_apart[True-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_the_legacy_table_tells_the_two_apart[False-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_the_legacy_table_tells_the_two_apart[False-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_the_command_line_erases_the_one_source_meant",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-only-one-layout-is-looked-up"
+label = "a memory filed under a shorter tail of the memo's path is not looked up"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "[*mine, *tails]"
+replace = "[*mine, key]"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_an_object_store_build_of_the_memo_folder_alone_is_refused_by_every_name[recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_an_object_store_build_of_the_memo_folder_alone_is_refused_by_every_name[recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-percent-encoded-name-is-not-looked-up"
+label = "a memory filed percent encoded is not looked up"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "(path.as_posix(), urlsplit(mine[1]).path)"
+replace = "(path.as_posix(),)"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_copy_of_a_memo_folder_with_a_space_in_its_name_is_refused_by_every_name[recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_copy_of_a_memo_folder_with_a_space_in_its_name_is_refused_by_every_name[recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-policy-asked-about-stored-rows-alone"
+label = "a memo with no stored row is not judged by the source policy before the erasure is"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "                target, sorted(own), shadow_store, security_policy, security_context,\n"
+replace = "                target, sorted(own), shadow_store, None, None,\n"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_refuses_a_memo_with_no_stored_row[recall_forget-lite]",
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_refuses_a_memo_with_no_stored_row[recall_forget-legacy]",
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_refuses_a_memo_with_no_stored_row[recall_forget-generation]",
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_refuses_a_memo_with_no_stored_row[recall_withdraw-lite]",
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_refuses_a_memo_with_no_stored_row[recall_withdraw-legacy]",
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_refuses_a_memo_with_no_stored_row[recall_withdraw-generation]",
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_refuses_a_memo_with_no_stored_row[recall_forget_memo-lite]",
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_refuses_a_memo_with_no_stored_row[recall_forget_memo-legacy]",
+    "tests/test_assistant_erasure_names.py::test_a_policy_on_file_names_refuses_a_memo_with_no_stored_row[recall_forget_memo-generation]",
+    "tests/test_assistant_erasure_names.py::test_a_second_memo_the_policy_denies_leaves_the_whole_call_undone[never-there-recall_forget-sources_removed-lite]",
+    "tests/test_assistant_erasure_names.py::test_a_second_memo_the_policy_denies_leaves_the_whole_call_undone[never-there-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_erasure_names.py::test_a_second_memo_the_policy_denies_leaves_the_whole_call_undone[never-there-recall_withdraw-sources_withdrawn-lite]",
+    "tests/test_assistant_erasure_names.py::test_a_second_memo_the_policy_denies_leaves_the_whole_call_undone[never-there-recall_withdraw-sources_withdrawn-legacy]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "assistant-erasure-refreshes-under-the-receipt-lane"
 label = "recall_forget refreshes an assistant memo's folder under the write lane, before its receipt, so it waits on the provider"
 target = "recall_mcp/server_memory_admin.py"
 symbol = "_erase"
-find = """            if result is None:
-                rest.append(str(assistant.path_of(memo)))"""
-replace = """            if result is not None:
-                assistant.refresh(store, state["embedder"])
-            if result is None:
-                rest.append(str(assistant.path_of(memo)))"""
-tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assistant_memo_answers_before_its_upkeep_waits_on_the_provider"]
+find = "            if result is None:  # it has no file\n"
+replace = "            if result is not None:\n                assistant.refresh(store, state[\"embedder\"])\n            if result is None:  # it has no file\n"
+tests = [
+    "tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assistant_memo_answers_before_its_upkeep_waits_on_the_provider",
+]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "assistant-erasure-refusal-asks-the-policy-for-the-memos-path"
+label = "the refusal lists the memo's path, stored or not, as a stored memory"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "sorted(rows | others)"
+replace = "sorted({str(path)} | others)"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_only_a_caller_who_may_erase_the_stored_memory_is_told_its_address[recall_forget-True]",
+    "tests/test_assistant_erasure_names.py::test_only_a_caller_who_may_erase_the_stored_memory_is_told_its_address[recall_withdraw-True]",
+    "tests/test_assistant_erasure_names.py::test_only_a_caller_who_may_erase_the_stored_memory_is_told_its_address[recall_forget_memo-True]",
+    "tests/test_assistant_erasure_names.py::test_the_refusal_says_how_to_look_and_when_the_memo_is_gone[lite-not-stored]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-refusal-calls-an-address-the-memo"
+label = "the refusal says that a listed address is the memo"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "a listed memory may be this memo \""
+replace = "a listed memory is this memo \""
+tests = [
+    "tests/test_assistant_erasure_names.py::test_the_refusal_says_how_to_look_and_when_the_memo_is_gone[lite-stored]",
+    "tests/test_assistant_erasure_names.py::test_the_refusal_says_how_to_look_and_when_the_memo_is_gone[lite-not-stored]",
+    "tests/test_assistant_erasure_names.py::test_the_refusal_says_how_to_look_and_when_the_memo_is_gone[lite-file-gone]",
+    "tests/test_assistant_erasure_names.py::test_the_refusal_says_how_to_look_and_when_the_memo_is_gone[legacy-stored]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-refusal-hides-when-the-memo-is-gone"
+label = "the refusal does not say when the memo is gone"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = " The memo is gone once each address that holds it is erased and \"\n                    \"its file is deleted.\""
+replace = "\""
+tests = [
+    "tests/test_assistant_erasure_names.py::test_the_refusal_says_how_to_look_and_when_the_memo_is_gone[lite-stored]",
+    "tests/test_assistant_erasure_names.py::test_the_refusal_says_how_to_look_and_when_the_memo_is_gone[lite-not-stored]",
+    "tests/test_assistant_erasure_names.py::test_the_refusal_says_how_to_look_and_when_the_memo_is_gone[lite-file-gone]",
+    "tests/test_assistant_erasure_names.py::test_the_refusal_says_how_to_look_and_when_the_memo_is_gone[legacy-stored]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-refusal-ignores-the-policy"
+label = "the refusal lists a memory the source policy keeps from the caller"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "target, shadow_store, listed, security_policy, security_context, withdraw=withdraw"
+replace = "target, shadow_store, listed, None, None, withdraw=withdraw"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_caller_the_policy_keeps_from_the_other_memory_is_not_told_of_it",
+    "tests/test_assistant_erasure_names.py::test_only_a_caller_who_may_erase_the_stored_memory_is_told_its_address[recall_forget-False]",
+    "tests/test_assistant_erasure_names.py::test_only_a_caller_who_may_erase_the_stored_memory_is_told_its_address[recall_withdraw-False]",
+    "tests/test_assistant_erasure_names.py::test_only_a_caller_who_may_erase_the_stored_memory_is_told_its_address[recall_forget_memo-False]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-second-spelling-goes-to-the-ordinary-eraser"
+label = "the second name of a memo erased in the same call goes to the ordinary eraser"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "        for memo in dict.fromkeys(memos.values()):"
+replace = "        for memo in memos.values():"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_memo_named_twice_in_one_call_is_erased_once[True-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_named_twice_in_one_call_is_erased_once[True-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_named_twice_in_one_call_is_erased_once[False-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_named_twice_in_one_call_is_erased_once[False-recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-shared-name-left-to-the-plain-eraser"
+label = "a name of the call is refused only after its first memo is erased"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_folder_memos"
+find = "    if memos and (rest := [source for source in sources if source not in memos]):\n        _erasure_targets(store, rest, shadow, verb=\"deletion\", **access)\n"
+replace = ""
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_refused_name_leaves_the_whole_call_undone_and_its_key_free[None-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_refused_name_leaves_the_whole_call_undone_and_its_key_free[None-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_refused_name_leaves_the_whole_call_undone_and_its_key_free[names-recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_refused_name_leaves_the_whole_call_undone_and_its_key_free[names-recall_withdraw-sources_withdrawn]",
+    "tests/test_assistant_erasure_names.py::test_a_longer_name_that_fits_the_memo_and_another_memory_is_refused_with_it[recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_a_longer_name_that_fits_the_memo_and_another_memory_is_refused_with_it[recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-warning-gives-the-path"
+label = "the cleanup warning of a repeated forget gives the memo's path when a kept build still lists its address"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.forget"
+find = "warning.removeprefix(unmatched_sources_summary(result.sources_not_found))"
+replace = "warning"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_the_warning_of_a_repeated_forget_gives_no_address",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-withdrawn-record-is-not-listed"
+label = "a memo whose record alone was withdrawn is not listed"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "[] if result.sources_not_found else"
+replace = "[] if not result.chunks_removed else"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_memo_put_back_after_a_forget_is_listed_when_its_record_is_withdrawn[path]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_put_back_after_a_forget_is_listed_when_its_record_is_withdrawn[uri]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-forget-memo-reads-the-id-without-the-store"
+label = "recall_forget_memo erases by an id without asking what else is stored under it"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.forget"
+find = "                self.check_memo_name(store, memo_id, memo_id, **access)\n"
+replace = "                pass\n"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_forget_memo_refuses_an_id_another_memory_is_shown_by[False]",
+    "tests/test_assistant_erasure_names.py::test_forget_memo_refuses_an_id_another_memory_is_shown_by[True]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-memo-copy-looked-for-after-the-erasure"
+label = "a memo kept because another file holds its text is first marked as erased"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.check_memo_name"
+find = "        if on_disk and targets.not_found and self"
+replace = "        if False and self"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_a_memo_kept_for_another_copy_of_its_text_is_not_marked[recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memo_kept_for_another_copy_of_its_text_is_not_marked[recall_withdraw-sources_withdrawn-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-memo-erased-by-names"
+label = "a memo with a file is erased by its addresses as names, which also match the file of another memory"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._erase_memo"
+find = "                    exact=True,\n"
+replace = ""
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[file-recall_forget-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[file-recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[file-recall_withdraw-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[file-recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[file-recall_forget_memo-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[file-recall_forget_memo-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-memo-erased-under-one-address"
+label = "a memo stored under two addresses is erased under the first alone"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._erase_memo"
+find = "sorted(self._stored_sources(store, path)[0]),"
+replace = "sorted(self._stored_sources(store, path)[0])[:1],"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_both_values_of_a_memo_stored_twice_are_erased[recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_both_values_of_a_memo_stored_twice_are_erased[recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_both_values_of_a_memo_stored_twice_are_erased[recall_forget_memo-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-memo-file-deleted-beside-a-row"
+label = "the memo's file is deleted while a row that arrived during the erasure still holds it"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._erase_memo"
+find = " or self._stored_sources(store, path)[1]\n"
+replace = "\n"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_a_row_that_arrives_before_the_file_goes_keeps_the_file[recall_forget-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_row_that_arrives_before_the_file_goes_keeps_the_file[recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_row_that_arrives_before_the_file_goes_keeps_the_file[recall_withdraw-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_row_that_arrives_before_the_file_goes_keeps_the_file[recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_row_that_arrives_before_the_file_goes_keeps_the_file[recall_forget_memo-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_row_that_arrives_before_the_file_goes_keeps_the_file[recall_forget_memo-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-memo-half-found-is-reported-missing"
+label = "a memo with a row at one address is reported missing for the other one"
+target = "recall/memory_lifecycle.py"
+symbol = "_erasure_targets"
+find = "        not_found = [] if found else requested[:1]"
+replace = "        not_found = [address for address in requested if address not in found]"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_a_memo_with_one_of_two_addresses_left_is_listed_once[recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memo_with_one_of_two_addresses_left_is_listed_once[recall_withdraw-sources_withdrawn-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-memo-kept-for-a-memory-filed-under-it"
+label = "a memory filed under the memo's full address counts as a row of the memo, which is then never gone"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "        rows = own & {"
+replace = "        rows = {"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[file-recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[file-recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[file-recall_forget_memo-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-memo-owns-what-a-link-leads-to"
+label = "a memory whose file or folder was replaced by a link to the memo is erased as the memo"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "        own = {*mine, *(source for source in listed if source_location(source) == path.as_posix()\n                        and (\"://\" not in source or local_path_for(source, resolve=False) == path))}"
+replace = "        own = {*mine, *(source for source in listed if source_location(source) == path.as_posix())}"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_file_became_a_link_to_the_memo_is_left[file-recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_file_became_a_link_to_the_memo_is_left[file-recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_file_became_a_link_to_the_memo_is_left[file-recall_forget_memo-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_file_became_a_link_to_the_memo_is_left[folder-recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_file_became_a_link_to_the_memo_is_left[folder-recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_whose_file_became_a_link_to_the_memo_is_left[folder-recall_forget_memo-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-memo-with-no-file-erased-by-names"
+label = "a memo with no file is erased by its addresses as names, which also match the file of another memory"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "shadow)[0]), exact=True)"
+replace = "shadow)[0]))"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[no-file-recall_forget-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[no-file-recall_forget-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[no-file-recall_withdraw-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memory_filed_under_the_memos_full_address_is_left[no-file-recall_withdraw-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memo_without_its_file_loses_only_its_own_rows[path-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memo_without_its_file_loses_only_its_own_rows[path-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memo_without_its_file_loses_only_its_own_rows[path-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memo_without_its_file_loses_only_its_own_rows[path-recall_withdraw-sources_withdrawn-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memo_without_its_file_loses_only_its_own_rows[id-recall_forget-sources_removed-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memo_without_its_file_loses_only_its_own_rows[id-recall_forget-sources_removed-generation]",
+    "tests/test_assistant_exact_addresses.py::test_a_memo_without_its_file_loses_only_its_own_rows[id-recall_withdraw-sources_withdrawn-legacy]",
+    "tests/test_assistant_exact_addresses.py::test_a_memo_without_its_file_loses_only_its_own_rows[id-recall_withdraw-sources_withdrawn-generation]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "assistant-search-drops-upcoming"
@@ -8096,12 +8899,14 @@ recorded = "2026-12-27"
 
 [[proof]]
 id = "erasure-unerased-memo-keeps-its-name"
-label = "a folder memo the assistant could not erase reaches the plain eraser by its memo id, not its path"
+label = "a folder memo with no file is erased by its memo id, not by its stored addresses"
 target = "recall_mcp/server_memory_admin.py"
 symbol = "_erase"
-find = "                rest.append(str(assistant.path_of(memo)))"
-replace = "                rest.append(memo)"
-tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_a_folder_memo_the_assistant_cannot_erase_goes_to_the_plain_eraser_by_path"]
+find = "erase_sources(sorted(assistant._stored_sources(store, path, shadow)[0]), exact=True)"
+replace = "erase_sources([memo], exact=True)"
+tests = [
+    "tests/test_mcp_calibration_erasure_bodies.py::test_a_folder_memo_the_assistant_cannot_erase_goes_to_the_plain_eraser_by_path",
+]
 recorded = "2026-12-10"
 
 [[proof]]
@@ -8442,6 +9247,247 @@ find = '{_segment_rank_sql("c.")},'
 replace = "CASE WHEN (c.metadata->>'segment') ~ '^[0-9]+$' THEN (c.metadata->>'segment')::bigint ELSE 0 END,"
 tests = ["tests/test_store.py::test_exact_dense_orders_a_segment_past_bigint_after_small_ones"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "exact-erasure-asks-for-the-first-address-alone"
+label = "a repeat asks for the first address the memory can have instead of the one the store holds"
+target = "recall/memory_lifecycle.py"
+symbol = "_preflight_erasure"
+find = "        requested = held_addresses((store, shadow_store), requested) or requested[:1]"
+replace = "        requested = requested[:1]"
+tests = [
+    "tests/test_assistant_erasure_names.py::test_a_repeat_after_a_failed_fact_step_erases_the_facts_too[recall_forget]",
+    "tests/test_assistant_erasure_names.py::test_a_repeat_after_a_failed_fact_step_erases_the_facts_too[recall_withdraw]",
+    "tests/test_assistant_erasure_names.py::test_a_repeat_after_a_failed_fact_step_erases_the_facts_too[recall_forget_memo]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-erasure-asks-no-policy-when-nothing-is-held"
+label = "with no address held the source policy is not asked, and the caller learns that nothing is stored"
+target = "recall/memory_lifecycle.py"
+symbol = "_preflight_erasure"
+find = "        requested = held_addresses((store, shadow_store), requested) or requested[:1]"
+replace = "        requested = held_addresses((store, shadow_store), requested)"
+tests = [
+    "tests/test_exact_address_erasure.py::test_with_no_address_held_the_policy_decides_the_first[denied-forget-lite]",
+    "tests/test_exact_address_erasure.py::test_with_no_address_held_the_policy_decides_the_first[denied-withdraw-lite]",
+    "tests/test_exact_address_erasure.py::test_with_no_address_held_the_policy_decides_the_first[denied-forget-legacy]",
+    "tests/test_exact_address_erasure.py::test_with_no_address_held_the_policy_decides_the_first[denied-withdraw-legacy]",
+    "tests/test_exact_address_erasure.py::test_with_no_address_held_the_policy_decides_the_first[denied-forget-generation]",
+    "tests/test_exact_address_erasure.py::test_with_no_address_held_the_policy_decides_the_first[denied-withdraw-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-erasure-asks-the-policy-about-unknown-addresses"
+label = "the source policy is asked about an address no store holds, which no rule on file names allows"
+target = "recall/memory_lifecycle.py"
+symbol = "_preflight_erasure"
+find = "        requested = held_addresses((store, shadow_store), requested) or requested[:1]"
+replace = "        requested = list(requested)"
+tests = [
+    "tests/test_exact_address_erasure.py::test_an_unknown_address_is_not_a_reason_to_refuse[forget-lite]",
+    "tests/test_exact_address_erasure.py::test_an_unknown_address_is_not_a_reason_to_refuse[withdraw-lite]",
+    "tests/test_exact_address_erasure.py::test_an_unknown_address_is_not_a_reason_to_refuse[forget-legacy]",
+    "tests/test_exact_address_erasure.py::test_an_unknown_address_is_not_a_reason_to_refuse[withdraw-legacy]",
+    "tests/test_exact_address_erasure.py::test_an_unknown_address_is_not_a_reason_to_refuse[forget-generation]",
+    "tests/test_exact_address_erasure.py::test_an_unknown_address_is_not_a_reason_to_refuse[withdraw-generation]",
+    "tests/test_exact_address_erasure.py::test_with_no_address_held_the_policy_decides_the_first[allowed-forget-lite]",
+    "tests/test_exact_address_erasure.py::test_with_no_address_held_the_policy_decides_the_first[allowed-withdraw-lite]",
+    "tests/test_exact_address_erasure.py::test_with_no_address_held_the_policy_decides_the_first[allowed-forget-legacy]",
+    "tests/test_exact_address_erasure.py::test_with_no_address_held_the_policy_decides_the_first[allowed-withdraw-legacy]",
+    "tests/test_exact_address_erasure.py::test_with_no_address_held_the_policy_decides_the_first[allowed-forget-generation]",
+    "tests/test_exact_address_erasure.py::test_with_no_address_held_the_policy_decides_the_first[allowed-withdraw-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-erasure-forgets-the-recorded-addresses"
+label = "an address of the memory that only a record holds is not decided, so the facts stated under it stay"
+target = "recall/exact_erasure.py"
+symbol = "held_addresses"
+find = "if address in recorded or address in held"
+replace = "if address in held"
+tests = [
+    "tests/test_exact_address_erasure.py::test_the_facts_recorded_under_the_other_address_go_too[forget-generation]",
+    "tests/test_exact_address_erasure.py::test_the_facts_recorded_under_the_other_address_go_too[withdraw-generation]",
+    "tests/test_exact_address_erasure.py::test_a_repeat_after_a_cut_between_two_addresses_finishes_the_facts[forget-generation]",
+    "tests/test_exact_address_erasure.py::test_a_repeat_after_a_cut_between_two_addresses_finishes_the_facts[withdraw-generation]",
+    "tests/test_exact_address_erasure.py::test_a_repeat_after_a_failed_fact_step_finishes_the_facts[forget-lite]",
+    "tests/test_exact_address_erasure.py::test_a_repeat_after_a_failed_fact_step_finishes_the_facts[withdraw-lite]",
+    "tests/test_exact_address_erasure.py::test_a_repeat_after_a_failed_fact_step_finishes_the_facts[forget-legacy]",
+    "tests/test_exact_address_erasure.py::test_a_repeat_after_a_failed_fact_step_finishes_the_facts[withdraw-legacy]",
+    "tests/test_exact_address_erasure.py::test_a_repeat_after_a_failed_fact_step_finishes_the_facts[forget-generation]",
+    "tests/test_exact_address_erasure.py::test_a_repeat_after_a_failed_fact_step_finishes_the_facts[withdraw-generation]",
+    "tests/test_assistant_erasure_names.py::test_the_facts_of_a_memo_whose_only_build_was_collected_are_erased[recall_forget]",
+    "tests/test_assistant_erasure_names.py::test_the_facts_of_a_memo_whose_only_build_was_collected_are_erased[recall_withdraw]",
+    "tests/test_assistant_erasure_names.py::test_the_facts_of_a_memo_whose_only_build_was_collected_are_erased[recall_forget_memo]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-erasure-marks-a-memory-it-did-not-find"
+label = "an exact erasure that finds no row marks an address that only a record holds as erased for good"
+target = "recall/memory_lifecycle.py"
+symbol = "_erasure_targets"
+find = "        resolved = {address: [address] for address in requested if found or address in listed.get(address, ())}"
+replace = "        resolved = {address: [address] for address in requested if found or address in held_addresses((store, shadow_store), requested)}"
+tests = [
+    "tests/test_exact_address_erasure.py::test_a_memory_with_a_record_alone_is_not_recorded_as_erased[forget-lite]",
+    "tests/test_exact_address_erasure.py::test_a_memory_with_a_record_alone_is_not_recorded_as_erased[withdraw-lite]",
+    "tests/test_exact_address_erasure.py::test_a_memory_with_a_record_alone_is_not_recorded_as_erased[forget-legacy]",
+    "tests/test_exact_address_erasure.py::test_a_memory_with_a_record_alone_is_not_recorded_as_erased[withdraw-legacy]",
+    "tests/test_exact_address_erasure.py::test_a_memory_with_a_record_alone_is_not_recorded_as_erased[forget-generation]",
+    "tests/test_exact_address_erasure.py::test_a_memory_with_a_record_alone_is_not_recorded_as_erased[withdraw-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-erasure-misses-a-waiting-removal"
+label = "a removal that waits for a person is not found beside a memory filed under its address"
+target = "recall/exact_erasure.py"
+symbol = "found_addresses"
+find = "    readers: list[RecordReader] = [lambda store, asked: store.pruned_sources_for_erasure(asked)]"
+replace = "    readers: list[RecordReader] = []"
+tests = [
+    "tests/test_exact_address_erasure.py::test_a_held_removal_is_finished_beside_a_memory_filed_under_the_address[alone-forget-lite]",
+    "tests/test_exact_address_erasure.py::test_a_held_removal_is_finished_beside_a_memory_filed_under_the_address[alone-withdraw-lite]",
+    "tests/test_exact_address_erasure.py::test_a_held_removal_is_finished_beside_a_memory_filed_under_the_address[alone-forget-legacy]",
+    "tests/test_exact_address_erasure.py::test_a_held_removal_is_finished_beside_a_memory_filed_under_the_address[alone-withdraw-legacy]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-erasure-passes-over-an-address-with-no-row"
+label = "a held address with no row gets neither a record of its erasure nor a tombstone, so it can be stored again"
+target = "recall/memory_lifecycle.py"
+symbol = "_erasure_targets"
+find = "        resolved = {address: [address] for address in requested if found or address in listed.get(address, ())}"
+replace = "        resolved = {address: [address] for address in requested if address in found}"
+tests = [
+    "tests/test_exact_address_erasure.py::test_each_held_address_is_recorded_as_erased[forget-lite]",
+    "tests/test_exact_address_erasure.py::test_each_held_address_is_recorded_as_erased[withdraw-lite]",
+    "tests/test_exact_address_erasure.py::test_each_held_address_is_recorded_as_erased[forget-legacy]",
+    "tests/test_exact_address_erasure.py::test_each_held_address_is_recorded_as_erased[withdraw-legacy]",
+    "tests/test_exact_address_erasure.py::test_each_held_address_is_recorded_as_erased[forget-generation]",
+    "tests/test_exact_address_erasure.py::test_each_held_address_is_recorded_as_erased[withdraw-generation]",
+    "tests/test_exact_address_erasure.py::test_an_address_only_a_build_lists_is_tombstoned_and_not_reported_found[forget-generation]",
+    "tests/test_exact_address_erasure.py::test_an_address_only_a_build_lists_is_tombstoned_and_not_reported_found[withdraw-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-erasure-reads-addresses-as-names"
+label = "an exact erasure resolves its addresses as names, which also match the file of another memory"
+target = "recall/memory_lifecycle.py"
+symbol = "_erasure_targets"
+find = "        resolved = {address: [address] for address in requested if found or address in listed.get(address, ())}"
+replace = "        resolved = resolve_erasure_sources(store, requested, shadow_store, withdraw=withdraw)"
+tests = [
+    "tests/test_exact_address_erasure.py::test_an_exact_erasure_leaves_a_memory_filed_under_the_address[forget-lite]",
+    "tests/test_exact_address_erasure.py::test_an_exact_erasure_leaves_a_memory_filed_under_the_address[withdraw-lite]",
+    "tests/test_exact_address_erasure.py::test_an_exact_erasure_leaves_a_memory_filed_under_the_address[forget-legacy]",
+    "tests/test_exact_address_erasure.py::test_an_exact_erasure_leaves_a_memory_filed_under_the_address[withdraw-legacy]",
+    "tests/test_exact_address_erasure.py::test_an_exact_erasure_leaves_a_memory_filed_under_the_address[forget-generation]",
+    "tests/test_exact_address_erasure.py::test_an_exact_erasure_leaves_a_memory_filed_under_the_address[withdraw-generation]",
+    "tests/test_exact_address_erasure.py::test_an_exact_withdrawal_gives_back_what_the_memo_replaced[lite]",
+    "tests/test_exact_address_erasure.py::test_an_exact_withdrawal_gives_back_what_the_memo_replaced[legacy]",
+    "tests/test_exact_address_erasure.py::test_an_exact_withdrawal_gives_back_what_the_memo_replaced[generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-erasure-records-an-address-never-held"
+label = "an exact erasure that finds nothing records the memory as erased for good"
+target = "recall/memory_lifecycle.py"
+symbol = "_erasure_targets"
+find = "        resolved = {address: [address] for address in requested if found or address in listed.get(address, ())}"
+replace = "        resolved = {address: [address] for address in requested}"
+tests = [
+    "tests/test_exact_address_erasure.py::test_an_erasure_that_finds_nothing_records_nothing[forget-lite]",
+    "tests/test_exact_address_erasure.py::test_an_erasure_that_finds_nothing_records_nothing[withdraw-lite]",
+    "tests/test_exact_address_erasure.py::test_an_erasure_that_finds_nothing_records_nothing[forget-legacy]",
+    "tests/test_exact_address_erasure.py::test_an_erasure_that_finds_nothing_records_nothing[withdraw-legacy]",
+    "tests/test_exact_address_erasure.py::test_an_erasure_that_finds_nothing_records_nothing[forget-generation]",
+    "tests/test_exact_address_erasure.py::test_an_erasure_that_finds_nothing_records_nothing[withdraw-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-erasure-reports-a-manifest-entry-as-found"
+label = "an address only a build's manifest lists is reported as an erased memory"
+target = "recall/exact_erasure.py"
+symbol = "found_addresses"
+find = "    readers: list[RecordReader] = [lambda store, asked: store.pruned_sources_for_erasure(asked)]"
+replace = "    readers: list[RecordReader] = [lambda store, asked: store.sources_for_identifiers(asked)]"
+tests = [
+    "tests/test_exact_address_erasure.py::test_an_address_only_a_build_lists_is_tombstoned_and_not_reported_found[forget-generation]",
+    "tests/test_exact_address_erasure.py::test_an_address_only_a_build_lists_is_tombstoned_and_not_reported_found[withdraw-generation]",
+    "tests/test_assistant_erasure_names.py::test_an_address_only_a_kept_build_lists_is_not_a_stored_row[recall_forget-sources_removed]",
+    "tests/test_assistant_erasure_names.py::test_an_address_only_a_kept_build_lists_is_not_a_stored_row[recall_withdraw-sources_withdrawn]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-erasure-takes-one-address"
+label = "an exact erasure decides one of the addresses that hold the memory and passes over the others"
+target = "recall/exact_erasure.py"
+symbol = "held_addresses"
+find = "    return [address for address in addresses if address in recorded or address in held.get(address, ())]"
+replace = "    return [address for address in addresses if address in recorded or address in held.get(address, ())][-1:]"
+tests = [
+    "tests/test_exact_address_erasure.py::test_an_exact_erasure_takes_every_address_that_holds_the_memory[forget-lite]",
+    "tests/test_exact_address_erasure.py::test_an_exact_erasure_takes_every_address_that_holds_the_memory[withdraw-lite]",
+    "tests/test_exact_address_erasure.py::test_an_exact_erasure_takes_every_address_that_holds_the_memory[forget-legacy]",
+    "tests/test_exact_address_erasure.py::test_an_exact_erasure_takes_every_address_that_holds_the_memory[withdraw-legacy]",
+    "tests/test_exact_address_erasure.py::test_an_exact_erasure_takes_every_address_that_holds_the_memory[forget-generation]",
+    "tests/test_exact_address_erasure.py::test_an_exact_erasure_takes_every_address_that_holds_the_memory[withdraw-generation]",
+    "tests/test_exact_address_erasure.py::test_a_known_address_the_policy_denies_refuses_the_whole_call[forget-generation]",
+    "tests/test_exact_address_erasure.py::test_a_known_address_the_policy_denies_refuses_the_whole_call[withdraw-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-forget-decides-before-the-lock"
+label = "an exact forget erases the addresses held before it had the erasure lock"
+target = "recall/memory_lifecycle.py"
+symbol = "forget_memory"
+find = "    _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb=\"deletion\", exact=exact)"
+replace = "    sources = _preflight_erasure(\n        store, sources, shadow_store, security_policy, security_context, verb=\"deletion\", exact=exact\n    )"
+tests = [
+    "tests/test_exact_address_erasure.py::test_a_row_stored_while_the_erasure_waits_is_erased[forget-legacy]",
+    "tests/test_exact_address_erasure.py::test_a_row_stored_while_the_erasure_waits_is_erased[forget-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-withdrawal-decides-before-the-lock"
+label = "an exact withdrawal erases the addresses held before it had the erasure lock"
+target = "recall/memory_lifecycle.py"
+symbol = "withdraw_memory"
+find = "    _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb=\"withdrawal\", exact=exact)"
+replace = "    sources = _preflight_erasure(\n        store, sources, shadow_store, security_policy, security_context, verb=\"withdrawal\", exact=exact\n    )"
+tests = [
+    "tests/test_exact_address_erasure.py::test_a_row_stored_while_the_erasure_waits_is_erased[withdraw-legacy]",
+    "tests/test_exact_address_erasure.py::test_a_row_stored_while_the_erasure_waits_is_erased[withdraw-generation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "exact-withdrawal-does-not-find-a-record"
+label = "an exact withdrawal reports a memory not found whose record still retires what it superseded"
+target = "recall/exact_erasure.py"
+symbol = "found_addresses"
+find = "        readers.append(lambda store, asked: store.recorded_sources_for_identifiers(asked))"
+replace = "        pass"
+tests = [
+    "tests/test_exact_address_erasure.py::test_a_withdrawal_of_a_forgotten_memo_finds_its_record[lite]",
+    "tests/test_exact_address_erasure.py::test_a_withdrawal_of_a_forgotten_memo_finds_its_record[legacy]",
+    "tests/test_exact_address_erasure.py::test_a_withdrawal_of_a_forgotten_memo_finds_its_record[generation]",
+    "tests/test_assistant_erasure_names.py::test_a_memo_put_back_after_a_forget_is_listed_when_its_record_is_withdrawn[uri]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "expansion-binding-ignores-trust-state"
@@ -14019,7 +15065,7 @@ id = "forget-sweeps-only-the-resolved-names"
 label = "the outbox and the compiled graph are swept by the resolved sources only, so a re-run by name finds nothing"
 target = "recall/memory_lifecycle.py"
 symbol = "_forget_memory_unlocked"
-find = "    names = sorted({*targets.requested, *targets.to_delete})"
+find = "    names = sorted({*sources, *targets.to_delete})"
 replace = "    names = sorted(targets.to_delete)"
 tests = ["tests/test_forget_erasure_steps.py::test_a_forget_that_finds_nothing_deletes_nothing_and_still_sweeps_by_name"]
 recorded = "2026-12-08"
@@ -20554,12 +21600,11 @@ id = "mcp-erasure-upkeep-under-the-receipt-lane"
 label = "the keyed MCP erasure runs its upkeep under the write lane, before its receipt, so it waits on the provider"
 target = "recall_mcp/server_memory_admin.py"
 symbol = "_erase"
-find = """            name_rescue_roots=registry is None,
-        )"""
-replace = """            name_rescue_roots=registry is None,
-            embedder=state.get("embedder"),
-        )"""
-tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_mcp_forget_answers_before_its_upkeep_waits_on_the_provider"]
+find = "            exact=exact,\n        )\n"
+replace = "            exact=exact,\n            embedder=state.get(\"embedder\"),\n        )\n"
+tests = [
+    "tests/test_lite_forget_recalibrates.py::test_a_keyed_mcp_forget_answers_before_its_upkeep_waits_on_the_provider",
+]
 recorded = "2026-12-04"
 
 [[proof]]

@@ -1,0 +1,217 @@
+"""The memo tools erase a memo by its own stored addresses.
+
+`tests/test_assistant_erasure_names.py` holds which names stand for a memo. Here, for a name that does:
+
+- A1 a memory filed under the memo's full path or its `file://` URI is left, whether or not the memo has a row or
+  a file.
+- A2 a memo stored under both addresses goes whole, rows and facts, and is listed once, by the name the caller
+  typed, also when one of the two has no row left.
+- A3 a refusal repeats that name and tells no stored address.
+- A5 a call that keeps the memo because its text is stored under another name has written nothing.
+- A4 the memo's file goes last: a row that arrives while the memo is erased keeps the file, the call fails as
+  incomplete, and a repeat finishes.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from recall import memory_lifecycle
+from recall.chunk_records import PRUNE_SOURCE_CHUNKS
+from tests.test_assistant_erasure_names import TOOLS, _policy, _tool
+from tests.test_assistant_postgres import promote_local
+from tests.test_exact_address_erasure import COLOUR, KEY, OTHER, SECOND, WALNUT, Memory, kinds, memory as memory
+from tests.test_fact_redaction import CITY
+from tests.test_generations import manager as manager
+from tests.test_stated_facts_postgres import DOOR, body
+
+EACH = pytest.mark.parametrize("tool", ["recall_forget", "recall_withdraw", "recall_forget_memo"])
+
+
+@pytest.fixture(autouse=True)
+def memo_folder(memory: Memory, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RECALL_INDEX_ROOT", str(memory.root))
+    monkeypatch.setenv("RECALL_ASSISTANT_MEMOS", str(memory.path.parent))
+
+
+def _by_id(call: Callable[..., str], tool: str) -> str:
+    return call(tool, **({"memo_id": "note-0001"} if tool == "recall_forget_memo" else {"sources": ["note-0001"]}))
+
+
+@kinds("legacy", "generation")
+@EACH
+@pytest.mark.parametrize("on_disk", [True, False], ids=["file", "no-file"])
+def test_a_memory_filed_under_the_memos_full_address_is_left(memory: Memory, on_disk: bool, tool: str) -> None:
+    """A1 for a memo with no row. red_proofs.toml#assistant-memo-erased-by-names
+    red_proofs.toml#assistant-memo-with-no-file-erased-by-names"""
+    if on_disk:
+        memory.path.write_bytes(body(text=COLOUR))
+    memory.place(OTHER, file=memory.by_path)
+    memory.place(SECOND, file=memory.by_uri)
+    answer = _by_id(_tool(memory.store), tool)
+    assert memory.stored(OTHER, SECOND) == [True, True], f"another memory was erased for the memo: {answer}"
+    assert not answer.startswith("RAISED"), answer
+    said = json.loads(answer)
+    if tool == "recall_forget_memo":
+        assert said["deleted"] == int(on_disk), answer
+    else:
+        assert said["sources_removed" if tool == "recall_forget" else "sources_withdrawn"] == [], answer
+    assert not memory.path.exists(), f"the memo's file is left: {answer}"
+
+
+@kinds("generation")
+@TOOLS
+def test_a_memo_with_one_of_two_addresses_left_is_listed_once(memory: Memory, tool: str, field: str) -> None:
+    """A2 for a row at the memo's path beside an address only a build's manifest lists.
+    red_proofs.toml#assistant-memo-half-found-is-reported-missing"""
+    memory.remember()
+    memory.store.delete_sources([memory.by_uri])
+    memory.place(memory.by_path)
+    assert memory.stored(*memory.addresses) == [True, False] and memory.path.exists(), "not the state meant"
+    answer = _by_id(_tool(memory.store), tool)
+    assert not answer.startswith("RAISED"), answer
+    said = json.loads(answer)
+    assert (said[field], said["sources_not_found"], said["chunks_removed"]) == (["note-0001"], [], 1), answer
+    assert not any(address in answer for address in memory.addresses), f"the answer gives an address: {answer}"
+    assert (memory.stored(memory.by_path), memory.path.exists()) == ([False], False), answer
+
+
+@kinds("generation")
+@EACH
+def test_both_values_of_a_memo_stored_twice_are_erased(
+    memory: Memory, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    """A2 for a fact cited from each address. red_proofs.toml#assistant-memo-erased-under-one-address"""
+    monkeypatch.setenv("RECALL_STATED_FACT_SOURCES", memory.path.parent.as_uri())
+    memory.build(body([DOOR]))
+    memory.cite(memory.place(memory.by_path, file=KEY), CITY)
+    assert memory.keeps(DOOR["object"]) and memory.keeps(CITY.object), "a value is not in the ledger"
+    answer = _by_id(_tool(memory.store), tool)
+    left = [value for value in (DOOR["object"], CITY.object) if memory.keeps(value)]
+    assert (left, memory.stored(*memory.addresses), memory.path.exists()) == ([], [False, False], False), answer
+
+
+@kinds("legacy", "generation")
+@TOOLS
+@pytest.mark.parametrize("asked", ["path", "id"])
+def test_a_memo_without_its_file_loses_only_its_own_rows(memory: Memory, asked: str, tool: str, field: str) -> None:
+    """A1 and A2 for a memo whose file somebody deleted, with a row at each address.
+    red_proofs.toml#assistant-memo-with-no-file-erased-by-names"""
+    memory.remember()
+    memory.place(memory.by_uri if memory.source == memory.by_path else memory.by_path)
+    memory.place(OTHER, file=memory.by_path)
+    memory.path.unlink(missing_ok=True)
+    name = memory.by_path if asked == "path" else "note-0001"
+    answer = _tool(memory.store)(tool, sources=[name])
+    assert memory.stored(*memory.addresses, OTHER) == [False, False, True], answer
+    said = json.loads(answer)
+    assert (said[field], said["sources_not_found"], said["chunks_removed"]) == ([name], [], 2), answer
+
+
+@kinds("generation")
+@EACH
+def test_a_refusal_of_a_memo_id_names_no_address(memory: Memory, tool: str) -> None:
+    """A3 under a policy on file names, for a row the caller may erase beside an older record of the other address
+    that holds no verified name. red_proofs.toml#assistant-erasure-denied-address-is-told"""
+    policy = _policy({"memos": "local"})
+    memory.path.write_bytes(body(text=COLOUR))
+    memory.place(memory.by_path, file=KEY, security_policy_digest=policy.digest)
+    older = {"chunk_ids": ["older"], "names": sorted([KEY, memory.by_uri]), "aliases": [KEY]}
+    memory.store.append_audit_event(PRUNE_SOURCE_CHUNKS, older, source_uri=memory.by_uri)
+    refusal = _by_id(_tool(memory.store, policy), tool)
+    assert (memory.stored(memory.by_path), memory.path.exists()) == ([True], True), f"something was erased: {refusal}"
+    assert refusal.startswith("RAISED ErasureNotAuthorized") and "'note-0001'" in refusal, refusal
+    assert not any(address in refusal for address in memory.addresses), f"the refusal tells an address: {refusal}"
+
+
+@kinds("legacy", "generation")
+@EACH
+def test_a_row_that_arrives_before_the_file_goes_keeps_the_file(
+    memory: Memory, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    """A4. red_proofs.toml#assistant-memo-file-deleted-beside-a-row"""
+    memory.remember()
+    if memory.kind == "legacy":
+        memory.path.write_bytes(body(text=COLOUR))
+    arrived: list[str] = []
+
+    def then_a_row(erase: Callable[..., Any]) -> Callable[..., Any]:
+        def run(*args: Any, **kwargs: Any) -> Any:
+            result = erase(*args, **kwargs)
+            if not arrived:
+                arrived.append(memory.place(memory.by_path))
+            return result
+
+        return run
+
+    for name in ("forget_memory", "withdraw_memory"):
+        monkeypatch.setattr(memory_lifecycle, name, then_a_row(getattr(memory_lifecycle, name)))
+    first = _by_id(_tool(memory.store), tool)
+    assert len(arrived) == 1, f"no row arrived: {first}"
+    assert (memory.stored(memory.by_path), memory.path.exists()) == ([True], True), first
+    assert first.startswith("RAISED") and "incomplete" in first, f"the call is not reported incomplete: {first}"
+    second = _by_id(_tool(memory.store), tool)
+    assert (memory.stored(*memory.addresses), memory.path.exists()) == ([False, False], False), second
+
+
+@kinds("generation")
+@TOOLS
+def test_a_memo_kept_for_another_copy_of_its_text_is_not_marked(memory: Memory, tool: str, field: str) -> None:
+    """A5 for a memo with a file and no row that a build's manifest lists, beside another file of the same name and
+    bytes. red_proofs.toml#assistant-memo-copy-looked-for-after-the-erasure"""
+    copy = memory.root / "note-0001.md"
+    for path in (memory.path, copy):
+        path.write_bytes(body(text=COLOUR))
+    promote_local(memory.generations, memory.root, ["garden.md", KEY, copy.name], "build-copied")
+    statement = "DELETE FROM recall_chunks_v1 WHERE tenant_id = %s AND source_uri = %s"
+    assert memory.sql(statement, memory.store.tenant, memory.by_uri) == 1
+    before = memory.store.forgotten_source_aliases(memory.addresses), memory.marks()
+    answer = _tool(memory.store)(tool, sources=[memory.by_path])
+    after = memory.store.forgotten_source_aliases(memory.addresses), memory.marks()
+    assert answer.startswith("RAISED"), f"the copy was passed over: {answer}"
+    assert (memory.stored(copy.as_uri()), memory.path.exists()) == ([True], True), answer
+    assert after == before, f"a memo that was kept is recorded as erased: {answer}"
+
+
+@kinds("generation")
+@EACH
+@pytest.mark.parametrize("linked", ["file", "folder"])
+def test_a_memory_whose_file_became_a_link_to_the_memo_is_left(memory: Memory, linked: str, tool: str) -> None:
+    """A1 for a memory built from a file of its own, which was then replaced by a link to the memo, or whose folder
+    was replaced by a link to the memo's folder: a short name the two have is refused, and the memo's full path
+    erases the memo alone.
+    red_proofs.toml#assistant-memo-owns-what-a-link-leads-to"""
+    name = "note-0001.md" if linked == "file" else "older/note-0001.md"
+    other = memory.root / name
+    other.parent.mkdir(exist_ok=True)
+    other.write_text(f"{WALNUT}\n", encoding="utf-8")
+    memory.path.write_bytes(body(text=COLOUR))
+    promote_local(memory.generations, memory.root, ["garden.md", KEY, name], "build-linked")
+    statement = "UPDATE recall_chunks_v1 SET metadata = metadata || %s::jsonb WHERE tenant_id = %s AND source_uri = %s"
+    memory.sql(statement, json.dumps({"file": other.name}), memory.store.tenant, other.as_uri())
+    assert other.as_uri() in memory.store.sources_for_identifiers([other.name])[other.name], "it is filed otherwise"
+    other.unlink()
+    try:
+        if linked == "file":
+            other.symlink_to(memory.path)
+        else:
+            other.parent.rmdir()
+            other.parent.symlink_to(memory.path.parent, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        pytest.skip("creating a symlink needs a privilege on Windows")
+    both = [memory.by_uri, other.as_uri()]
+    assert memory.stored(*both) == [True, True], "not the state meant"
+    call = _tool(memory.store)
+    refusal = _by_id(call, tool)
+    assert memory.stored(*both) == [True, True], f"another memory was erased for the memo: {refusal}"
+    assert refusal.startswith("RAISED") and memory.path.exists(), refusal
+    answer = call("recall_withdraw" if tool == "recall_withdraw" else "recall_forget", sources=[memory.by_path])
+    assert memory.stored(*both) == [False, True], f"the full path did not erase the memo alone: {answer}"
+    assert not answer.startswith("RAISED") and not memory.path.exists(), answer

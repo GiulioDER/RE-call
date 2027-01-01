@@ -14,6 +14,7 @@ from recall.cache import erase_cached_digests, text_digests
 from recall.confinement import is_full_source
 from recall.current_state import MAX_CURRENT_STATE_RECORDS, project_current_state
 from recall.errors import RecallError
+from recall.exact_erasure import found_addresses, held_addresses
 from recall.fact_retraction import (
     FactErasure, add_memos_withdrawn_by_record, fact_ledger_for,
     forgotten_under_allowed_names, memos_recorded_under, prepare_fact_erasure, recorded_names, stored_subject_rows,
@@ -222,6 +223,7 @@ def forget_memory(
     erase_memo_requests: bool = True,
     name_rescue_roots: bool = True,
     embedder: Embedder | None = None,
+    exact: bool = False,
 ) -> ForgetResult:
     """Permanently delete every indexed chunk for the given sources, and erase the fact values
     they supplied.
@@ -248,6 +250,8 @@ def forget_memory(
     committed (`_after_lite_erasure`), so strict search does not refuse until somebody refreshes.
     It runs here, after this call's own lane: a caller that holds a lane around this call, or still
     owes a receipt, passes no embedder and calls `defer_lite_erasure_upkeep` once it is done.
+
+    With `exact`, `sources` are the full stored addresses one memory can have (`recall.exact_erasure`).
     """
     from recall.backends import write_session
     from recall.lite import LiteStore
@@ -256,7 +260,7 @@ def forget_memory(
     # locks: under them it held the exclusive erasure lock for its refusal, and waiting for it
     # queued every fact application behind a request that erased nothing (2026-11-05 deferred
     # pass, SEC-003).
-    _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="deletion")
+    _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="deletion", exact=exact)
     erasing = store.erasing_for_receipt() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
     with write_session(store, "forget"), _erasure_lock(store) as ledger:
@@ -264,6 +268,7 @@ def forget_memory(
             result = _forget_memory_unlocked(
                 store, sources, shadow_store, scrub_pending, security_policy, security_context,
                 erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots, ledger=ledger,
+                exact=exact,
             )
         result = _with_checkpoint_note(store, result)
     if result.chunks_removed:
@@ -370,6 +375,7 @@ def withdraw_memory(
     name_rescue_roots: bool = True,
     embedder: Embedder | None = None,
     withdrew: list[bool] | None = None,
+    exact: bool = False,
 ) -> WithdrawResult:
     """Withdraw memos that were a mistake: erase them as `forget_memory` does, and give back what
     they superseded (owner decision, 2026-10-22).
@@ -396,12 +402,12 @@ def withdraw_memory(
     one that records them, else by `_restate_after_withdrawal`. A caller that runs that upkeep itself
     next (`recall withdraw` on a lite store) passes `withdrew` and no `embedder`: `withdrew` receives
     that answer, this records nothing, and the caller records them with
-    `_after_lite_erasure(restate=...)`.
+    `_after_lite_erasure(restate=...)`. `exact` is `forget_memory`'s.
     """
     from recall.backends import write_session
     from recall.lite import LiteStore
 
-    _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="withdrawal")
+    _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="withdrawal", exact=exact)
     erasing = store.erasing_for_receipt() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
     erasures: list[FactErasure] = []
@@ -410,7 +416,7 @@ def withdraw_memory(
             result = _forget_memory_unlocked(
                 store, sources, shadow_store, scrub_pending, security_policy, security_context,
                 withdraw=True, erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
-                erasures=erasures, ledger=ledger,
+                erasures=erasures, ledger=ledger, exact=exact,
             )
         result = _with_checkpoint_note(store, result)
     freed = any(erasure.withdrew() for erasure in erasures)
@@ -631,10 +637,12 @@ def _preflight_erasure(
     security_context: AccessContext | None,
     *,
     verb: str,
+    exact: bool = False,
 ) -> list[str]:
     """The requested names, deduplicated, once the request is valid and every one of them is the
     caller's to erase (`denied_erasure_requests`); raises otherwise. The names a request resolves to
-    are authorized later, under the locks (`authorize_erasure_sources`)."""
+    are authorized later, under the locks (`authorize_erasure_sources`). With `exact`, only the addresses
+    held (`held_addresses`), or the first when none is."""
     if not sources:
         raise ErasureRequestInvalid("sources must be a non-empty list")
     if len(sources) > MAX_FORGET_SOURCES:
@@ -643,6 +651,8 @@ def _preflight_erasure(
             f"call. A {verb} is irreversible; split the request so each one stays reviewable."
         )
     requested = list(dict.fromkeys(sources))
+    if exact:
+        requested = held_addresses((store, shadow_store), requested) or requested[:1]
     if security_policy is not None:
         if security_context is None:
             raise ErasureRequestInvalid(
@@ -790,14 +800,22 @@ def _erasure_targets(
     *,
     withdraw: bool,
     verb: str,
+    exact: bool = False,
 ) -> _ErasureTargets:
     """The sources an erasure deletes, once the request is valid, each of them is the caller's to
     erase, and no name it found is ambiguous; raises otherwise, before anything is written."""
-    requested = _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb=verb)
-    resolved = resolve_erasure_sources(store, requested, shadow_store, withdraw=withdraw)
-    found = [source for source in requested if source in resolved]
-    not_found = [source for source in requested if source not in resolved]
-    to_delete = sorted({source for identifier in found for source in resolved[identifier]})
+    requested = _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb=verb, exact=exact)
+    if exact:
+        found = found_addresses((store, shadow_store), requested, withdraw=withdraw)
+        # With nothing found, only what a build's manifest lists is marked, so that no later build stores it.
+        listed = store.sources_for_identifiers(requested)
+        resolved = {address: [address] for address in requested if found or address in listed.get(address, ())}
+        not_found = [] if found else requested[:1]
+    else:
+        resolved = resolve_erasure_sources(store, requested, shadow_store, withdraw=withdraw)
+        found = [source for source in requested if source in resolved]
+        not_found = [source for source in requested if source not in resolved]
+    to_delete = sorted({source for values in resolved.values() for source in values})
     if security_policy is not None:
         assert security_context is not None
         authorize_erasure_sources(
@@ -1136,6 +1154,7 @@ def _forget_memory_unlocked(
     name_rescue_roots: bool = True,
     erasures: list[FactErasure] | None = None,
     ledger: Any | None = None,
+    exact: bool = False,
 ) -> ForgetResult:
     """`forget_memory` (or with `withdraw`, `withdraw_memory`) without the lite store's write
     lane; call one of those. `erasures` receives the fact erasure it ran, if any; `ledger` is
@@ -1144,7 +1163,7 @@ def _forget_memory_unlocked(
 
     verb, did = ("withdrawal", "Withdrew") if withdraw else ("deletion", "Forgot")
     targets = _erasure_targets(
-        store, sources, shadow_store, security_policy, security_context, withdraw=withdraw, verb=verb
+        store, sources, shadow_store, security_policy, security_context, withdraw=withdraw, verb=verb, exact=exact
     )
     erasure = _prepared_fact_erasure(store, shadow_store, targets, withdraw, ledger, security_policy, security_context)
     if erasures is not None and erasure is not None:
@@ -1167,7 +1186,7 @@ def _forget_memory_unlocked(
     chunks_removed = _delete_chunks(
         store, shadow_store, targets.to_delete, withdraw=withdraw, erased=erased, roots=roots
     )
-    names = sorted({*targets.requested, *targets.to_delete})
+    names = sorted({*sources, *targets.to_delete})
     outbox_events_scrubbed = _scrub_outbox(store, scrub_pending, names) if scrub_pending is not None else 0
     facts_retracted, facts_redacted = _erase_facts(store, erasure) if erasure is not None else (0, 0)
     staged_files_removed = _remove_staged_uploads(store, targets.to_delete)

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from pathlib import PurePosixPath
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
@@ -111,10 +111,16 @@ def test_calibration_publish_answers_a_replay_with_the_receipt(monkeypatch: pyte
     assert cast(AsyncMock, deps.record_mutation_result).await_count == 0
 
 
+def _empty_store() -> SimpleNamespace:
+    """A store of `tenant-a` that finds nothing under any name."""
+    lookups = ("sources_for_identifiers", "pruned_sources_for_erasure", "sources_once_named", "sources_forgotten_as")
+    return SimpleNamespace(tenant="tenant-a", **{lookup: lambda _names: {} for lookup in lookups})
+
+
 def _erase_deps(state: dict[str, object], *, access_context: Any, assistant: object | None = None) -> _ToolDeps:
     return _ToolDeps(
         require=AsyncMock(),
-        require_mutation=AsyncMock(return_value=(SimpleNamespace(tenant="tenant-a"), None)),
+        require_mutation=AsyncMock(return_value=(_empty_store(), None)),
         record_mutation_result=AsyncMock(),
         state=Mock(return_value=state),
         current_tenant=Mock(return_value=None),
@@ -154,15 +160,17 @@ def test_a_refused_clearance_releases_the_erasure_reservation() -> None:
 def test_a_folder_memo_the_assistant_cannot_erase_goes_to_the_plain_eraser_by_path() -> None:
     """red_proofs.toml#erasure-unerased-memo-keeps-its-name"""
     assistant = SimpleNamespace(
+        folder=Path("/folder"),
         folder_memo=lambda source: "memo-1" if source == "memo-1" else None,
+        check_memo_name=lambda *a, **k: None,
         forget_result=lambda *a, **k: None,
-        path_of=lambda memo: PurePosixPath("/folder") / f"{memo}.md",
+        _stored_sources=lambda *a: ({"/folder/memo-1.md", "file:///folder/memo-1.md"}, set(), set()),
     )
-    names: list[list[str]] = []
+    asked: list[tuple[list[str], object]] = []
 
     def eraser(store: object, sources: list[str], shadow: object, control: object, **kwargs: object) -> ForgetResult:
-        names.append(list(sources))
-        return ForgetResult(chunks_removed=0, sources_removed=[], sources_not_found=list(sources), message="nothing")
+        asked.append((list(sources), kwargs["exact"]))
+        return ForgetResult(chunks_removed=0, sources_removed=[], sources_not_found=sources[:1], message="nothing")
 
     state: dict[str, object] = {}
     deps = _erase_deps(state, access_context=Mock(return_value=None), assistant=assistant)
@@ -170,7 +178,7 @@ def test_a_folder_memo_the_assistant_cannot_erase_goes_to_the_plain_eraser_by_pa
         deps, cast(Any, object()), ["memo-1"], None,
         operation="recall_forget", tool="forget", eraser=eraser,
     ))
-    assert names == [["/folder/memo-1.md"]]
+    assert asked == [(["/folder/memo-1.md", "file:///folder/memo-1.md"], True)]
     assert json.loads(payload) == {
         "chunks_removed": 0,
         "sources_removed": [],

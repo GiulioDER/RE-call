@@ -900,7 +900,12 @@ def test_forget_refuses_a_memo_indexed_from_another_path(serving):
     Passes against 86ea5b62d, which refused every forget that found no rows. Red with the guard
     removed from `AssistantMemos.forget` (`_indexed_under_its_file` replaced by False): `forget
     deleted the file of a memo still served from another path`.
+
+    `forget` refuses before it asks the eraser, whose own guard is asked directly.
+    red_proofs.toml#assistant-erasure-name-read-without-the-store
     """
+    from recall.memory_lifecycle import ErasureRequestInvalid
+
     store, memos = serving
     written = remember(store, memos, "The user door code is 4512.")
     path = memos.path_of(written["memo_id"])
@@ -908,13 +913,17 @@ def test_forget_refuses_a_memo_indexed_from_another_path(serving):
     with store._write():
         store._conn.execute("UPDATE chunks SET source = ? WHERE source = ?", (elsewhere, str(path)))
     assert not store.sources_for_identifiers([str(path)]) and store.sources_for_identifiers([elsewhere])
-    refused = ""
+    refused = ["", ""]
     try:
         memos.forget(store, ContentWordEmbedder(), written["memo_id"])
+    except (ErasureRequestInvalid, RuntimeError) as exc:
+        refused[0] = str(exc)
+    try:
+        memos.forget_result(store, written["memo_id"])
     except RuntimeError as exc:
-        refused = str(exc)
-    assert path.exists() and "incomplete" in refused, (
-        f"forget deleted the file of a memo still served from another path (refusal: {refused!r})")
+        refused[1] = str(exc)
+    assert path.exists() and "is ambiguous" in refused[0] and "incomplete" in refused[1], (
+        f"forget deleted the file of a memo still served from another path (refusals: {refused!r})")
 
 
 # -- CCA DEEP run 20261027T132712Z (PR 947): each docstring names its red proof (0dd4d135 or a mutation)

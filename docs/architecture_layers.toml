@@ -443,6 +443,7 @@ belongs here."""
     "recall.compiled_graph.service",
     "recall.current_state",
     "recall.declared_keys",
+    "recall.exact_erasure",
     "recall.fact_current",
     "recall.fact_current_replay",
     "recall.fact_events",
