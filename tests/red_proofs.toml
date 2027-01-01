@@ -15289,6 +15289,19 @@ tests = ["tests/test_cli_input_diagnostics.py::test_generation_build_reports_inv
 recorded = "2026-12-13"
 
 [[proof]]
+id = "generation-preparation-preserves-pdf-table-rows"
+label = "generation preparation drops secured table blocks at the chunking handoff"
+target = "recall/generation_source_build.py"
+symbol = "GenerationSourceBuildMixin._prepare_or_reuse_source"
+find = '            inputs, entry, verified, text, redacted_blocks, body_rule_changed'
+replace = '            inputs, entry, verified, text, tuple(block for block in redacted_blocks if block.kind != "table"), body_rule_changed'
+tests = [
+    "tests/test_generation_source_chunks.py::test_generation_preparation_keeps_secured_pdf_table_rows",
+]
+expect = "assertion"
+recorded = "2027-01-01"
+
+[[proof]]
 id = "generation-reuse-requires-the-policy-build-digest"
 label = "generation reuse compares the read side policy digest, so a widened redaction rule reuses leaked text"
 target = "recall/generation_source_build.py"
@@ -22721,6 +22734,19 @@ expect = "assertion"
 recorded = "2027-01-01"
 
 [[proof]]
+id = "pdf-raw-preserves-page-headings"
+label = "assembled raw PDF text drops the second generated page heading"
+target = "recall/security_policy.py"
+symbol = "_redact_extracted_text"
+find = '    return "\n\n".join(_redacted(part, *names) for part in _redact_key_groups(parts, pdf=pdf))'
+replace = '    return "\n\n".join(_redacted(part, *names) for part in _redact_key_groups(parts, pdf=pdf)).replace("## Page 2\n", "")'
+tests = [
+    "tests/test_generation_source_chunks.py::test_pdf_policy_scans_page_narrative_across_table_projection[generation]",
+]
+expect = "assertion"
+recorded = "2027-01-01"
+
+[[proof]]
 id = "pending-event-generations-are-distinct"
 label = "pending replay generation ids contain no per-event duplicates"
 target = "recall/control_plane.py"
@@ -25255,6 +25281,17 @@ tests = [
 ]
 db = true
 recorded = "2026-12-15"
+
+[[proof]]
+id = "private-key-spans-documents-offsets-and-order"
+label = "The exported PEM span iterator describes offsets and ordering"
+target = "recall_rules/__init__.py"
+symbol = "private_key_spans"
+find = "    \"\"\"Recognized PEM spans, including bodies adjacent to a damaged or lone boundary.\n\n    Each (start, end) pair is a half-open character interval in the input string.\n    Spans are yielded in unspecified order and may overlap or repeat.\n    \"\"\""
+replace = "    \"\"\"Recognized PEM spans, including bodies adjacent to a damaged or lone boundary.\"\"\""
+tests = ["tests/test_security_policy.py::test_private_key_spans_documents_the_span_contract"]
+expect = "assertion"
+recorded = "2027-01-01"
 
 [[proof]]
 id = "probe-command-runs-in-the-callers-directory"
@@ -40464,6 +40501,19 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[documented-example]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-skips-unrelated-scans-for-key-documentation"
+label = "An ordinary documentation heading starts the unrelated token scan"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "    if not has_literal:\n        return\n"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_token_spans_skips_unrelated_scans_for_key_documentation",
+]
+expect = "assertion"
+recorded = "2027-01-01"
 
 [[proof]]
 id = "token-span-starts-at-the-token"

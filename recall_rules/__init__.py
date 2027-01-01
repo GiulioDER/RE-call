@@ -279,7 +279,11 @@ def _damaged_key_spans(text: str) -> Iterator[tuple[int, int]]:
 
 
 def private_key_spans(text: str) -> Iterator[tuple[int, int]]:
-    """Recognized PEM spans, including bodies adjacent to a damaged or lone boundary."""
+    """Recognized PEM spans, including bodies adjacent to a damaged or lone boundary.
+
+    Each (start, end) pair is a half-open character interval in the input string.
+    Spans are yielded in unspecified order and may overlap or repeat.
+    """
     if "PRIVATE KEY" not in text:
         return
     values = {match.start("value"): match.end("value") for match in _PEM_JSON_VALUE.finditer(text)}
@@ -310,9 +314,12 @@ def token_spans(text: str) -> Iterator[tuple[int, int]]:
     Wider than the rule's match where the match only identifies the credential. A PEM boundary
     needs evidence of key material before it is hidden.
     """
-    if not any(literal in text for literal in LITERALS) and "PRIVATE KEY" not in text:
+    has_literal = any(literal in text for literal in LITERALS)
+    if not has_literal and "PRIVATE KEY" not in text:
         return
     yield from private_key_spans(text)
+    if not has_literal:
+        return
     patterns = (pattern for _rule, pattern in RULES if pattern is not _KEY_HEADER)
     for pattern, reading in product(patterns, _token_readings(text)):
         for start, end in _token_matches(pattern, reading):

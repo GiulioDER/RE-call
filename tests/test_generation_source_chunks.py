@@ -1,9 +1,8 @@
-"""Characterization of `GenerationSourceBuildMixin._chunks_for_source` on the branches the
-generation build tests leave unpinned: a table source, a table chunker with non integer bounds,
-and a markdown memo whose validity window is empty.
+"""Characterization of generation source preparation and chunking.
 
-No database: the method reads nothing but its arguments. The expected values were taken from the
-method before it was split into its steps, so the split is held to the same observable behaviour.
+Cover extracted PDF table preparation, table row chunking and bounds, and an empty markdown
+validity window. The preparation case stubs database I/O. The chunking cases preserve the
+observable behaviour from before the source preparation steps were split.
 """
 
 from __future__ import annotations
@@ -30,6 +29,7 @@ from recall.generation_source_build import (
     _decoded_secure_text,
 )
 from recall.generation_types import GenerationError
+from recall.generations import GenerationManager
 from recall.index import Indexer
 from recall.lineage import ChunkerIdentity, ManifestObjectV1, PipelineIdentity
 from recall.manifest import ExtractingLocalObjectReader, VerifiedObject
@@ -127,7 +127,10 @@ def test_extracted_pem_redaction_preserves_pages_and_prose(tmp_path, monkeypatch
 def test_pdf_policy_scans_page_narrative_across_table_projection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str,
 ) -> None:
-    """red_proofs.toml#pdf-narrative-keeps-table-projection-separate"""
+    """red_proofs.toml#pdf-narrative-keeps-table-projection-separate
+
+    red_proofs.toml#pdf-raw-preserves-page-headings
+    """
     first = "PRIVATE KEY policy notes begin here."
     second = "More policy notes follow on the next page."
     before = "Cover notes are public."
@@ -193,6 +196,9 @@ def test_pdf_policy_scans_page_narrative_across_table_projection(
     assert all(first not in text and second not in text for text in texts)
     assert any("[REDACTED:secret]" in text for text in texts)
     if route == "generation":
+        page_one, page_two_heading, page_two = secured.partition("## Page 2\n")
+        assert f"## Page 1\n\n{before}" in page_one
+        assert page_two_heading and after in page_two
         assert "\n\n### Table 1 (page 1, table 1)\n\n" in secured
 
 
@@ -235,6 +241,52 @@ def test_pdf_final_policy_keeps_raw_narrative_and_table_separate(
     assert local not in secured and "[REDACTED:secret]" in secured
     assert any(block.kind == "table" and "| Bolt | 12 |" in block.text for block in blocks)
     assert secured == raw.replace(local, "[REDACTED:secret]")
+
+
+def test_generation_preparation_keeps_secured_pdf_table_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#generation-preparation-preserves-pdf-table-rows"""
+    narrative = "The inventory report records this week's stock."
+    page = SimpleNamespace(
+        extract_text=lambda: narrative,
+        extract_tables=lambda: [[["Item", "Quantity", "Contact"], ["Bolt", "12", "orders@example.com"]]],
+        close=lambda: None,
+    )
+    monkeypatch.setitem(
+        sys.modules, "pdfplumber",
+        SimpleNamespace(open=lambda _stream: nullcontext(SimpleNamespace(pages=(page,)))),
+    )
+    pdf = tmp_path / "report.pdf"
+    original = b"%PDF-1.7 placeholder for the deterministic parser double"
+    pdf.write_bytes(original)
+    digest = sha256(original).hexdigest()
+    entry = ManifestObjectV1(pdf.as_uri(), digest, "application/pdf", len(original), digest)
+    reader = ExtractingLocalObjectReader(roots=(tmp_path,))
+    manager = GenerationManager("", "tenant", environment="test")
+    cursor = SimpleNamespace(fetchone=lambda: None)
+    conn = SimpleNamespace(transaction=nullcontext, execute=lambda *_args: cursor)
+    monkeypatch.setattr(manager, "_connect", lambda: nullcontext(conn))
+
+    relative = "finance/report.pdf"
+    inputs = replace(
+        _inputs(_table_pipeline(800), entry.uri, relative),
+        security_policy=SourceSecurityPolicy((SourceRule("finance", redactions=("email",)),)),
+        security_context=AccessContext("alice", "tenant"),
+    )
+    prepared = manager._prepare_or_reuse_source(
+        "generation", reader, entry, relative, reader._fetch_original, inputs, set(),
+    )
+
+    assert prepared.source_chunks is not None
+    chunks, embedding_texts = prepared.source_chunks
+    assert any(narrative in chunk.text for chunk in chunks)
+    assert [
+        (chunk.text.splitlines()[-1], chunk.metadata["file"], chunk.metadata["table_index"],
+         chunk.metadata["row_start"], chunk.metadata["row_end"])
+        for chunk in chunks if chunk.metadata["content_kind"] == "table"
+    ] == [("| Bolt | 12 | [REDACTED:email] |", relative, 1, 0, 0)]
+    assert embedding_texts == [chunk.text for chunk in chunks]
 
 
 @pytest.mark.parametrize("route", ["direct", "generation"])

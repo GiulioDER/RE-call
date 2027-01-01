@@ -3,11 +3,12 @@ from __future__ import annotations
 import json
 import random
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from itertools import permutations
 
 import pytest
 
+import recall_rules
 from recall import security_policy
 from recall.scope import Scope
 from recall.security_policy import (
@@ -1105,6 +1106,13 @@ def _pem(prefix: str = "", *, label: str = "", body: str = _KEY_BODY) -> str:
     return "\n".join(prefix + line for line in lines).replace(" PRIVATE", f" {label}PRIVATE")
 
 
+def test_private_key_spans_documents_the_span_contract() -> None:
+    """red_proofs.toml#private-key-spans-documents-offsets-and-order"""
+    doc = (recall_rules.private_key_spans.__doc__ or "").casefold()
+    for term in ("half-open", "character", "input string", "unspecified order", "overlap", "repeat"):
+        assert term in doc
+
+
 @pytest.mark.parametrize("rule", sorted(set(LIVE) - {"a private key"}))
 def test_secret_rule_hides_a_bare_token(rule: str) -> None:
     """A token its vendor's shape identifies is hidden whole with no label beside it.
@@ -1280,6 +1288,28 @@ def test_secret_rule_leaves_text_about_tokens_alone(text: str) -> None:
     #token-span-keeps-a-word-between-both-lines, #token-span-skips-example-pem-labels.
     """
     assert _redact("secret", text) == text
+
+
+def test_token_spans_skips_unrelated_scans_for_key_documentation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Proof: red_proofs.toml#token-span-skips-unrelated-scans-for-key-documentation."""
+    scanned: list[re.Pattern[str]] = []
+    token_matches = recall_rules._token_matches
+
+    def track_matches(pattern: re.Pattern[str], reading: str) -> Iterator[tuple[int, int]]:
+        scanned.append(pattern)
+        return token_matches(pattern, reading)
+
+    monkeypatch.setattr(recall_rules, "_token_matches", track_matches)
+
+    assert list(recall_rules.token_spans("The eyJ prefix is discussed here.")) == []
+    assert any(pattern is not recall_rules._KEY_HEADER for pattern in scanned)
+    scanned.clear()
+
+    assert list(recall_rules.token_spans("The PRIVATE KEY section explains file formats.")) == []
+    assert recall_rules._KEY_HEADER in scanned
+    assert all(pattern is recall_rules._KEY_HEADER for pattern in scanned)
 
 
 def _lines(body: str, width: int = 64) -> list[str]:
