@@ -22680,6 +22680,33 @@ expect = "assertion"
 recorded = "2026-12-28"
 
 [[proof]]
+id = "pdf-final-policy-respects-table-projections"
+label = "the final policy scan treats independent PDF sections as a single input"
+target = "recall/security_policy.py"
+symbol = "_redact_extracted_text"
+find = '    return "\n\n".join(_redacted(part, *names) for part in _redact_key_groups(parts))'
+replace = '    return _redacted("\n\n".join(_redact_key_groups(parts)), *names)'
+tests = [
+    "tests/test_generation_source_chunks.py::test_pdf_final_policy_keeps_raw_narrative_and_table_separate",
+]
+expect = "assertion"
+recorded = "2027-01-01"
+
+[[proof]]
+id = "pdf-narrative-keeps-table-projection-separate"
+label = "a rendered table interrupts redaction of contiguous PDF page narrative"
+target = "recall/extraction.py"
+symbol = "_extract_pdf"
+find = "        pdf_table_projections=projections,\n"
+replace = ""
+tests = [
+    "tests/test_generation_source_chunks.py::test_pdf_policy_scans_page_narrative_across_table_projection[direct]",
+    "tests/test_generation_source_chunks.py::test_pdf_policy_scans_page_narrative_across_table_projection[generation]",
+]
+expect = "assertion"
+recorded = "2027-01-01"
+
+[[proof]]
 id = "pending-event-generations-are-distinct"
 label = "pending replay generation ids contain no per-event duplicates"
 target = "recall/control_plane.py"
@@ -24671,7 +24698,7 @@ id = "policy-rules-version-covers-bare-tokens"
 label = "the bare token reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 8"
+find = "_REDACTION_RULES_VERSION = 9"
 replace = "_REDACTION_RULES_VERSION = 5"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[bare-token]",
@@ -24683,7 +24710,7 @@ id = "policy-rules-version-covers-damaged-pem"
 label = "the damaged PEM reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 8"
+find = "_REDACTION_RULES_VERSION = 9"
 replace = "_REDACTION_RULES_VERSION = 7"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[damaged-pem]",
@@ -24695,7 +24722,7 @@ id = "policy-rules-version-covers-label-markup"
 label = "the label markup reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 8"
+find = "_REDACTION_RULES_VERSION = 9"
 replace = "_REDACTION_RULES_VERSION = 3"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[marked-label]",
@@ -24707,7 +24734,7 @@ id = "policy-rules-version-covers-separators"
 label = "the separator reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 8"
+find = "_REDACTION_RULES_VERSION = 9"
 replace = "_REDACTION_RULES_VERSION = 6"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[separator]",
@@ -24719,7 +24746,7 @@ id = "policy-rules-version-covers-the-wider-names"
 label = "the wider names ship under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 8"
+find = "_REDACTION_RULES_VERSION = 9"
 replace = "_REDACTION_RULES_VERSION = 4"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[camel-case-name]",
@@ -24731,7 +24758,7 @@ id = "policy-rules-version-covers-the-wider-secret-rule"
 label = "the wider secret rule ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 8"
+find = "_REDACTION_RULES_VERSION = 9"
 replace = "_REDACTION_RULES_VERSION = 2"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
@@ -35160,9 +35187,9 @@ recorded = "2026-12-19"
 id = "secret-redactor-extracted-policy-secures-raw-and-blocks"
 label = "the extracted-document rule leaves credentials in the raw text view"
 target = "recall/security_policy.py"
-symbol = "SourceSecurityPolicy.redact_extracted_with_decision"
-find = "        return _redacted(text, *decision.redactions), tuple(\n"
-replace = "        return text, tuple(\n"
+symbol = "_redact_extracted_text"
+find = "        return _redacted(text, *names)\n"
+replace = "        return text\n"
 tests = [
     "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy extracted text-env-password]",
 ]
@@ -35172,7 +35199,7 @@ recorded = "2027-01-01"
 id = "secret-redactor-pem-projection-secures-blocks"
 label = "the block projection leaves the discovered PEM body unchanged"
 target = "recall/security_policy.py"
-symbol = "_redact_block_keys"
+symbol = "_redact_key_texts"
 find = "    spans = iter(_extracted_private_key_spans(combined))\n    span = next(spans, None)\n"
 replace = "    spans = iter(())\n    span = None\n"
 tests = [

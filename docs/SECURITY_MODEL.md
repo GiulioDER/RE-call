@@ -154,8 +154,9 @@ GitHub, Anthropic, OpenAI, Voyage, npm and PyPI tokens, JWTs, Slack tokens that 
 `xoxb-`, `xoxp-`, `xoxr-` or `xoxs-`, Google keys that start with `AIza` and Stripe keys that start with
 `sk_live_`. Other token types of Slack, Google and Stripe stay readable without a label. A token inside
 or beside markup is not recognized in every spelling. Both ingestion paths read PEM private keys
-across extracted blocks, including consecutive PDF pages. Redaction leaves page headings and block
-provenance in place. A text that quotes both complete boundaries of a private key loses what stands
+across extracted blocks, including consecutive PDF pages. Each separately rendered PDF table is
+scanned independently of the page narrative. Redaction preserves page headings and block
+provenance. A text that quotes both complete boundaries of a private key loses what stands
 between them when that holds 16 or more letters, digits, `+`, `/` or `=` in a row, such as a long
 function name. If either boundary is missing or its dashes are damaged, the rule reads whole encoded
 lines beside a recognizable boundary and hides a body when those lines provide enough evidence.

@@ -563,7 +563,8 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: 6: the secret rule reads bare tokens and private keys.
 #: 7: the secret rule reads separators other than `:` and `=`.
 #: 8: the secret rule handles damaged PEMs and follows them across extracted blocks.
-_REDACTION_RULES_VERSION = 8
+#: 9: PDF page narrative and separately rendered tables are scanned independently.
+_REDACTION_RULES_VERSION = 9
 #: The last alternative steps over a whole run of address characters that holds no address, so each
 #: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
 #: at the first word character of its run, or right where the previous address ended inside it.
@@ -719,17 +720,16 @@ def _extracted_private_key_spans(text: str) -> Iterator[tuple[int, int]]:
             yield start, end
 
 
-def _redact_block_keys(blocks: tuple[ExtractedBlock, ...]) -> Iterator[str]:
-    """Project document-wide PEM spans back onto the original, ordered blocks."""
-    if not any("PRIVATE KEY" in block.text for block in blocks):
-        yield from (block.text for block in blocks)
+def _redact_key_texts(texts: list[str]) -> Iterator[str]:
+    if not any("PRIVATE KEY" in text for text in texts):
+        yield from texts
         return
-    combined = "\n".join(block.text for block in blocks)
+    combined = "\n".join(texts)
     spans = iter(_extracted_private_key_spans(combined))
     span = next(spans, None)
     offset = 0
-    for block in blocks:
-        limit = offset + len(block.text)
+    for text in texts:
+        limit = offset + len(text)
         local = []
         while span is not None and span[0] < limit:
             start, end = span
@@ -738,8 +738,42 @@ def _redact_block_keys(blocks: tuple[ExtractedBlock, ...]) -> Iterator[str]:
             if end > limit:
                 break
             span = next(spans, None)
-        yield splice_spans(block.text, local, _PEM_MARKER) if local else block.text
+        yield splice_spans(text, local, _PEM_MARKER) if local else text
         offset = limit + 1
+
+
+def _redact_key_groups(
+    parts: list[tuple[str, tuple[int, int] | None]],
+) -> Iterator[str]:
+    groups: dict[tuple[int, int] | None, list[str]] = {}
+    for text, projection in parts:
+        groups.setdefault(projection, []).append(text)
+    secured = {projection: _redact_key_texts(texts) for projection, texts in groups.items()}
+    for _, projection in parts:
+        yield next(secured[projection])
+
+
+def _redact_block_keys(blocks: tuple[ExtractedBlock, ...]) -> Iterator[str]:
+    return _redact_key_groups([(block.text, block.pdf_table_projection) for block in blocks])
+
+
+def _redact_extracted_text(text: str, blocks: tuple[ExtractedBlock, ...], *names: str) -> str:
+    """Redact the raw PDF projection without merging policy input across section boundaries."""
+    projections = sorted({span for block in blocks if (span := block.pdf_table_projection) is not None})
+    if not projections:
+        text = splice_spans(text, _extracted_private_key_spans(text), _PEM_MARKER)
+        return _redacted(text, *names)
+
+    offset = 0
+    parts: list[tuple[str, tuple[int, int] | None]] = []
+    for start, end in projections:
+        if offset < start:
+            parts.append((text[offset:start - 2], None))
+        parts.append((text[start:end], (start, end)))
+        offset = end + 2
+    if offset < len(text):
+        parts.append((text[offset:], None))
+    return "\n\n".join(_redacted(part, *names) for part in _redact_key_groups(parts))
 
 
 #: The only keys a policy file may use. An unknown key is refused rather than ignored, because
@@ -923,10 +957,12 @@ class SourceSecurityPolicy:
             return text, blocks
         block_texts: Iterable[str] = (block.text for block in blocks)
         if blocks and "secret" in decision.redactions:
-            text = splice_spans(text, _extracted_private_key_spans(text), _PEM_MARKER)
+            text = _redact_extracted_text(text, blocks, *decision.redactions)
             block_texts = _redact_block_keys(blocks)
-        return _redacted(text, *decision.redactions), tuple(
-            replace(block, text=_redacted(block_text, *decision.redactions))
+        else:
+            text = _redacted(text, *decision.redactions)
+        return text, tuple(
+            replace(block, text=_redacted(block_text, *decision.redactions), pdf_table_projection=None)
             for block, block_text in zip(blocks, block_texts, strict=True)
         )
 

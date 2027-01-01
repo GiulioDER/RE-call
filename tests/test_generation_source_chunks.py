@@ -8,12 +8,19 @@ method before it was split into its steps, so the split is held to the same obse
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import re
+import sys
+from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from dataclasses import replace
 from hashlib import sha256
+from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
+from recall.embeddings import HashingEmbedder
 from recall.extracted_document import ExtractedBlock
 from recall.extraction import _document
 from recall.generation_source_build import (
@@ -23,10 +30,12 @@ from recall.generation_source_build import (
     _decoded_secure_text,
 )
 from recall.generation_types import GenerationError
+from recall.index import Indexer
 from recall.lineage import ChunkerIdentity, ManifestObjectV1, PipelineIdentity
-from recall.manifest import VerifiedObject
-from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
-from tests.test_extracted_block_nul import _index_one_pdf
+from recall.manifest import ExtractingLocalObjectReader, VerifiedObject
+from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy, _REDACTIONS
+from recall.store import PgVectorStore
+from tests.test_extracted_block_nul import _Store, _index_one_pdf
 from tests.test_generations import _pipeline
 
 TABLE = "Prices\n| item | cost |\n|---|---|\n| bolt | 3 |\n| nut | 4 |\n"
@@ -112,6 +121,120 @@ def test_extracted_pem_redaction_preserves_pages_and_prose(tmp_path, monkeypatch
     assert any(chunk.metadata["heading"] == "## Page 1" and before in chunk.text for chunk in chunks)
     assert any(chunk.metadata["heading"] == "## Page 2" and after in chunk.text for chunk in chunks)
     assert any(chunk.metadata.get("table_index") == 1 and chunk.metadata.get("row_start") == 0 for chunk in chunks)
+
+
+@pytest.mark.parametrize("route", ["direct", "generation"])
+def test_pdf_policy_scans_page_narrative_across_table_projection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str,
+) -> None:
+    """red_proofs.toml#pdf-narrative-keeps-table-projection-separate"""
+    first = "PRIVATE KEY policy notes begin here."
+    second = "More policy notes follow on the next page."
+    before = "Cover notes are public."
+    after = "Review meeting dates are public."
+    regex = re.compile(re.escape(first) + r"\s+" + re.escape(second))
+
+    def recognize_review_notes(text: str) -> Iterator[tuple[int, int]]:
+        for match in regex.finditer(text):
+            yield match.span()
+
+    monkeypatch.setattr("recall.security_policy.private_key_spans", recognize_review_notes)
+    pages = (
+        SimpleNamespace(
+            extract_text=lambda: f"{before}\n\n{first}",
+            extract_tables=lambda: [[["Item", "Quantity"], ["Bolt", "12"]]],
+            close=lambda: None,
+        ),
+        SimpleNamespace(
+            extract_text=lambda: f"{second}\n\n{after}",
+            extract_tables=lambda: [],
+            close=lambda: None,
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules, "pdfplumber",
+        SimpleNamespace(open=lambda _stream: nullcontext(SimpleNamespace(pages=pages))),
+    )
+    relative = "finance/report.pdf"
+    pdf = tmp_path / relative
+    pdf.parent.mkdir()
+    original = b"%PDF-1.7 placeholder for the deterministic parser double"
+    pdf.write_bytes(original)
+    policy = SourceSecurityPolicy((SourceRule("finance", redactions=("secret",)),))
+    context = AccessContext("alice", "tenant")
+
+    if route == "direct":
+        store = _Store()
+        Indexer(
+            cast(PgVectorStore, store), HashingEmbedder(dim=64),
+            security_policy=policy, security_context=context,
+        ).index_path(tmp_path)
+        chunks = store.chunks
+        texts = [chunk.text for chunk in chunks]
+    else:
+        digest = sha256(original).hexdigest()
+        entry = ManifestObjectV1(pdf.as_uri(), digest, "application/pdf", len(original), digest)
+        verified = ExtractingLocalObjectReader(roots=(tmp_path,)).fetch(entry)
+        secured, blocks = _decoded_secure_text(entry, relative, verified, policy, context)
+        inputs = replace(
+            _inputs(_table_pipeline(800), entry.uri, relative),
+            security_policy=policy,
+            security_context=context,
+        )
+        result = GenerationSourceBuildMixin()._chunks_for_source(inputs, entry, verified, secured, blocks, False)
+        assert result is not None
+        chunks, embedding_texts = result
+        texts = [secured, *embedding_texts, *(chunk.text for chunk in chunks)]
+
+    assert any(chunk.metadata.get("table_index") == 1 and chunk.metadata.get("row_start") == 0
+               and "| Bolt | 12 |" in chunk.text for chunk in chunks)
+    assert any("## Page 1" in text and before in text for text in texts)
+    assert any("## Page 2" in text and after in text for text in texts)
+    assert all(first not in text and second not in text for text in texts)
+    assert any("[REDACTED:secret]" in text for text in texts)
+    if route == "generation":
+        assert "\n\n### Table 1 (page 1, table 1)\n\n" in secured
+
+
+def test_pdf_final_policy_keeps_raw_narrative_and_table_separate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#pdf-final-policy-respects-table-projections"""
+    local = "Internal scheduling note."
+    public = "The cover note is public."
+    heading = "### Table 1 (page 1, table 1)"
+    adjacent = f"{public}\n\n{heading}"
+    recognized = re.compile(re.escape(local) + "|" + re.escape(adjacent))
+    monkeypatch.setitem(
+        _REDACTIONS, "secret",
+        lambda text: (match.span() for match in recognized.finditer(text)),
+    )
+    page = SimpleNamespace(
+        extract_text=lambda: f"{local}\n\n{public}",
+        extract_tables=lambda: [[["Item", "Quantity"], ["Bolt", "12"]]],
+        close=lambda: None,
+    )
+    monkeypatch.setitem(
+        sys.modules, "pdfplumber",
+        SimpleNamespace(open=lambda _stream: nullcontext(SimpleNamespace(pages=(page,)))),
+    )
+    pdf = tmp_path / "report.pdf"
+    original = b"%PDF-1.7 placeholder for the deterministic parser double"
+    pdf.write_bytes(original)
+    digest = sha256(original).hexdigest()
+    entry = ManifestObjectV1(pdf.as_uri(), digest, "application/pdf", len(original), digest)
+    verified = ExtractingLocalObjectReader(roots=(tmp_path,)).fetch(entry)
+    raw = verified.data.decode()
+    assert adjacent in raw
+
+    policy = SourceSecurityPolicy((SourceRule("finance", redactions=("secret",)),))
+    secured, blocks = _decoded_secure_text(
+        entry, "finance/report.pdf", verified, policy, AccessContext("alice", "tenant"),
+    )
+
+    assert local not in secured and "[REDACTED:secret]" in secured
+    assert any(block.kind == "table" and "| Bolt | 12 |" in block.text for block in blocks)
+    assert secured == raw.replace(local, "[REDACTED:secret]")
 
 
 def test_a_table_source_is_chunked_by_rows_with_every_stamp() -> None:

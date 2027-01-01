@@ -165,10 +165,18 @@ REDACTORS: dict[str, tuple[Callable[[Shape], str], frozenset[str], tuple[str, ..
     ),
     "security_policy extracted text": (
         _policy_extracted_text, frozenset({"assignment", "header", "url", "pem"}),
-        ("recall.security_policy:SourceSecurityPolicy.redact_extracted_with_decision",),
+        (
+            "recall.security_policy:SourceSecurityPolicy.redact_extracted_with_decision",
+            "recall.security_policy:_redact_extracted_text",
+        ),
     ),
     "security_policy PEM blocks": (
-        _policy_pem_in_blocks, frozenset({"pem"}), ("recall.security_policy:_redact_block_keys",),
+        _policy_pem_in_blocks, frozenset({"pem"}),
+        (
+            "recall.security_policy:_redact_block_keys",
+            "recall.security_policy:_redact_key_groups",
+            "recall.security_policy:_redact_key_texts",
+        ),
     ),
 }
 
