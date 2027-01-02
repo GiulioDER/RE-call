@@ -224,6 +224,7 @@ def forget_memory(
     name_rescue_roots: bool = True,
     embedder: Embedder | None = None,
     exact: bool = False,
+    counted_outbox_operations: set[str] | None = None,
 ) -> ForgetResult:
     """Permanently delete every indexed chunk for the given sources, and erase the fact values
     they supplied.
@@ -252,6 +253,8 @@ def forget_memory(
     owes a receipt, passes no embedder and calls `defer_lite_erasure_upkeep` once it is done.
 
     With `exact`, `sources` are the full stored addresses one memory can have (`recall.exact_erasure`).
+    Share `counted_outbox_operations` across erasures for one tenant's receipt to count each changed
+    migration event once.
     """
     from recall.backends import write_session
     from recall.lite import LiteStore
@@ -262,7 +265,10 @@ def forget_memory(
     # pass, SEC-003).
     _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="deletion", exact=exact)
     erasing = store.erasing_for_receipt() if isinstance(store, LiteStore) else nullcontext()
-    pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
+    pending = (
+        control_plane.erasure_session(store.tenant, counted_operations=counted_outbox_operations)
+        if control_plane else nullcontext(None)
+    )
     with write_session(store, "forget"), _erasure_lock(store) as ledger:
         with erasing, pending as scrub_pending:
             result = _forget_memory_unlocked(
@@ -376,6 +382,7 @@ def withdraw_memory(
     embedder: Embedder | None = None,
     withdrew: list[bool] | None = None,
     exact: bool = False,
+    counted_outbox_operations: set[str] | None = None,
 ) -> WithdrawResult:
     """Withdraw memos that were a mistake: erase them as `forget_memory` does, and give back what
     they superseded (owner decision, 2026-10-22).
@@ -402,14 +409,17 @@ def withdraw_memory(
     one that records them, else by `_restate_after_withdrawal`. A caller that runs that upkeep itself
     next (`recall withdraw` on a lite store) passes `withdrew` and no `embedder`: `withdrew` receives
     that answer, this records nothing, and the caller records them with
-    `_after_lite_erasure(restate=...)`. `exact` is `forget_memory`'s.
+    `_after_lite_erasure(restate=...)`. `exact` and `counted_outbox_operations` are `forget_memory`'s.
     """
     from recall.backends import write_session
     from recall.lite import LiteStore
 
     _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="withdrawal", exact=exact)
     erasing = store.erasing_for_receipt() if isinstance(store, LiteStore) else nullcontext()
-    pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
+    pending = (
+        control_plane.erasure_session(store.tenant, counted_operations=counted_outbox_operations)
+        if control_plane else nullcontext(None)
+    )
     erasures: list[FactErasure] = []
     with write_session(store, "forget"), _erasure_lock(store) as ledger:
         with erasing, pending as scrub_pending:

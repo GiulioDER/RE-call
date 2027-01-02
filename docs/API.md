@@ -1358,6 +1358,10 @@ through erasure.
   as missing. A memo with no stored rows can be absent from both the erased list and `sources_not_found`
   when the call deletes its file or finishes erasing its facts. Check `message`, `facts_retracted` or
   `facts_withdrawn`, and `facts_redacted` for the cleanup outcome.
+- **Pending migration events.** `recall_forget` and `recall_withdraw` count each changed event once
+  per call in `outbox_events_scrubbed`, even when it held several requested memos. If any outbox
+  scrub fails, the count is `-1`. Repeat the call before the next migration replay. Use a new
+  `idempotency_key` if you supplied one originally. The same key returns the stored failure receipt.
 - **Several memos in one withdrawal.** Memos of the folder are withdrawn one after the other, in the order
   given. When two of them state the same value and one of them replaced a different value, that different
   value may not come back, though the call reports success. Check `recall_current_facts`; if a value is

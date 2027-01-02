@@ -244,6 +244,8 @@ async def _erase(
         raise
     policy = state.get("source_security_policy")
 
+    counted_outbox_operations: set[str] = set()
+
     def erase_sources(names: list[str], exact: bool = False) -> ForgetResult | WithdrawResult:
         return eraser(
             store,
@@ -254,6 +256,7 @@ async def _erase(
             security_context=security_context,
             # An authenticated server (a store registry) keeps host paths in its log.
             name_rescue_roots=registry is None,
+            counted_outbox_operations=counted_outbox_operations,
             exact=exact,
         )
 

@@ -170,6 +170,18 @@ def test_the_enterprise_binary_stays_documented() -> None:
     )
 
 
+def test_the_outbox_receipt_documents_fresh_key_recovery() -> None:
+    text = API_MD.read_text(encoding="utf-8")
+    bullets = re.findall(r"^- [^\n]+(?:\n  [^\n]+)*", text, re.M)
+    receipt = next((" ".join(bullet.split()) for bullet in bullets if "`outbox_events_scrubbed`" in bullet), "")
+    _, failure, recovery = receipt.partition("`-1`")
+    assert failure, "the outbox receipt must document the failure count"
+    key_guidance = next((sentence for sentence in recovery.split(".") if "`idempotency_key`" in sentence), "")
+    assert re.search(r"\bnew\s+`idempotency_key`", key_guidance) and re.search(r"\bif\b", key_guidance, re.I)
+    assert re.search(r"\bbefore\b[^.]*\bmigration replay\b", recovery)
+    assert set(re.findall(r"`(recall_[a-z_]+)`", receipt)) == {"recall_forget", "recall_withdraw"}
+
+
 def test_the_cli_table_names_every_nested_subcommand() -> None:
     """A grouped command documents its leaves in its Purpose cell, so `recall generation gc`
     cannot exist undocumented behind a documented `recall generation`."""
