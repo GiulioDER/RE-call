@@ -10,8 +10,10 @@ The local hook brief leads with applicable accepted lessons, then bugs at exact 
 symbols, followed by file-level history. A lesson that is superseded, may be superseded or is
 outside its validity window follows the bugs. The hook keeps this order even when the prompt names files.
 The standalone local whole-file brief (`python -m cca_checks bugs brief --files <path>`) sorts bugs
-by severity before recency within each match level. The output shows how many selected lines the
-size cap omitted.
+by severity before recency within each match level. In either scope, the brief reports how many
+lessons the shared three-lesson cap omitted and flags whether any of those omissions had unclear
+supersession. The notice fits within the existing text budget. A separate notice counts selected
+lines omitted by the size cap.
 
 ## Drive it
 

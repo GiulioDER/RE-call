@@ -108,6 +108,7 @@ from recall.application.trusted_retrieval import (
     _searched_generation as _searched_generation,
 )
 from recall.paged_evidence import DEFAULT_EVIDENCE_K, paged_evidence_enabled
+from recall.relative_dates import relative_dates_enabled
 from recall.security_policy import AccessContext, SourceSecurityPolicy, caller_may_egress
 from recall._env import runtime_environment
 
@@ -309,6 +310,7 @@ class _Pipeline:
     retrieval: _Retrieval
     evidence_enabled: bool
     query_aware: bool
+    relative_dates: bool
     route: RoutingDecision
     active_routing: bool
     #: The one related expansion decision: the client asked for it, or active routing chose it.
@@ -457,13 +459,12 @@ def _run_pipeline(
     compact: EvidenceBundle | None = None
     packing: dict[str, object] = {}
     if evidence and not expand_related:
-        compact, packing = _packed_evidence(
-            retrieval, limit, values, store, security_policy, access_context
-        )
+        compact, packing = _packed_evidence(retrieval, limit, values, store, security_policy, access_context)
     return _Pipeline(
         retrieval=retrieval,
         evidence_enabled=evidence,
         query_aware=query_aware,
+        relative_dates=relative_dates_enabled(values),
         route=route,
         active_routing=active_routing,
         expand_related=expand_related,
@@ -550,11 +551,15 @@ def _delivered_search_hits(
         _rank_delivered_images(query, ranked_hits, media_env, principal)
     related_hits = [(hit, result.tenant_id) for hit in run.related_hits]
     hits = [
-        _search_hit_model(hit, include_scores=True, image=images.reference(hit, tenant))
+        _search_hit_model(
+            hit, include_scores=True, image=images.reference(hit, tenant), relative_dates=run.relative_dates
+        )
         for hit, tenant in ranked_hits
     ]
     related_items = [
-        _search_hit_model(hit, include_scores=False, image=images.reference(hit, tenant))
+        _search_hit_model(
+            hit, include_scores=False, image=images.reference(hit, tenant), relative_dates=run.relative_dates
+        )
         for hit, tenant in related_hits
     ]
     if delivery_logging_enabled():
@@ -837,12 +842,13 @@ def _evidence_bundle(
                 tokenizer=tokenizer,
                 neighbours=neighbours,
                 minimum_neighbour_tokens=_O200K_MIN_EVIDENCE_ITEM_TOKENS,
+                relative_dates=run.relative_dates,
             )
         new_hits = [hit for hit in neighbours_added if hit.chunk.id not in ranked_ids]
         related = frozenset(h.chunk.id for h in neighbours_added if h.chunk.id not in ranked_ok)
         result = replace(ranked_result, hits=ranked_result.hits + new_hits)
         return bundle, result, related
-    bundle = build_evidence_bundle(result, EvidencePolicy(max_items=limit))
+    bundle = build_evidence_bundle(result, EvidencePolicy(max_items=limit, relative_dates=run.relative_dates))
     return bundle, result, frozenset()
 
 
@@ -965,7 +971,7 @@ def _evidence_result(
         latency_budget_ms=run.retrieval.profile.enforced_budget_ms,
         budget_exceeded=budget_exceeded,
         explanation=explanation,
-        related_items=[_trusted_evidence_item_model(hit) for hit in related_hits],
+        related_items=[_trusted_evidence_item_model(hit, relative_dates=run.relative_dates) for hit in related_hits],
         related_diagnostics=run.related_diagnostics,
     )
 

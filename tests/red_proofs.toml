@@ -1300,6 +1300,80 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "auditor-brief-lesson-cap-from-kind-view"
+label = "lesson selection ignores the cap in the record kind table"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '    lesson_cap = _KIND_VIEW["lesson"][2]'
+replace = '    lesson_cap = MAX_LESSONS'
+tests = ["tests/test_auditor_brief_hook.py::test_brief_uses_the_configured_lesson_cap"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "auditor-brief-lesson-cap-mixed-omissions"
+label = "the brief reports one omission when the cap excludes both in-force and ambiguous lessons"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = 'f"(Lesson cap omitted {omitted_count}{detail})"'
+replace = 'f"(Lesson cap omitted 1{detail})"'
+tests = [
+    "tests/test_auditor_brief_hook.py::test_brief_counts_in_force_and_ambiguous_lesson_overflow",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "auditor-brief-lesson-cap-notice-budget"
+label = "the lesson omission notice pushes the brief past its character cap"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = "        budget -= len(lesson_note) + 1\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[older-ambiguous-and-size-cap]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "auditor-brief-lesson-cap-omissions"
+label = "the brief silently omits matching lessons at the lesson count cap"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = "    if omitted_count:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[newer-ambiguous]",
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[older-ambiguous-and-size-cap]",
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[expired]",
+    "tests/test_auditor_brief_hook.py::test_brief_reports_lessons_omitted_by_the_count_cap[in-force]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "auditor-brief-lesson-inactive-overflow-skips-validity-parsing"
+label = "the brief parses superseded lessons even when all remaining lesson slots are held"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = 'if inactive_slots <= 0 or (successor is not None and len(inactive_lessons) >= inactive_slots):'
+replace = 'if inactive_slots <= 0:'
+tests = [
+    "tests/test_auditor_brief_cca_perf.py::test_full_lesson_quota_skips_overflow_window_parsing[inactive]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "auditor-brief-lesson-overflow-skips-validity-parsing"
+label = "the brief parses validity windows for lessons that are already guaranteed to be omitted"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '                omitted_ambiguous |= successor == AMBIGUOUS'
+replace = '''                parse_window(entry.get("valid_from"), entry.get("valid_until"))
+                omitted_ambiguous |= successor == AMBIGUOUS'''
+tests = [
+    "tests/test_auditor_brief_cca_perf.py::test_full_lesson_quota_skips_overflow_window_parsing[active]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "auditor-brief-lessons-before-bugs"
 label = "file history takes the leading slots and crowds out an applicable lesson"
 target = "recall_hooks/auditor_brief_render.py"
@@ -16133,6 +16207,18 @@ tests = ["tests/test_recall_hooks.py::test_session_start_guides_upcoming_answers
 recorded = "2026-12-28"
 
 [[proof]]
+id = "hosted-screen-reads-token-emphasis"
+label = "the upload screen reads only the original line and misses tokens in Markdown emphasis"
+target = "recall_rules/__init__.py"
+symbol = "secrets_in"
+find = "        readings = _token_readings(line)"
+replace = "        readings = {line}"
+tests = [
+    "tests/test_hosted_sync.py::test_hosted_sync_withholds_tokens_in_markdown_emphasis",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "hosted-sync-negative-deadline-kept"
 label = "a negative sync deadline is kept and no batch is ever sent"
 target = "recall_hooks/hosted.py"
@@ -29851,6 +29937,2251 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "relative-dates-adapter-embeds"
+label = "an adapter puts the dates in the text it embeds"
+target = "recall/integrations/__init__.py"
+symbol = "embedding_excluded_keys"
+find = "    if RELATIVE_DATES_KEY in metadata:\n"
+replace = "    if False:\n"
+tests = ["tests/test_relative_dates_served.py::test_the_adapters_carry_the_dates_and_do_not_embed_them"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-adapter-embeds-said-at"
+label = "an adapter puts said_at in the text it embeds"
+target = "recall/integrations/__init__.py"
+symbol = "embedding_excluded_keys"
+find = "    if SAID_AT_KEY in metadata:\n"
+replace = "    if False:\n"
+tests = ["tests/test_relative_dates_served.py::test_the_adapters_do_not_embed_said_at"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-always-on"
+label = "the switch is ignored"
+target = "recall/relative_dates.py"
+symbol = "relative_dates_enabled"
+find = "return strict_bool(env.get(RELATIVE_DATES_ENV), name=RELATIVE_DATES_ENV)"
+replace = "return True"
+tests = [
+    "tests/test_relative_dates_served.py::test_nothing_else_in_the_answers_changes[lite]",
+    "tests/test_relative_dates_served.py::test_the_command_line_shows_the_dates_under_the_hit",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-another-weekday"
+label = "a day is shown though the passage gives it another weekday"
+target = "recall/relative_dates.py"
+symbol = "_another_weekday"
+find = "    return stated is not None and stated.group(1).lower() != _WEEKDAYS[day.weekday()]\n"
+replace = "    return False\n"
+tests = ["tests/test_relative_dates.py::test_a_day_the_passage_gives_another_weekday_is_left_alone"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-cli-evidence-null"
+label = "the evidence printout gains an empty dates key"
+target = "recall/cli_commands/search_cmd.py"
+symbol = "_print_evidence"
+find = "        if item[\"dates\"] is None:\n"
+replace = "        if False:\n"
+tests = ["tests/test_relative_dates_served.py::test_the_command_line_evidence_holds_the_dates"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-cli-misspelt"
+label = "recall search accepts a misspelt switch until it prints a hit"
+target = "recall/cli_commands/search_cmd.py"
+symbol = "_cmd_search"
+find = "        relative_dates_enabled(os.environ)\n"
+replace = ""
+tests = ["tests/test_relative_dates_served.py::test_the_command_line_refuses_a_misspelt_switch_before_it_loads_anything"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-code-after-marker"
+label = "code on the line of a list marker is dated"
+target = "recall/relative_dates.py"
+symbol = "_INDENTED_CODE"
+find = "r\"|^(?:[ \\t]*(?:[-*+]"
+replace = "r\"|(?!)^(?:[ \\t]*(?:[-*+]"
+tests = [
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[dash]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[plus]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[star]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[number]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[long-number]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[tabs]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[tab-and-spaces]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[spaces-and-tab]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[indented-marker]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[marker-after-a-tab]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[marker-in-an-item]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[blank-and-tab-after-a-marker]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-code-after-pipe"
+label = "indented code after a table is dated"
+target = "recall/relative_dates.py"
+symbol = "_INDENTED_CODE"
+find = "(?:[^|]*\\|[\\s\\S]*?\\n)?"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[table]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[table-row-without-a-pipe]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[item-under-a-table-row]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[pipe-at-the-end]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-code-block"
+label = "the middle of a code block is dated"
+target = "recall/relative_dates.py"
+symbol = "find_relative_dates"
+find = "    masked = _without_blocks(text)\n"
+replace = "    masked = text\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[shorter-inner-marker]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[shorter-inner-backticks]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[other-inner-marker]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-inside-a-line]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[blank-lines]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[opened-after-words]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[crlf]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[unclosed]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[rest-of-a-longer-marker]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-in-a-list]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-after-another]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-after-another-crlf]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[pre]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[code]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[q]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-attribute]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-capitals]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-unclosed]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-other-end]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-other-tag]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-nested]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-code-under-heading"
+label = "indented code right under a line that is no prose is dated"
+target = "recall/relative_dates.py"
+symbol = "_INDENTED_CODE"
+find = "|^(?=(?:[^\\w\\n#"
+replace = "|(?!)^(?=(?:[^\\w\\n#"
+tests = [
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[two-blank-lines]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[four-blank-lines]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[two-blank-lines-crlf]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[blank-lines-with-spaces]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[after-an-empty-first-line]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[after-a-blank-first-line-crlf]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[heading]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[deepest-heading]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[heading-tab]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[empty-heading]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[underline]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[shortest-underline]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[dash-underline]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[one-dash-underline]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[break]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[break-underscores]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[break-spaces]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[link-definition]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[link-definition-title]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[html-comment]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[end-of-a-comment]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[heading]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[heading-under-an-item]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[break]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[underline]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[empty-items]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[link-definition]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[html]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[indented-hash]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[indented-underline]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[broken-underline]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[mixed-underline]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[two-stars]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[mixed-break]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[digits]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[arrow]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[less-than]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-compact-hit"
+label = "the assistant's search view drops the dates"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "                    **({\"dates\": h[\"dates\"]} if h.get(\"dates\") else {}),\n"
+replace = ""
+tests = ["tests/test_assistant_surface.py::test_the_compact_views_carry_the_dates_of_relative_words"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-compact-item"
+label = "the assistant's evidence view drops the dates"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_evidence"
+find = "                    **({\"dates\": i[\"dates\"]} if i.get(\"dates\") else {}),\n"
+replace = ""
+tests = ["tests/test_assistant_surface.py::test_the_compact_views_carry_the_dates_of_relative_words"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-count-in-sentence"
+label = "a count is dated although its sentence holds another number or a hedge"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "    signs = (_TIME, _COUNT_CHANGED) if match[\"count\"] else (_TIME,)\n"
+replace = "    signs = (_TIME,)\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[range]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[alternative]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[about]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[at-least]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[season]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-count-of-days"
+label = "a count of days is shown as an exact date"
+target = "recall/relative_dates.py"
+symbol = "_resolve"
+find = "        return day, day, True\n"
+replace = "        return day, day, unit == \"week\"\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_is_dated_from_the_day_it_was_said[three days ago-2023-05-07-2023-05-07-True]",
+    "tests/test_relative_dates.py::test_a_phrase_is_dated_from_the_day_it_was_said[10 days ago-2023-04-30-2023-04-30-True]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-cut-piece"
+label = "a piece gives a date that the whole memo does not"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = "        result.append(meta if proven else undated)\n"
+replace = "        result.append(meta)\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_piece_never_gives_a_date_the_whole_memo_does_not[cut-after]",
+    "tests/test_relative_dates.py::test_a_piece_never_gives_a_date_the_whole_memo_does_not[cut-before]",
+    "tests/test_relative_dates.py::test_a_piece_never_gives_a_date_the_whole_memo_does_not[quotation]",
+    "tests/test_relative_dates.py::test_the_pieces_of_a_code_block_give_no_dates",
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[repeated-as-code]",
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[cut-without-overlap]",
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[first-of-two-places]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-cut-piece-blanks"
+label = "the blanks before a block are not skipped, so the block is not found in the memo"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = "while body[high:high + 1].isspace():"
+replace = "while False:"
+tests = [
+    "tests/test_relative_dates.py::test_a_piece_keeps_the_dates_that_the_whole_memo_gives",
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[blank-lines-first]",
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[no-overlap-after-a-blank-line]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-cut-piece-block"
+label = "a phrase of a piece is compared with the memo from an earlier block, too"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = "            inside = starts["
+replace = "            starts = [start for start in starts if start < block.start() or start - block.start() + first not in whole]\n            inside = starts["
+tests = [
+    "tests/test_relative_dates.py::test_a_date_that_the_memo_rules_out_is_not_taken_for_another_one",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-cut-piece-first-place"
+label = "only the first place where a piece can stand in the memo is checked"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = "place = body.find(words, place + 1, high + len(words))"
+replace = "place = -1"
+tests = [
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[first-of-two-places]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-cut-piece-generation"
+label = "a generation stores said_at on a piece whose dates the memo rules out"
+target = "recall/generation_source_build.py"
+symbol = "GenerationSourceBuildMixin._chunks_for_source"
+find = "{**source_metadata[ordinal], **piece_metadata[ordinal]}"
+replace = "{**metadata, **piece_metadata[ordinal]}"
+tests = [
+    "tests/test_relative_dates_served.py::test_a_generation_stores_the_pieces_of_a_cut_code_block_without_said_at",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-cut-piece-index"
+label = "the index stores said_at on a piece whose dates the memo rules out"
+target = "recall/index.py"
+symbol = "Indexer._queue_chunks"
+find = "**self.apply_provenance(piece_meta[i]),"
+replace = "**self.apply_provenance(meta),"
+tests = [
+    "tests/test_relative_dates_served.py::test_the_pieces_of_a_cut_code_block_are_indexed_without_said_at[lite]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-cut-piece-no-overlap"
+label = "a block after a blank line can overlap the block before it"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = 'if first_end == last_end and "\n\n" in body[low:high]:'
+replace = "if False:"
+tests = [
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[no-overlap-after-a-blank-line]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-cut-piece-overlap"
+label = "a piece that overlaps the one before it is not found in the memo"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = "low = max(after, first_end - len(words))"
+replace = "low = high"
+tests = [
+    "tests/test_relative_dates.py::test_a_piece_keeps_the_dates_that_the_whole_memo_gives",
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[few-places]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-cut-piece-places"
+label = "a block is checked at any number of places"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = "proven = tried <= _MOST_PLACES and all("
+replace = "proven = all("
+tests = [
+    "tests/test_relative_dates.py::test_a_piece_is_dated_when_every_place_it_can_stand_at_gives_its_dates[too-many-places]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-day-capital"
+label = "the words before a sentence that opens with Day after tomorrow rule it out"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "match.group()[0] != \"d\""
+replace = "match.group()[0] not in \"dD\""
+tests = [
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[title]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[under-an-item]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[after-a-name]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[after-a-bracket]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[after-a-speaker]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[after-a-bold-speaker]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-day-left-out"
+label = "a day whose first word was left out is dated as the day after tomorrow"
+target = "recall/relative_dates.py"
+symbol = "_BEFORE_THE_DAY"
+find = "the[*_)\\]]*\\s+\\(?\""
+replace = "the[\\W_]+\""
+tests = [
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[word-left-out]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[dots-after-the]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[blank-to-fill]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-day-opens"
+label = "only a day with nothing at all before it opens its sentence"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "_BEFORE_THE_DAY.fullmatch(_sentence_head(text, first, start))"
+replace = "start == first"
+tests = [
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[the-in-italics]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[the-in-italics-wrapped]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[the-in-bold]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[the-in-underscores]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[the-in-brackets]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[the-in-square-brackets]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[bracket-after-the]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[task]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[ticked-task]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[capital-tick]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[numbered-item]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[numbered-task]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[bracketed-number]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[break]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[heading]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-emphasis"
+label = "a word right behind an underscore is not seen as a sign of time"
+target = "recall/relative_dates.py"
+symbol = "_START"
+find = "_START = r\"(?<![^\\W_])(?<![^\\W_]_)(?<![^\\W_]__)\""
+replace = "_START = r\"\\b\""
+tests = [
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[weekday-in-italics]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[hedge-between-underscores]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[only-a-day-in-italics]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-emphasis-end"
+label = "a word right before an underscore is not seen as a sign of time"
+target = "recall/relative_dates.py"
+symbol = "_END"
+find = "_END = r\"(?!_*[^\\W_])\""
+replace = "_END = r\"\\b\""
+tests = [
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[weekday-in-italics]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[day-in-bold]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[hedge-between-underscores]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[only-a-day-in-bold-before-the-colon]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-emphasis-end-in-a-name"
+label = "a word that opens a name with underscores counts as a sign of time"
+target = "recall/relative_dates.py"
+symbol = "_END"
+find = "_END = r\"(?!_*[^\\W_])\""
+replace = "_END = r\"(?![^\\W_])\""
+tests = [
+    "tests/test_relative_dates.py::test_a_name_with_underscores_is_no_sign_of_time[day_count]",
+    "tests/test_relative_dates.py::test_a_name_with_underscores_is_no_sign_of_time[may__run]",
+    "tests/test_relative_dates.py::test_a_name_with_underscores_is_no_sign_of_time[week_2_plan]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-emphasis-in-a-name"
+label = "a word that closes a name with underscores counts as a sign of time"
+target = "recall/relative_dates.py"
+symbol = "_START"
+find = "_START = r\"(?<![^\\W_])(?<![^\\W_]_)(?<![^\\W_]__)\""
+replace = "_START = r\"(?<![^\\W_])\""
+tests = [
+    "tests/test_relative_dates.py::test_a_name_with_underscores_is_no_sign_of_time[test_last]",
+    "tests/test_relative_dates.py::test_a_name_with_underscores_is_no_sign_of_time[sync__today]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-evidence-item"
+label = "an evidence item drops the dates of its bundle"
+target = "recall/application/response_shaping.py"
+symbol = "_evidence_item_model"
+find = "        dates=item.dates,\n"
+replace = ""
+tests = ["tests/test_relative_dates_served.py::test_search_and_evidence_give_the_dates_on_both_stores[lite]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-fence-character"
+label = "a fence of the other character ends a code block"
+target = "recall/relative_dates.py"
+symbol = "_fence_end"
+find = " and fence[0] == text[start]"
+replace = ""
+tests = ["tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[other-inner-marker]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-first-line"
+label = "a code block opened and closed on one line runs on"
+target = "recall/relative_dates.py"
+symbol = "_fence_end"
+find = "(first_line or mark[\"line\"])"
+replace = "mark[\"line\"]"
+tests = ["tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[on-one-line]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-inside-line"
+label = "a fence in the middle of a later line ends a code block"
+target = "recall/relative_dates.py"
+symbol = "_fence_end"
+find = "(first_line or mark[\"line\"]) and "
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-inside-a-line]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-in-a-list]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-after-another]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-after-another-crlf]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-length"
+label = "a fence of 130 marks closes on itself"
+target = "recall/relative_dates.py"
+symbol = "_BLOCK"
+find = "_BLOCK = re.compile(r\"(?P<fence>`{3,}|~{3,})|<(?P<tag>"
+replace = "_BLOCK = re.compile(r\"(?P<fence>`{3,64}|~{3,64})|<(?P<tag>"
+tests = [
+    "tests/test_relative_dates.py::test_a_long_fence_holds_its_blank_lines[backticks]",
+    "tests/test_relative_dates.py::test_a_long_fence_holds_its_blank_lines[tildes]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-longer"
+label = "a longer fence does not end a code block"
+target = "recall/relative_dates.py"
+symbol = "_fence_end"
+find = "len(fence) >= end - start"
+replace = "len(fence) == end - start"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[longer-marker]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[two-marks-longer]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-quoted"
+label = "a fence after spaces, tabs or `>` at the start of a line does not end a code block"
+target = "recall/relative_dates.py"
+symbol = "_FENCE_OR_LINE"
+find = "(?P<line>\\n[ \\t>]*)?"
+replace = "(?P<line>\\n)?"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[quoted-marker]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[deeply-quoted-marker]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[marker-after-a-tab]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[marker-after-four-spaces]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-rest"
+label = "what is left of a longer closing fence opens no block"
+target = "recall/relative_dates.py"
+symbol = "_fence_end"
+find = "return mark.start(\"fence\") + end - start"
+replace = "return mark.end(\"fence\")"
+tests = ["tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[rest-of-a-longer-marker]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-shorter"
+label = "a shorter fence ends a code block"
+target = "recall/relative_dates.py"
+symbol = "_fence_end"
+find = " and len(fence) >= end - start"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[shorter-inner-marker]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[shorter-inner-backticks]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-tab"
+label = "a fence after a tab does not end a code block"
+target = "recall/relative_dates.py"
+symbol = "_FENCE_OR_LINE"
+find = "(?P<line>\\n[ \\t>]*)"
+replace = "(?P<line>\\n[ >]*)"
+tests = ["tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[marker-after-a-tab]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-three"
+label = "a closing fence is read three backticks at a time"
+target = "recall/relative_dates.py"
+symbol = "_FENCE_OR_LINE"
+find = "(?P<fence>`{3,}|~{3,})|\\n"
+replace = "(?P<fence>`{3}|~{3,})|\\n"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[four-backticks]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[long-backticks]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-tildes"
+label = "a fence of tildes does not end a code block"
+target = "recall/relative_dates.py"
+symbol = "_FENCE_OR_LINE"
+find = "|~{3,})|\\n"
+replace = ")|\\n"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[three-tildes]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[four-tildes]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[long-tildes]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-time"
+label = "finding code blocks takes more than linear time"
+target = "recall/relative_dates.py"
+symbol = "_without_blocks"
+find = "        end = _fence_end(text, *opening.span()) if opening[\"fence\"] else _tag_end(text, opening[\"tag\"], opening.start())\n"
+replace = "        old = r\"(?P<fence>`{3,}|~{3,})(?:[^\\n]*?(?P=fence)|.*?(?:^[ \\t>]*(?P=fence)|\\Z))\"\n        closed = re.compile(old, re.DOTALL | re.IGNORECASE | re.MULTILINE).match(text, opening.start())\n        end = closed.end() if closed else opening.end()\n"
+tests = [
+    "tests/test_relative_dates.py::test_long_fences_take_no_longer_than_ordinary_text[backticks]",
+    "tests/test_relative_dates.py::test_long_fences_take_no_longer_than_ordinary_text[tildes]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-generation-unchecked"
+label = "a generation stores the said_at of a memo that holds another message"
+target = "recall/generation_source_build.py"
+symbol = "_source_metadata"
+find = "admit_said_at(admitted, body, entry.uri)"
+replace = "admitted"
+tests = [
+    "tests/test_relative_dates_served.py::test_a_generation_stores_only_a_usable_said_at[other-message]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-heading-above"
+label = "a word of the heading above rules out the last night under it"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "_UNCLEAR_BEFORE[\"span\"].search(_sentence_head(text, first, start))"
+replace = "_UNCLEAR_BEFORE[\"span\"].search(head)"
+tests = [
+    "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[line-break]",
+    "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[crlf]",
+    "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[indented]",
+    "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[between-headings]",
+    "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[sentence-end-inside]",
+    "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[deepest-in-a-list]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-heading-line"
+label = "a last night right under a heading loses the words before it on its own line"
+target = "recall/relative_dates.py"
+symbol = "_sentence_head"
+find = "first = line"
+replace = "return \"\""
+tests = ["tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[right-under-a-heading]"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-hit"
+label = "a search hit leaves the dates out"
+target = "recall/application/response_shaping.py"
+symbol = "_search_hit_model"
+find = "        dates=served_dates(hit.chunk.metadata, hit.chunk.text) if relative_dates else None,\n"
+replace = ""
+tests = ["tests/test_relative_dates_served.py::test_search_and_evidence_give_the_dates_on_both_stores[lite]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-html-depth"
+label = "a block of HTML ends at the first end tag of its kind, also at that of a block inside it"
+target = "recall/relative_dates.py"
+symbol = "_tag_end"
+find = "        if not depth:\n"
+replace = "        if mark.group().startswith(\"</\"):\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-after-an-inner-one]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-after-inner-attribute]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-after-inner-capitals]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-named-before]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-html-depth-attribute"
+label = "an inner block of HTML is only counted when its opening tag has no attribute"
+target = "recall/relative_dates.py"
+symbol = "_tag_end"
+find = 'rf"<{tag}\b|'
+replace = 'rf"<{tag}>|'
+tests = ["tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-after-inner-attribute]"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-html-depth-capitals"
+label = "an inner block of HTML is only counted when it is written in the same letters, small or capital"
+target = "recall/relative_dates.py"
+symbol = "_tag_end"
+find = '</{tag}>", re.IGNORECASE)'
+replace = '</{tag}>")'
+tests = ["tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-after-inner-capitals]"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-html-end"
+label = "a closed block of HTML runs to the end of the text"
+target = "recall/relative_dates.py"
+symbol = "_tag_end"
+find = "            return mark.end()\n"
+replace = "            return len(text)\n"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html-around-another-kind]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html-nested]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html-twice]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-html-other-kind"
+label = "the opening tag of another kind counts as a block inside the block of HTML"
+target = "recall/relative_dates.py"
+symbol = "_tag_end"
+find = 'rf"<{tag}\b|'
+replace = 'rf"<(?:pre|code|blockquote|q)\b|'
+tests = ["tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html-around-another-kind]"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-indented-code"
+label = "indented code is dated"
+target = "recall/relative_dates.py"
+symbol = "_plain_sentences"
+find = "        elif not quoting and not _INDENTED_CODE.search(paragraph):\n"
+replace = "        elif not quoting:\n"
+tests = [
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[spaces]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[tab]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[first-line]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-indented-prose"
+label = "an indented line that goes on with a paragraph is taken for code"
+target = "recall/relative_dates.py"
+symbol = "_INDENTED_CODE"
+find = "|^(?=(?:[^\\w\\n#"
+replace = "|^|^(?=(?:[^\\w\\n#"
+tests = [
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[under-prose]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[under-prose-tab]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[under-prose-under-a-heading]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[hashtag]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[item]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[numbered-item]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[item-in-an-item]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[bold-item]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[task]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-index-unchecked"
+label = "the index stores the said_at of a memo that holds another message"
+target = "recall/index.py"
+symbol = "Indexer._admitted_document"
+find = "            meta = admit_said_at(meta, body, str(f))\n"
+replace = ""
+tests = ["tests/test_relative_dates_served.py::test_an_unusable_said_at_is_not_stored[lite-other-message]"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-last-night"
+label = "a final night is dated as the night before"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "        and not (match.group().startswith(\"last\") and _UNCLEAR_BEFORE[\"span\"].search(_sentence_head(text, first, start)))\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[one]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[very]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[a]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[wrapped]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[wrapped-under-a-heading]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[right-under-a-heading]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[over-a-heading]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[hashtag]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[too-many-hashes]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-last-night-capital"
+label = "the line above a sentence that opens with Last night rules it out"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "match.group().startswith(\"last\")"
+replace = "match.group().lower().startswith(\"last\")"
+tests = [
+    "tests/test_relative_dates.py::test_a_capital_last_night_opens_its_sentence[title]",
+    "tests/test_relative_dates.py::test_a_capital_last_night_opens_its_sentence[list-item]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-letter-ends-a-sentence"
+label = "a full stop after a single small letter does not end a sentence"
+target = "recall/relative_dates.py"
+symbol = "_LETTERS_STOP"
+find = "(?<=(?<![A-Za-z])[A-Za-z]\\.[a-z])\\."
+replace = "(?<=(?<![A-Za-z])[a-z])\\."
+tests = [
+    "tests/test_relative_dates.py::test_a_single_letter_can_end_a_sentence[letter]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-letters-with-stops"
+label = "the last stop of p.m. or i.e. ends a sentence"
+target = "recall/relative_dates.py"
+symbol = "_plain_sentences"
+find = "if not _LETTERS_STOP.match(text, match.start()):"
+replace = "if True:"
+tests = [
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[afternoon]",
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[that-is]",
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[capital]",
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[no-blank]",
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[after-a-fraction]",
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[in-italics]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-letters-with-stops-after-a-number"
+label = "the last stop of p.m. right after a number ends a sentence"
+target = "recall/relative_dates.py"
+symbol = "_LETTERS_STOP"
+find = "(?<=(?<![A-Za-z])[A-Za-z]\\.[a-z])\\."
+replace = "(?<=(?<![^\\W_])[A-Za-z]\\.[a-z])\\."
+tests = [
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[no-blank]",
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[after-a-fraction]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-letters-with-stops-after-an-underscore"
+label = "the last stop of i.e. right after an underscore ends a sentence"
+target = "recall/relative_dates.py"
+symbol = "_LETTERS_STOP"
+find = "(?<=(?<![A-Za-z])[A-Za-z]\\.[a-z])\\."
+replace = "(?<=(?<![A-Za-z_])[A-Za-z]\\.[a-z])\\."
+tests = [
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[in-italics]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-letters-with-stops-capital"
+label = "the last stop of P.m. with a capital ends a sentence"
+target = "recall/relative_dates.py"
+symbol = "_LETTERS_STOP"
+find = "(?<=(?<![A-Za-z])[A-Za-z]\\.[a-z])\\."
+replace = "(?<=(?<![A-Za-z])[a-z]\\.[a-z])\\."
+tests = [
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[capital]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-letters-with-stops-in-a-name"
+label = "the stop after a file name such as main.c does not end a sentence"
+target = "recall/relative_dates.py"
+symbol = "_LETTERS_STOP"
+find = "(?<=(?<![A-Za-z])[A-Za-z]\\.[a-z])\\."
+replace = "(?<=\\.[a-z])\\."
+tests = [
+    "tests/test_relative_dates.py::test_a_single_letter_can_end_a_sentence[file-name]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-letters-with-stops-in-a-title"
+label = "a title is read past the last stop of p.m. or e.g."
+target = "recall/relative_dates.py"
+symbol = "_SENTENCE_END"
+find = "(?:(?<!\\b[A-Z])(?<!\\b[A-Z][a-z])"
+replace = "(?:(?<!\\b[A-Za-z]\\.[a-z])(?<!\\b[A-Z])(?<!\\b[A-Z][a-z])"
+tests = [
+    "tests/test_relative_dates.py::test_a_title_is_cut_after_letters_with_stops[own-day]",
+    "tests/test_relative_dates.py::test_a_title_is_cut_after_letters_with_stops[own-weekday]",
+    "tests/test_relative_dates.py::test_a_title_is_cut_after_letters_with_stops[month]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-list-blank-line"
+label = "a long line of blanks is read once for each of its blanks"
+target = "recall/relative_dates.py"
+symbol = "_LINE"
+find = "(?=\\S)(?!`+"
+replace = "(?!`+"
+tests = ["tests/test_relative_dates.py::test_long_lists_take_linear_time"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-code-between"
+label = "indented code between a list and the line that gives its day hides the line"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "if code and not _gives_the_day(line[0]):"
+replace = "if False:"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[indented-code-between]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[indented-code-in-an-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[time-in-the-code]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[code-under-a-heading]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[code-under-a-heading-in-an-item]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-emoji-bold"
+label = "an emoji in bold is not seen as a mark that can open a paragraph"
+target = "recall/relative_dates.py"
+symbol = "_LOOSE"
+find = 'r"\**(?:(?P<emoji>'
+replace = 'r"(?:(?P<emoji>'
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[tick-after-a-bold-item]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[bold-emoji-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[bold-emoji-label-after-a-blank-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-list-emoji-class"
+label = "an emoji below U+2600 or a name such as :100: is not seen as a mark that can open a paragraph"
+target = "recall/relative_dates.py"
+symbol = "_LOOSE"
+find = '[\u203c\u2049\u231a\u231b\u2328\u23cf\u23e9-\u23fa\u25b6\u25c0\u2600-\U0010ffff]|:[a1]'
+replace = '[\u2600-\U0010ffff]|:a'
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[tick-after-an-hourglass]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[emoji-number-name-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[clock-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[play-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[hourglass-label-after-a-blank-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-list-emoji-list"
+label = "the next item of a list of emojis, long dashes or dots is taken for a paragraph after the list"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "apart = fresh and loose and loose != began_loose"
+replace = "apart = fresh and loose"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[emojis-with-a-blank-line-between]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[dashes-with-a-blank-line-between]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[dots-with-a-blank-line-between]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-emoji-text"
+label = "a paragraph after a list that opens with an emoji, a long dash or dots is taken for a part of it"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "apart = fresh and loose and loose != began_loose"
+replace = "apart = False"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[emoji-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[emoji-name-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[dash-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[dots-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[ellipsis-text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[dash-text-after-ticks]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[dots-text-after-ticks]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[emoji-label-after-a-blank-line]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-en-dash"
+label = "an item with a short dash after a blank line is taken for a paragraph"
+target = "recall/relative_dates.py"
+symbol = "_LOOSE"
+find = '(?P<dash>\u2014)'
+replace = '(?P<dash>[\u2013\u2014])'
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[short-dash-after-a-blank-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-list-end"
+label = "the text after a list is taken for a part of it"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = " or start > above.end() + 1\n"
+replace = "\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[text-after]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[text-after-blank-lines]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[text-after-a-nested-list]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[second-list]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[break-after]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-indented-line"
+label = "a list left of its indented or wrapped opening line is dated"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "if indent > ends.get(mark, -1) and "
+replace = "if indent >= left + bool(above[\"item\"]) and "
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[indented-line]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[indented-line-bullet-then-number]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[indented-line-after-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[one-blank-after-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[same-indent-as-the-list-before]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-left-of-a-number]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-left-of-two-digits]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-left-of-a-nested-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[wrapped-item-opens-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[wrapped-task-opens-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-under-a-number]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-deeper-than-the-list]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-item-paragraph"
+label = "a paragraph inside an item that opens with an emoji ends the dated list of the item"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = 'indent <= (ends[""] if apart else ends.get(mark, outer))'
+replace = '(apart or indent <= ends.get(mark, outer))'
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[emoji-paragraph-of-the-item]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-list-label"
+label = "a label right under a list is read together with the items above it"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "elif items and indent < items[-1][1] and began <= items[-1][0]:"
+replace = "elif False:"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[label-right-under-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[bold-label-right-under-a-list]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-line"
+label = "a list item is dated although the line above the list gives its day"
+target = "recall/relative_dates.py"
+symbol = "find_relative_dates"
+find = "for turns in (dated_lists, dated_sections)"
+replace = "for turns in (dated_sections,)"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[weekday]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[date]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[blank-line]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[second-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[ticked-box]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[wrapped-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[nested-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[blank-between-items]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-in-an-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[right-under-the-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[code-between]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[item-opens-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[item-opens-a-list-in-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[paragraph-after-a-nested-list]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[second-list-in-an-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[right-under-an-item]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[heading]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[underlined-heading]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[bold]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[fixed-blank-after-the-colon]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[fixed-blank-before-the-line]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[sentence-before-in-the-line]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[wrapped-line]",
+    "tests/test_relative_dates.py::test_the_pieces_of_a_list_under_a_line_that_gives_its_day_give_no_dates",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-marks"
+label = "a list item counts only when it begins with a Markdown mark"
+target = "recall/relative_dates.py"
+symbol = "_LINE"
+find = "(?![`#<>|=])"
+replace = "(?=[-*+]|\\d+[.)])"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[dots]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[dots-without-a-blank]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[tick-after-a-blank-line]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[two-signs]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[number-sign]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[emoji-names]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[box-without-a-bullet]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[letters-in-brackets]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[capital-letters]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[numbers-in-two-brackets]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-next-item"
+label = "an item is read together with the lines right above it"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "if fresh or items or mark not in (\"\\u2013\", \"\\u2014\"):"
+replace = "if fresh:"
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[list-under-the-next-dot]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[tick-label-after-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[letter-label-after-a-list]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[tick-label-right-under-text]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-siblings"
+label = "an item is taken for the line that opens the list of the next item"
+target = "recall/relative_dates.py"
+symbol = "_dated_lists"
+find = "indent > ends.get(mark, -1) and "
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[sibling-with-a-colon]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[numbered-sibling-with-a-colon]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[wrapped-sibling-with-a-colon]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[sibling-paragraph-with-a-colon]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[numbered-wrapped-sibling]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[sibling-after-an-inner-paragraph]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[sibling-after-a-less-indented-item]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[paragraph-in-a-number]",
+    "tests/test_relative_dates.py::test_a_list_under_another_line_and_the_text_around_a_list_are_dated[paragraph-in-a-nested-item]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-list-under-a-number"
+label = "an item with another mark right under an item at the same indent is taken for the next one"
+target = "recall/relative_dates.py"
+symbol = "_mark"
+find = "    return re.sub(\"[A-Z]\", \"A\", re.sub(\"[a-z]\", \"a\", mark))"
+replace = "    return mark and \"-\""
+tests = [
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[bullet-under-a-number]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[bullets-under-a-number-blank-lines]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[plus-under-a-number]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[bullet-under-a-tick]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[number-under-a-tick]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[dots-under-a-tick]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[dots-under-a-number]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[number-under-a-bullet]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[bullet-under-a-star]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[letter-under-a-capital]",
+    "tests/test_relative_dates.py::test_a_list_under_a_line_that_gives_its_day_is_left_alone[bullet-left-of-a-dot]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-long-quotation"
+label = "the middle paragraph of a quotation is dated"
+target = "recall/relative_dates.py"
+symbol = "_plain_sentences"
+find = "        elif not quoting and not _INDENTED_CODE.search(paragraph):\n"
+replace = "        elif not _INDENTED_CODE.search(paragraph):\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_quotation_goes_on_into_the_next_paragraph[straight]",
+    "tests/test_relative_dates.py::test_a_quotation_goes_on_into_the_next_paragraph[curly]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-misspelt"
+label = "a request reads a misspelt switch as off"
+target = "recall/relative_dates.py"
+symbol = "relative_dates_enabled"
+find = "return strict_bool(env.get(RELATIVE_DATES_ENV), name=RELATIVE_DATES_ENV)"
+replace = "return env.get(RELATIVE_DATES_ENV) == \"1\""
+tests = ["tests/test_relative_dates_served.py::test_a_misspelt_switch_is_refused[lite]"]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-name"
+label = "a title is dated"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "        and not _in_a_name(match.group(), head, tail)\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_name_is_not_a_date[film]",
+    "tests/test_relative_dates.py::test_a_name_is_not_a_date[two-words]",
+    "tests/test_relative_dates.py::test_a_name_is_not_a_date[show]",
+    "tests/test_relative_dates.py::test_a_name_is_not_a_date[company]",
+    "tests/test_relative_dates.py::test_a_name_is_not_a_date[heading]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-null-in-answers"
+label = "an answer without dates gains an empty key"
+target = "recall/application/models.py"
+symbol = "_DatedText._without_empty_dates"
+find = "        if payload.get(\"dates\") is None:\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_relative_dates_served.py::test_nothing_else_in_the_answers_changes[lite]",
+    "tests/test_relative_dates_served.py::test_a_memo_without_said_at_gets_no_dates[lite]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-number-stems"
+label = "any word that ends in teen or ty is taken for a number"
+target = "recall/relative_dates.py"
+symbol = "_COUNT_CHANGED"
+find = "(?:twen|thir|fou?r|fif|six|seven|eigh|nine)(?:teen|ty)"
+replace = "[a-z]*(?:teen|ty)"
+tests = [
+    "tests/test_relative_dates.py::test_a_word_that_only_looks_like_a_number_does_not_matter[party]",
+    "tests/test_relative_dates.py::test_a_word_that_only_looks_like_a_number_does_not_matter[city]",
+    "tests/test_relative_dates.py::test_a_word_that_only_looks_like_a_number_does_not_matter[canteen]",
+    "tests/test_relative_dates.py::test_a_word_that_only_looks_like_a_number_does_not_matter[teen club]",
+    "tests/test_relative_dates.py::test_a_word_that_only_looks_like_a_number_does_not_matter[weighty file]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-number-words"
+label = "a count is dated beside thirteen to nineteen, a plural such as dozens, or a million"
+target = "recall/relative_dates.py"
+symbol = "_COUNT_CHANGED"
+find = "(?:teen|ty)|(?:dozen|hundred|thousand|[a-z]*illion)s?"
+replace = "ty|dozen|hundred|thousand"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[thirteen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[fourteen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[Fifteen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[sixteen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[seventeen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[eighteen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[nineteen]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[dozens]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[hundreds]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[thousands]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[a million]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[billions]",
+    "tests/test_relative_dates.py::test_a_count_beside_a_number_in_words_is_left_alone[a trillion]",
+    "tests/test_relative_dates.py::test_a_count_of_several_number_words_is_left_alone[a million and one]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-opening-short"
+label = "two backticks or tildes open a code block"
+target = "recall/relative_dates.py"
+symbol = "_BLOCK"
+find = "(?P<fence>`{3,}|~{3,})|<"
+replace = "(?P<fence>`{2,}|~{2,})|<"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_what_opens_no_block_is_dated[two-backticks]",
+    "tests/test_relative_dates.py::test_text_after_what_opens_no_block_is_dated[two-tildes]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-opening-word"
+label = "the letters of a tag open a block without being one"
+target = "recall/relative_dates.py"
+symbol = "_BLOCK"
+find = "<(?P<tag>pre|code|blockquote|q)\\b"
+replace = "(?P<tag>pre|code|blockquote|q)"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_what_opens_no_block_is_dated[longer-tag]",
+    "tests/test_relative_dates.py::test_text_after_what_opens_no_block_is_dated[word]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-a-count"
+label = "a count is dated although an alternative follows it"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "        and not (match[\"count\"] and _OR_AFTER.match(text, end, last))\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-after-a-comma]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-in-brackets]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-in-italics]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-alone-in-italics]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-capital"
+label = "an Or with a capital after a count is not seen"
+target = "recall/relative_dates.py"
+symbol = "_OR_AFTER"
+find = "[\\W_]+[Oo]r(?![^\\W_])"
+replace = "[\\W_]+or(?![^\\W_])"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-in-brackets]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-capitals"
+label = "OR in capitals after a count is taken for the word or"
+target = "recall/relative_dates.py"
+symbol = "_OR_AFTER"
+find = "[\\W_]+[Oo]r(?![^\\W_])"
+replace = "[\\W_]+(?i:or)(?![^\\W_])"
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_with_no_alternative_after_it_is_dated[operating-room]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-counts-only"
+label = "an or after a phrase that is no count leaves it undated"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "match[\"count\"] and _OR_AFTER"
+replace = "_OR_AFTER"
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_with_no_alternative_after_it_is_dated[no-count]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-in-a-word"
+label = "a word that begins with or is taken for the word or"
+target = "recall/relative_dates.py"
+symbol = "_OR_AFTER"
+find = "[\\W_]+[Oo]r(?![^\\W_])"
+replace = "[\\W_]+[Oo]r"
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_with_no_alternative_after_it_is_dated[starts-with-or]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-later"
+label = "a later or in the sentence leaves a count undated"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "_OR_AFTER.match(text, end, last)"
+replace = "_OR_AFTER.search(text, end, last)"
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_with_no_alternative_after_it_is_dated[or-later]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-next-sentence"
+label = "an Or that opens the next sentence leaves a count undated"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "_OR_AFTER.match(text, end, last)"
+replace = "_OR_AFTER.match(text, end)"
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_with_no_alternative_after_it_is_dated[next-sentence]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-underscore"
+label = "an underscore before the word or hides it from the count"
+target = "recall/relative_dates.py"
+symbol = "_OR_AFTER"
+find = "[\\W_]+[Oo]r(?![^\\W_])"
+replace = "\\W+[Oo]r(?![^\\W_])"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-in-italics]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-alone-in-italics]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-underscore-behind"
+label = "an underscore behind the word or hides it from the count"
+target = "recall/relative_dates.py"
+symbol = "_OR_AFTER"
+find = "[\\W_]+[Oo]r(?![^\\W_])"
+replace = "[\\W_]+[Oo]r\\b"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-alone-in-italics]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-or-before-a-count"
+label = "a count is dated although it is one of two alternatives"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "        and not (match[\"count\"] and _OR_BEFORE.search(_sentence_head(text, first, start)))\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[or-after-a-decade]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[or-after-an-ordinal]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[or-wrapped]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[or-capital]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[or-special-blank]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-or-capitals"
+label = "OR in capitals, an operating room, is taken for the word or"
+target = "recall/relative_dates.py"
+symbol = "_OR_BEFORE"
+find = "\\b[Oo]r"
+replace = "(?i:\\bor)"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_no_alternative_before_it_is_dated[operating-room]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-or-counts-only"
+label = "an or before a phrase that is no count is judged by the rule for counts"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "match[\"count\"] and _OR_BEFORE"
+replace = "_OR_BEFORE"
+tests = [
+    "tests/test_relative_dates.py::test_the_rule_on_or_reaches_counts_only",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-or-in-a-word"
+label = "the end of a word after a letter outside ASCII is taken for the word or"
+target = "recall/relative_dates.py"
+symbol = "_OR_BEFORE"
+find = "\\b[Oo]r"
+replace = "(?a:\\b[Oo]r)"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_no_alternative_before_it_is_dated[senor]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-or-in-another-sentence"
+label = "an or that ends the paragraph or heading above leaves a count undated"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "_OR_BEFORE.search(_sentence_head(text, first, start))"
+replace = "_OR_BEFORE.search(head)"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_no_alternative_before_it_is_dated[or-ends-the-paragraph]",
+    "tests/test_relative_dates.py::test_a_count_with_no_alternative_before_it_is_dated[or-ends-the-heading]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-or-special-blank"
+label = "a no-break space after or hides it from the count"
+target = "recall/relative_dates.py"
+symbol = "_OR_BEFORE"
+find = "[Oo]r\\s+\\Z"
+replace = "[Oo]r(?a:\\s)+\\Z"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[or-special-blank]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-other-message"
+label = "a forwarded message is dated from the memo's day"
+target = "recall/relative_dates.py"
+symbol = "admit_said_at"
+find = "if _OTHER_MESSAGE.search(body) is None:"
+replace = "if True:"
+tests = [
+    "tests/test_relative_dates.py::test_an_unusable_said_at_is_dropped_with_its_reason[reply]",
+    "tests/test_relative_dates.py::test_an_unusable_said_at_is_dropped_with_its_reason[forward]",
+    "tests/test_relative_dates.py::test_an_unusable_said_at_is_dropped_with_its_reason[mail-header]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-other-sentence"
+label = "a sign of time in another sentence of the paragraph leaves a phrase undated"
+target = "recall/relative_dates.py"
+symbol = "_plain_sentences"
+find = "for match in _SENTENCE_END.finditer(text, start, end):"
+replace = "for match in ():"
+tests = [
+    "tests/test_relative_dates.py::test_a_time_in_another_sentence_does_not_matter[sentences]",
+    "tests/test_relative_dates.py::test_a_time_in_another_sentence_does_not_matter[list-items]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-prompt-null"
+label = "a prompt without dates gains an empty key"
+target = "recall/evidence.py"
+symbol = "_item_payload"
+find = "    if payload[\"dates\"] is None:\n"
+replace = "    if False:\n"
+tests = ["tests/test_relative_dates_served.py::test_the_prompts_hold_the_dates_only_when_the_policy_asks"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-qualified-day"
+label = "another day after tomorrow is dated as the day after tomorrow"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "        and (match.group()[0] != \"d\" or _BEFORE_THE_DAY.fullmatch(_sentence_head(text, first, start)))\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[working]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[business]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[any]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[every]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[in-a-list]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[wrapped]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[right-under-a-heading]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[wrapped-under-a-heading]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[bracketed]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[emphasis]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[count]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[count-opens]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[working-in-italics]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[ends-in-the]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[the-inside-a-word]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[word-left-out]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[dots-after-the]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[blank-to-fill]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[letter-opens]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[boxed-letter]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[numbered]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[two-numbers]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[after-a-colon]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-query-aware"
+label = "query aware packing drops the switch"
+target = "recall/evidence.py"
+symbol = "build_query_aware_evidence_bundle"
+find = "EvidencePolicy(max_items=max_items, relative_dates=relative_dates)"
+replace = "EvidencePolicy(max_items=max_items)"
+tests = ["tests/test_relative_dates_served.py::test_the_query_aware_packet_prices_and_returns_the_dates"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-quotation"
+label = "words in a paragraph with a quotation are dated"
+target = "recall/relative_dates.py"
+symbol = "_plain_sentences"
+find = "        if _QUOTES.search(paragraph):\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_paragraph_with_a_quotation_is_left_alone[straight]",
+    "tests/test_relative_dates.py::test_a_paragraph_with_a_quotation_is_left_alone[curly]",
+    "tests/test_relative_dates.py::test_a_paragraph_with_a_quotation_is_left_alone[possessive]",
+    "tests/test_relative_dates.py::test_a_paragraph_with_a_quotation_is_left_alone[elision]",
+    "tests/test_relative_dates.py::test_a_paragraph_with_a_quotation_is_left_alone[beside-a-quotation]",
+    "tests/test_relative_dates.py::test_a_paragraph_with_a_quotation_is_left_alone[quoted-line-goes-on]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-reaches-a-store"
+label = "the module the evidence bundle dates its items with imports a store"
+target = "recall/relative_dates.py"
+symbol = "relative_dates_enabled"
+find = "    return strict_bool(env.get(RELATIVE_DATES_ENV), name=RELATIVE_DATES_ENV)"
+replace = "    import recall.store\n\n    return strict_bool(env.get(RELATIVE_DATES_ENV), name=RELATIVE_DATES_ENV)"
+tests = ["tests/test_evidence_contract.py::test_the_bundle_cannot_contain_a_passage_that_was_not_retrieved"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-reasoning-lost"
+label = "a reasoning response read back loses its dates"
+target = "recall/reasoning_response.py"
+symbol = "_evidence_bundle_from_dict"
+find = "            dates=None if item.get(\"dates\") is None else dict(_mapping(item[\"dates\"])),\n"
+replace = ""
+tests = ["tests/test_relative_dates_served.py::test_a_reasoning_response_reads_back_with_the_dates_it_was_written_with"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-reasoning-null"
+label = "a reasoning response without dates gains an empty key"
+target = "recall/reasoning_response.py"
+symbol = "_to_json_value"
+find = "        if isinstance(value, EvidenceItem) and value.dates is None:\n"
+replace = "        if False:\n"
+tests = ["tests/test_relative_dates_served.py::test_a_reasoning_response_holds_the_dates_only_when_there_are_some"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-reasoning-null-refused"
+label = "the response decoder refuses the null dates of an older payload"
+target = "recall/reasoning_response.py"
+symbol = "_evidence_bundle_from_dict"
+find = "dates=None if item.get(\"dates\") is None else"
+replace = "dates=None if \"dates\" not in item else"
+tests = ["tests/test_reasoning_response_decoder_fields.py::test_a_null_dates_reads_as_no_dates"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-reasoning-unchecked"
+label = "the response decoder accepts dates that are not an object"
+target = "recall/reasoning_response.py"
+symbol = "_evidence_bundle_from_dict"
+find = "dict(_mapping(item[\"dates\"]))"
+replace = "dict(cast(Any, item[\"dates\"]))"
+tests = ["tests/test_reasoning_response_decoder_fields.py::test_the_decoder_refuses_each_malformed_field[evidence dates not an object]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-related"
+label = "related evidence leaves the dates out"
+target = "recall_mcp/related_api.py"
+symbol = "related_memory"
+find = "_trusted_evidence_item_model(item, relative_dates=relative_dates)"
+replace = "_trusted_evidence_item_model(item)"
+tests = ["tests/test_relative_dates_served.py::test_related_evidence_gives_the_dates[lite]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-rewritten-piece"
+label = "a piece that is not in the memo keeps its said_at unchecked"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = "return result + [undated] * (len(pieces) - len(result))"
+replace = "return result + [meta] * (len(pieces) - len(result))"
+tests = [
+    "tests/test_relative_dates.py::test_pieces_that_are_not_in_the_memo_get_no_said_at",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-server-empty"
+label = "the MCP server parses the switch with a parser that refuses an empty value"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "    relative_dates_enabled(source)\n"
+replace = "    _bool(source, \"RECALL_RELATIVE_DATES\", False)\n"
+tests = [
+    "tests/test_relative_dates_served.py::test_the_server_starts_with_each_value_a_request_accepts[blank]",
+    "tests/test_relative_dates_served.py::test_the_server_starts_with_each_value_a_request_accepts[empty]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-server-misspelt"
+label = "the MCP server starts with a misspelt switch"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "    relative_dates_enabled(source)\n"
+replace = ""
+tests = ["tests/test_relative_dates_served.py::test_the_server_refuses_a_misspelt_switch_at_startup"]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-snapshot-base"
+label = "a snapshot correction measures the removed line from the body, not from the whole text"
+target = "recall/sqlite_rules.py"
+symbol = "_check"
+find = "    removed_at = len(header) + 1 + start\n"
+replace = "    removed_at = start\n"
+tests = ["tests/test_relative_dates_served.py::test_the_dates_still_point_at_their_words_after_a_snapshot_correction"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-snapshot-unshifted"
+label = "a snapshot correction shortens the text and keeps the old positions of the dates"
+target = "recall/sqlite_rules.py"
+symbol = "_check"
+find = "snapshot_format=observed, dates=dates)"
+replace = "snapshot_format=observed)"
+tests = ["tests/test_relative_dates_served.py::test_the_dates_still_point_at_their_words_after_a_snapshot_correction"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-time-in-sentence"
+label = "a phrase is dated although its sentence names another time"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "    signs = (_TIME, _COUNT_CHANGED) if match[\"count\"] else (_TIME,)\n"
+replace = "    signs = (_COUNT_CHANGED,) if match[\"count\"] else ()\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[two-phrases]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[joining-word]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[hours]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[count-and-weekday]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[weekday]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[short-weekday]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[ordinal]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[title]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-title-another-year"
+label = "a title with the memo's day and month in another year counts as the memo's own day"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "|(?!,?[\\s-]\\d{{4}})"
+replace = "|"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-of-another-year]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-bold-underscores"
+label = "a day written right before the underscores of bold type is not seen in a title"
+target = "recall/relative_dates.py"
+symbol = "_gives_a_title_day"
+find = "_TITLE_DAY.search(title.replace(\"_\", \" \"))"
+replace = "_TITLE_DAY.search(title)"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[bold-colon]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-clock-before"
+label = "the minutes of a clock time take the month behind them"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "(?:(?<!\\d[\\s-])|(?<=\\d:\\d\\d[\\s-]))"
+replace = "(?<!\\d[\\s-])"
+tests = ["tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-day-after-a-clock-time]"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-title-clock-hour"
+label = "a day right behind a label's colon is read as the minutes of a clock time"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "(?<=\\d:\\d\\d[\\s-])"
+replace = "(?<=:\\d\\d[\\s-])"
+tests = ["tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-number-after-a-day-behind-a-colon]"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-title-clock-minutes"
+label = "the minutes of a clock time are read as the memo's own day"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "\\b(?<!\\d:)(?:{said.year}"
+replace = "\\b(?:{said.year}"
+tests = ["tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-number-in-the-minutes]"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-title-code"
+label = "a line inside a code block is read as a title"
+target = "recall/relative_dates.py"
+symbol = "find_relative_dates"
+find = "_dated_sections(masked, said)"
+replace = "_dated_sections(text, said)"
+tests = [
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[heading-in-code]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-count"
+label = "any two numbers with a slash count as a day in a title"
+target = "recall/relative_dates.py"
+symbol = "_TITLE_DAY"
+find = "|(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\\d|3[01])"
+replace = "|\\d{1,2}/\\d{1,2}"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[count]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-dash"
+label = "a line with nothing but a day and a dash is no title"
+target = "recall/relative_dates.py"
+symbol = "_stands_as_title"
+find = "0123456789-\\u2013\"))"
+replace = "0123456789\"))"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[only-a-day-with-a-dash]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-day"
+label = "a title names another day only when it is a month and nothing else"
+target = "recall/relative_dates.py"
+symbol = "_gives_a_title_day"
+find = "return bool(_TITLE_DAY.search(title.replace(\"_\", \" \")) or _TITLE_MONTH.fullmatch(title))"
+replace = "return bool(_TITLE_MONTH.fullmatch(title))"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[heading]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[closed-heading]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[underlined]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[underlined-first-level]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[colon]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[only-a-day]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[only-a-day-with-a-dash]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[bold]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[bold-colon]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[last-sentence]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[plan]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[month-first]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[month-with-a-stop]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[month-between-dashes]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[of]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[iso]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[iso-with-a-time]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[dots]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[short-year]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[slash]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[day-before-month]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[weekday]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[short-weekday]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[week]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[month-and-year]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[month-comma-year]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[year-and-month]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[month-slash-year]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-weekday-alone]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-with-another-weekday]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-of-another-year]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-and-another]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[lower-heading]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[own-day-below]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[label]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[label-after-a-label]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[sentence-over-a-rule]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[day-in-an-earlier-sentence]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[comment-in-indented-code]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[list-under-a-heading]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[list-under-bold]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[text-after-a-list]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-day-before-month"
+label = "a day before its month with a slash names no day in a title"
+target = "recall/relative_dates.py"
+symbol = "_TITLE_DAY"
+find = "|(?:0?[1-9]|[12]\\d|3[01])/(?:0?[1-9]|1[0-2]))"
+replace = ")"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[day-before-month]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-in-a-section"
+label = "a dated title inside a dated section ends that section"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "if not level and _names_another_day(title, said):"
+replace = "if _names_another_day(title, said):"
+tests = [
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[day-in-the-section-of-a-month]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-title-indented"
+label = "a line of indented code that begins with # is read as a heading"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = " and _column(line[\"indent\"]) < 4"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[comment-in-indented-code]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-item"
+label = "a list item is read as a title"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "        elif line[\"item\"]:\n            continue\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[item]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-label"
+label = "any line that stands as a title ends the section of a dated line before it"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "            if not _gives_a_title_day(title):\n                continue\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[label-after-a-label]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[day-in-an-earlier-sentence]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-last-sentence"
+label = "a day in an earlier sentence of a line with a colon counts as its title"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "title = title[max((match.end() for match in _SENTENCE_END.finditer(title)), default=0):]"
+replace = "pass"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[day-in-an-earlier-sentence]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-line"
+label = "only a heading is a title, a line with a colon, in bold or with a day alone is not"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "elif _stands_as_title(title):"
+replace = "elif title.startswith(\"=\"):"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[colon]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[only-a-day]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[only-a-day-with-a-dash]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[bold]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[bold-colon]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[last-sentence]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[bold-month]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[month-colon]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[label-after-a-label]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[day-in-an-earlier-sentence]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[list-under-bold]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-lower-heading"
+label = "a lower heading ends the section it stands in"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "if level and here <= level:"
+replace = "if level:"
+tests = [
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[lower-heading]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[own-day-below]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-month"
+label = "a title that is a month and nothing else names no day"
+target = "recall/relative_dates.py"
+symbol = "_gives_a_title_day"
+find = "return bool(_TITLE_DAY.search(title.replace(\"_\", \" \")) or _TITLE_MONTH.fullmatch(title))"
+replace = "return bool(_TITLE_DAY.search(title.replace(\"_\", \" \")))"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[month]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[bold-month]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[month-colon]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-number-before"
+label = "an hour behind the month is read as the memo's own day"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "{no_number}{month}"
+replace = "{month}"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-number-in-a-clock-time]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-number-after-an-ordinal]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-number-after-of]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-after-another]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-after-another-year]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-title-of"
+label = "the memo's own day after \"of\" counts as another day"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "(?<!\\d\\sof\\s)"
+replace = "(?<!\\sof\\s)"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-day-after-of]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-title-ordinal-before"
+label = "an hour with am takes the month behind it"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "(?<!\\d(?:st|nd|rd|th)[\\s-])"
+replace = "(?<!\\d[a-z]{2}[\\s-])"
+tests = ["tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-day-after-an-hour]"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-title-over-a-list"
+label = "a dated line right over a list also reaches the text after the list"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "if below and below[\"item\"] and _names_another_day(title, said):"
+replace = "if False:"
+tests = [
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[text-after-a-labelled-list]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-over-a-rule"
+label = "a sentence over a line of dashes is read as a heading"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "\n            and not title.endswith((\".\", \"!\", \"?\"))"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[sentence-over-a-rule]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-own-day"
+label = "a title with the full day of the memo counts as another day"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "\"\\0\", title.replace(\"_\", \" \"), flags=_FLAGS)\n    if found:"
+replace = "r\"\\g<0>\", title.replace(\"_\", \" \"), flags=_FLAGS)\n    if found:"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-day]",
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-iso]",
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-iso-with-a-time]",
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-dots]",
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-weekday]",
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-short-weekday]",
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-day-twice]",
+    "tests/test_relative_dates.py::test_the_memos_own_day_is_known_beside_a_longer_short_weekday[tues]",
+    "tests/test_relative_dates.py::test_the_memos_own_day_is_known_beside_a_longer_short_weekday[thurs]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[own-day-after-a-label]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[own-day-after]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[own-day-over-a-list]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-own-label"
+label = "the memo's own day over a list does not end the section of a dated line before it"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "if below and below[\"item\"] and _names_another_day(title, said):"
+replace = "if below and below[\"item\"] and _gives_a_title_day(title):"
+tests = [
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[own-day-over-a-list]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-own-long-weekday"
+label = "Tues or Thurs beside the memo's own full day counts as another day"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "{weekday[:3]}(?:s|rs?)?)"
+replace = "{weekday[:3]})"
+tests = [
+    "tests/test_relative_dates.py::test_the_memos_own_day_is_known_beside_a_longer_short_weekday[tues]",
+    "tests/test_relative_dates.py::test_the_memos_own_day_is_known_beside_a_longer_short_weekday[thurs]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-own-numbers"
+label = "the memo's own day written with stops counts as another day"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "|{day}\\.0?{said.month}\\.{said.year}"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-dots]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-own-range"
+label = "a title with another day joined to the memo's own day counts as the own day alone"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = " or re.search(rf\"\\d(?:st|nd|rd|th)?{join}\\0|\\0{join}\\d\", title) is not None"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-ends-a-range]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-ends-a-spaced-range]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-opens-a-range]",
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-of-two]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-own-spaced-range"
+label = "a range of days with blanks around its dash counts as the memo's own day alone"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "(?:\\s?[-\\u2013/&]\\s?|"
+replace = "(?:[-\\u2013/&]|"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-day-ends-a-spaced-range]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-own-weekday"
+label = "the weekday beside the memo's own full day counts as another day"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "    if found:\n        weekday"
+replace = "    if False:\n        weekday"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-weekday]",
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[own-short-weekday]",
+    "tests/test_relative_dates.py::test_the_memos_own_day_is_known_beside_a_longer_short_weekday[tues]",
+    "tests/test_relative_dates.py::test_the_memos_own_day_is_known_beside_a_longer_short_weekday[thurs]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-same-level"
+label = "a heading of the same level does not end the section"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "if level and here <= level:"
+replace = "if level and here < level:"
+tests = [
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[same-level]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[own-day-after-a-label]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[own-day-after]",
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[own-day-over-a-list]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-underline-level"
+label = "a heading over \"---\" is as high as one over \"===\""
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "here = 1 if \"=\" in below[0] else 2"
+replace = "here = 2"
+tests = [
+    "tests/test_relative_dates.py::test_how_far_a_title_reaches[second-level-with-a-line-under-it]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-title-underlined"
+label = "a heading with a line under it is no title"
+target = "recall/relative_dates.py"
+symbol = "_dated_sections"
+find = "            below and below.start() == line.end() + 1 and re.fullmatch(r\"\\s*(?:=+|-+)\\s*\", below[0])"
+replace = "            False"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[underlined-first-level]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-weekday-alone"
+label = "the memo's weekday alone counts as its full day"
+target = "recall/relative_dates.py"
+symbol = "_names_another_day"
+find = "    if found:\n        weekday"
+replace = "    if True:\n        weekday"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_a_title_that_names_another_day_is_left_alone[own-weekday-alone]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-title-wrapped-sentence"
+label = "the last line of a wrapped sentence is read as a title when it holds only a day"
+target = "recall/relative_dates.py"
+symbol = "_stands_as_title"
+find = "(bare.endswith(\".\") or _TITLE_DAY.sub(\"\", bare).strip(\" ,.:()0123456789-\\u2013\"))"
+replace = "_TITLE_DAY.sub(\"\", bare).strip(\" ,.:()0123456789-\\u2013\")"
+tests = [
+    "tests/test_relative_dates.py::test_text_under_another_title_is_dated[wrapped-sentence]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-two-readings"
+label = "last week is dated on a Sunday"
+target = "recall/relative_dates.py"
+symbol = "_resolve_last"
+find = "return None if said.weekday() == 6 else ("
+replace = "return ("
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_people_read_two_ways_is_left_alone[last-week-said-on-sunday]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-unreadable-repeated"
+label = "the warning on a said_at that is no date repeats its value"
+target = "recall/relative_dates.py"
+symbol = "admit_said_at"
+find = '            problem = "it is not a date such as'
+replace = '            problem = f"{value} is not a date such as'
+tests = ["tests/test_relative_dates.py::test_the_warning_does_not_repeat_the_line"]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "relative-dates-utc-day"
+label = "the day is read in UTC, not in the writer's offset"
+target = "recall/relative_dates.py"
+symbol = "said_day"
+find = "    day = parse_bound(re.split(r\"[Tt ]\", value.strip(), maxsplit=1)[0], SAID_AT_KEY).date()\n"
+replace = "    day = parse_bound(value, SAID_AT_KEY).date()\n"
+tests = [
+    "tests/test_relative_dates.py::test_the_day_is_the_one_written_in_said_at[behind-utc]",
+    "tests/test_relative_dates.py::test_the_day_is_the_one_written_in_said_at[ahead-of-utc]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "relay-accept-ignores-pending-limit"
 label = "the relay child accepts clients past its pending handshake limit"
 target = "recall_hooks/relay.py"
@@ -33246,24 +35577,24 @@ id = "rule-scope-first-chunk-only-in-generation"
 label = "a generation stores the scope on the first chunk only"
 target = "recall/generation_source_build.py"
 symbol = "GenerationSourceBuildMixin._chunks_for_source"
-find = "                    {**metadata, **piece_metadata[ordinal]},\n"
-replace = "                    {**{k: v for k, v in metadata.items() if not ordinal or k != \"rule_scope\"}, **piece_metadata[ordinal]},\n"
+find = "                    {**source_metadata[ordinal], **piece_metadata[ordinal]},\n"
+replace = "                    {**{k: v for k, v in source_metadata[ordinal].items() if not ordinal or k != \"rule_scope\"}, **piece_metadata[ordinal]},\n"
 tests = [
     "tests/test_rule_scope_search.py::test_a_generation_stores_the_scope_on_every_chunk",
 ]
-recorded = "2026-12-16"
+recorded = "2026-12-29"
 
 [[proof]]
 id = "rule-scope-first-chunk-only-in-index"
 label = "the index stores the scope on the first chunk only"
 target = "recall/index.py"
 symbol = "Indexer._queue_chunks"
-find = "                **self.apply_provenance(meta),\n"
-replace = "                **self.apply_provenance({k: v for k, v in meta.items() if not i or k != \"rule_scope\"}),\n"
+find = "                **self.apply_provenance(piece_meta[i]),\n"
+replace = "                **self.apply_provenance({k: v for k, v in piece_meta[i].items() if not i or k != \"rule_scope\"}),\n"
 tests = [
     "tests/test_rule_scope_search.py::test_the_postgres_index_stores_the_scope_on_every_chunk",
 ]
-recorded = "2026-12-16"
+recorded = "2026-12-29"
 
 [[proof]]
 id = "rule-scope-flow-closer-dropped"
@@ -36190,8 +38521,8 @@ recorded = "2026-12-19"
 id = "shared-rules-read-only-the-token-for-a-placeholder"
 label = "the run before a signed token can make it a placeholder"
 target = "recall_rules/__init__.py"
-symbol = "secrets_in"
-find = 'match.group(pattern.groupindex.get("token", 0))'
+symbol = "_token_matches"
+find = 'match.group(token)'
 replace = 'match.group(0)'
 tests = [
     "tests/test_hosted_screening.py::test_a_signed_token_after_a_placeholder_in_its_run_fires",
@@ -39970,7 +42301,7 @@ label = "a JWT's span stops before its signature"
 target = "recall_rules/__init__.py"
 symbol = "token_spans"
 find = "                end = signature.end()\n"
-replace = "                end = match.end()\n"
+replace = "                end = signature.start()\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a signed token (JWT)]",
 ]
@@ -40099,9 +42430,9 @@ recorded = "2026-12-31"
 id = "token-span-reads-only-the-token-for-a-placeholder"
 label = "a placeholder word before a JWT makes it an example"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
-find = "            if _is_placeholder(match.group(token)):\n"
-replace = "            if _is_placeholder(match.group(0)):\n"
+symbol = "_token_matches"
+find = "        if not _is_placeholder(match.group(token)):\n"
+replace = "        if not _is_placeholder(match.group(0)):\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_a_signed_token_after_a_placeholder_word",
 ]
@@ -40135,7 +42466,7 @@ recorded = "2026-12-30"
 id = "token-span-reads-through-underscores"
 label = "a token in Markdown underscores is not read"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
+symbol = "_token_readings"
 find = "{text, plain, outer}"
 replace = "{text}"
 tests = [
@@ -40148,7 +42479,7 @@ recorded = "2026-12-30"
 id = "token-span-reads-underscores-beside-a-hyphen-as-marks"
 label = "an underscore with a hyphen on its outer side never counts as a mark around the token"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
+symbol = "_token_readings"
 find = "{text, plain, outer}"
 replace = "{text, outer}"
 tests = [
@@ -40160,7 +42491,7 @@ recorded = "2026-12-30"
 id = "token-span-reads-underscores-beside-a-hyphen-as-text"
 label = "an underscore with a hyphen on its outer side always counts as a mark around the token"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
+symbol = "_token_readings"
 find = "{text, plain, outer}"
 replace = "{text, plain}"
 tests = [
@@ -40201,9 +42532,9 @@ recorded = "2026-12-26"
 id = "token-span-skips-placeholders"
 label = "a documented example counts as a token"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
-find = "            if _is_placeholder(match.group(token)):\n"
-replace = "            if False:\n"
+symbol = "_token_matches"
+find = "        if not _is_placeholder(match.group(token)):\n"
+replace = "        if True:\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[documented-example]",
 ]
@@ -40213,9 +42544,9 @@ recorded = "2026-12-26"
 id = "token-span-starts-at-the-token"
 label = "the span of a JWT starts at the word before it"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
-find = "            start, end = match.span(token)\n"
-replace = "            start, end = match.span()\n"
+symbol = "_token_matches"
+find = "            yield match.span(token)\n"
+replace = "            yield match.span()\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_a_signed_token_after_a_placeholder_word",
 ]

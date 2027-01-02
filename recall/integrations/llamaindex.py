@@ -41,6 +41,7 @@ from recall.evidence import (
 )
 from recall.integrations import (
     UNRENDERED_METADATA_KEYS,
+    default_evidence_policy,
     embedding_excluded_keys,
     result_trust_metadata,
     trust_metadata,
@@ -191,7 +192,7 @@ class RecallRetriever(BaseRetriever):
         ``include_untrusted`` is deliberately NOT honoured here — see the LangChain adapter's
         note. What may be cited is a rule, not a constructor setting.
         """
-        return build_evidence_bundle(self._search_fn(query), policy or EvidencePolicy())
+        return build_evidence_bundle(self._search_fn(query), policy or default_evidence_policy())
 
     def evidence_prompt(
         self, query: str, *, policy: EvidencePolicy | None = None

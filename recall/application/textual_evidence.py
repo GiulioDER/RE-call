@@ -13,6 +13,7 @@ from recall.evidence import (
     EvidenceBundle, EvidencePolicy, admit_evidence, build_evidence_bundle, render_evidence_prompt,
 )
 from recall.federation import FederationConfig
+from recall.relative_dates import relative_dates_enabled
 from recall.rerank import (
     EVIDENCE_TOKEN_CAP,
     VOYAGE_ADMISSION_SECONDS,
@@ -151,7 +152,7 @@ def compact_textual_evidence(
 
     started = perf_counter()
     candidates = build_evidence_bundle(
-        result, EvidencePolicy(max_items=max(1, len(result.hits)))
+        result, EvidencePolicy(max_items=max(1, len(result.hits)), relative_dates=relative_dates_enabled(env))
     )
     encoding = evidence_encoding()
     tokens = 0
