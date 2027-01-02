@@ -33,6 +33,12 @@ ROUTES = (
         ),
     ),
     (
+        ("recall/lite/assistant_memos.py", "recall/memory_lifecycle.py", "recall/security_policy.py",
+         "recall_mcp/assistant.py", "recall_mcp/server_assistant.py", "recall_mcp/server_memory_admin.py",
+         "tests/test_assistant_erasure_names.py"),
+        ("tests/test_assistant_erasure_names.py::test_memo_file_erasure_respects_its_full_path_policy",),
+    ),
+    (
         ("recall/settings.py", "recall/settings_*.py", "recall/config.py", ".env.example",
          "docs/ENVIRONMENT*.md", "scripts/generate_env_docs.py", "tests/test_settings.py",
          "tests/test_env_example_parity.py"),

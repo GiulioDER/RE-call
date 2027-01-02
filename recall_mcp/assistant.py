@@ -605,6 +605,7 @@ class AssistantMemos(MemoFolder):
             # Under the lane, so a concurrent forget of the same memo cannot pass the check too.
             if not path.exists():
                 return None
+            self._check_memo_file_policy(path, memo_id, security_policy, security_context)
             # The journal first: a ledger that cannot be read or saved stops the forget before
             # any row is erased, instead of after, with the file left for the next refresh.
             previous = self.cancel_requests(memo_id)
@@ -649,6 +650,19 @@ class AssistantMemos(MemoFolder):
                 return None
         return memo
 
+    @staticmethod
+    def _check_memo_file_policy(path: Path, name: str, security_policy: Any, security_context: Any) -> None:
+        """Honor a rule on the file that the assistant will unlink."""
+        from recall.memory_lifecycle import ErasureRequestInvalid, _refused_as_named
+
+        if security_policy is None:
+            return
+        if security_context is None:
+            raise ErasureRequestInvalid("security_context is required when security_policy is configured")
+        decision = security_policy.decide(str(path), security_context)
+        if decision.classification is not None and not decision.allowed:
+            raise _refused_as_named(name)
+
     def check_memo_name(
         self, store: LiteStore | PgVectorStore, name: str, memo: str, shadow_store: PgVectorStore | None = None,
         *, withdraw: bool, security_policy: Any, security_context: Any,
@@ -663,6 +677,8 @@ class AssistantMemos(MemoFolder):
         path, ref, target = self.folder / f"{memo}.md", str(memo_ref(name)), cast(Any, store)
         own, rows, others = self._stored_sources(store, path, shadow_store)
         on_disk, full, typed = path.exists(), Path(ref).is_absolute(), self.index_root / Path(ref).parent / path.name
+        if on_disk:
+            self._check_memo_file_policy(path, name, security_policy, security_context)
         by_name = on_disk or bool(rows and not full)
         key = [] if full else [path.relative_to(self.index_root).as_posix()]
         forms = [name, ref, f"{ref}.md", *key] if by_name else [name] if full and name not in own else []

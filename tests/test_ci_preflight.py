@@ -31,12 +31,15 @@ def test_preflight_routes_removed_and_untracked_paths(tmp_path, capsys):
     tracked.unlink()
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "ENVIRONMENT_GENERATED.md").touch()
+    (tmp_path / "recall").mkdir()
+    (tmp_path / "recall" / "security_policy.py").touch()
     (tmp_path / "unrelated.bin").touch()
 
     assert preflight.main(["--base", "HEAD", "--plan"], tmp_path) == 0
     selected = capsys.readouterr().out.splitlines()
     assert "tests/test_mcp_concurrency.py::test_every_tool_is_async" in selected
     assert "tests/test_settings.py::test_generated_environment_reference_comes_from_the_schema" in selected
+    assert "tests/test_assistant_erasure_names.py::test_memo_file_erasure_respects_its_full_path_policy" in selected
     assert not any("test_schema_migrations" in test for test in selected)
     assert len(selected) == len(set(selected))
 
