@@ -157,6 +157,35 @@ Completed, disabled and unreached checks report `checked`, `disabled` and `not_r
 Search and evidence responses carry these states plus `unknown_terms`; an unavailable check is
 not a claim that a term is absent. Calibration and strict trust refusal remain independent.
 
+## Answerability shadow spool
+
+On Linux, initialize a separate SQLite database for each approved pilot. As the account running
+the MCP server, create a directory with mode `0700` and a database file with mode `0600`. Use the
+following schema and insert a single run row with the approved cutoff as finite Unix epoch seconds.
+
+```sql
+CREATE TABLE shadow_run (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    expires_at REAL NOT NULL
+);
+CREATE TABLE shadow_packets (
+    query_sha TEXT PRIMARY KEY NOT NULL,
+    payload_sha TEXT NOT NULL,
+    captured_at REAL NOT NULL,
+    tool TEXT NOT NULL,
+    generation TEXT NOT NULL,
+    profile TEXT,
+    payload TEXT NOT NULL
+);
+INSERT INTO shadow_run (singleton, expires_at) VALUES (1, :expires_at);
+```
+
+Set `RECALL_ANSWERABILITY_SHADOW_FILE` to the absolute database path only on the consenting
+session's server. Capture stores the canonical question and citable passages after successful
+response rendering. The first captured packet for each exact question is kept, up to 250
+questions. The cutoff stops new writes. At the end of the pilot, disable capture and remove
+the spool and any SQLite sidecar files according to the approved retention schedule.
+
 ## Root Template Notes
 
 Copy `.env.example` to `.env` and fill it in. The `.env` file is only read by local entry points via
@@ -303,6 +332,11 @@ OPENROUTER_API_KEY=
 #                                                      # reports failed. `off` removes it, never 0.
 # RECALL_ANSWERABILITY_JUDGE_MODE=annotate             # or gate; gate needs the judge on, and a
 #                                                      # server or CLI refuses it otherwise.
+# RECALL_ANSWERABILITY_SHADOW_FILE=                     # optional private SQLite spool on Linux.
+# Captures the exact final question and citable text of calibrated, single-code-tenant MCP text
+# responses for an opt-in pilot. Set it only on a consenting session's server. It uses caller egress
+# policy and is disabled in gate mode. See Answerability shadow spool above for initialization
+# and retention. Capture itself does not run either judge.
 # In gate mode, every trusted retrieval with an ok or low_confidence top hit SENDS THOSE TOP HITS
 # to the judge. A not_stated verdict turns each judged ok hit into not_stated, and a result left
 # with no ok hit abstains with the judge's reason. A stated verdict only annotates query_support:

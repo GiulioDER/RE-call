@@ -526,6 +526,38 @@ tests = ["tests/test_answerability.py::test_oversized_judge_response_stops_befor
 recorded = "2026-12-23"
 
 [[proof]]
+id = "answerability-shadow-before-render"
+label = "a rejected response still queues its question and evidence"
+target = "recall_mcp/server_search.py"
+symbol = "_run_retrieval_tool"
+find = "        if locale is None:\n            response = _serving_json(result)\n"
+replace = """
+        env = _runtime_env_for(state)
+        if image is None and env.get(CAPTURE_FILE) and retrieval_plan.selected_tenants == (store.tenant,):
+            capture_answerability_shadow(
+                env, state.get("source_security_policy"), deps.access_context(state, store),
+                retrieval_plan.selected_tenants, tool, result,
+            )
+        if locale is None:
+            response = _serving_json(result)
+"""
+tests = [
+    "tests/test_answerability_shadow.py::test_capture_requires_a_rendered_response[search]",
+    "tests/test_answerability_shadow.py::test_capture_requires_a_rendered_response[evidence]",
+]
+recorded = "2027-01-02"
+
+[[proof]]
+id = "answerability-shadow-nonfinite-deadline"
+label = "a nonfinite spool deadline leaves capture open indefinitely"
+target = "recall_mcp/answerability_shadow.py"
+symbol = "_append"
+find = " or not math.isfinite(expires_at)"
+replace = ""
+tests = ["tests/test_answerability_shadow.py::test_spool_requires_a_finite_deadline"]
+recorded = "2027-01-02"
+
+[[proof]]
 id = "apply-fact-card-permitted-admits-every-card"
 label = "under a source policy every cited card counts as the caller's"
 target = "recall/application/provenance.py"
