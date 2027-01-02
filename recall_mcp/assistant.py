@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
 from recall.backends import write_session
-from recall.confinement import anchored, is_full_source, within
+from recall.confinement import anchored, is_full_source, remote_elsewhere, within
 from recall.errors import RecallError
 from recall._env import strict_bool
 from recall.declared_keys import STATED_KEY_SUCCESSOR_RULE, settle_precondition, settle_target
@@ -711,11 +711,14 @@ class AssistantMemos(MemoFolder):
         rows = own & {row[0] for each in (store, shadow) if each is not None for row in stored_subject_rows(each, sorted(own))}
 
         def elsewhere(source: str) -> bool:
-            place = Path(source_location(source))
-            # Compares two stored spellings; what a link leads to is compared below, by the resolved path.
+            place = Path(source_location(source, resolve=False))
+            # Check the stored spelling before any filesystem access, then compare the resolved links.
             # ast-grep-ignore: containment-via-confined
-            return not (is_full_source(source) and place.is_relative_to(self.index_root) and os.path.exists(place)
-                        and path not in (place.resolve(), place.parent.resolve() / place.name))
+            return not (is_full_source(source) and place.is_relative_to(self.index_root)
+                        and ".." not in place.parts and not remote_elsewhere(self.index_root, place)
+                        and os.path.exists(place)
+                        and (resolved := within(self.index_root, place)) is not None
+                        and path not in (resolved, place.parent.resolve() / place.name))
 
         layouts = set() if isinstance(store, LiteStore) else {name for name in tails if rows & set(found.get(name, ()))} | {key}
         doubt = {source for name in (layouts if rows else tails) for source in found.get(name, ())

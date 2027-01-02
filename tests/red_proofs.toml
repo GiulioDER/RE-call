@@ -999,7 +999,7 @@ id = "assistant-erasure-address-through-a-link-passed-over"
 label = "a stored address that leads to the memo through a link is passed over"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos._stored_sources"
-find = "and path not in (place.resolve(), place.parent.resolve() / place.name)"
+find = "and path not in (resolved, place.parent.resolve() / place.name)"
 replace = "and True"
 tests = [
     "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-file-recall_forget-sources_removed]",
@@ -1363,7 +1363,7 @@ id = "assistant-erasure-link-to-the-memos-file-passed-over"
 label = "a stored address that is a link to the memo's file is passed over"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos._stored_sources"
-find = "(place.resolve(), place.parent.resolve() / place.name)"
+find = "(resolved, place.parent.resolve() / place.name)"
 replace = "(place.parent.resolve() / place.name,)"
 tests = [
     "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-file-recall_forget-sources_removed]",
@@ -1376,8 +1376,8 @@ id = "assistant-erasure-link-to-the-memos-folder-passed-over"
 label = "a stored address in a link to the memo's folder is passed over when the memo is itself a link"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos._stored_sources"
-find = "(place.resolve(), place.parent.resolve() / place.name)"
-replace = "(place.resolve(),)"
+find = "(resolved, place.parent.resolve() / place.name)"
+replace = "(resolved,)"
 tests = [
     "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-folder-of-a-linked-memo-recall_forget-sources_removed]",
     "tests/test_assistant_erasure_names.py::test_an_address_that_leads_to_the_memo_through_a_link_is_refused_by_every_name[to-the-folder-of-a-linked-memo-recall_withdraw-sources_withdrawn]",
@@ -1828,6 +1828,18 @@ tests = [
 recorded = "2027-01-01"
 
 [[proof]]
+id = "assistant-erasure-resolved-source-outside-root-is-ignored"
+label = "a local source whose resolved target is outside the root is ignored when comparing copies"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "and (resolved := within(self.index_root, place)) is not None"
+replace = "and (resolved := place.resolve()) is not None"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_assistant_keeps_a_source_with_a_resolved_target_outside_the_root[lite]",
+]
+recorded = "2027-01-02"
+
+[[proof]]
 id = "assistant-erasure-second-spelling-goes-to-the-ordinary-eraser"
 label = "a memo named twice in one call is erased twice, and the second pass reports it as not found"
 target = "recall_mcp/server_memory_admin.py"
@@ -1858,6 +1870,19 @@ tests = [
     "tests/test_assistant_erasure_names.py::test_a_longer_name_that_fits_the_memo_and_another_memory_is_refused_with_it[recall_withdraw-sources_withdrawn]",
 ]
 recorded = "2026-12-31"
+
+[[proof]]
+id = "assistant-erasure-source-uri-resolves-before-root-check"
+label = "assistant source URI decoding resolves before the root check"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._stored_sources"
+find = "            place = Path(source_location(source, resolve=False))"
+replace = "            place = Path(source_location(source))"
+tests = [
+    "tests/test_assistant_exact_addresses.py::test_assistant_checks_lexical_source_root_before_filesystem_access[outside-root-lite]",
+    "tests/test_assistant_exact_addresses.py::test_assistant_checks_lexical_source_root_before_filesystem_access[inside-root-lite]",
+]
+recorded = "2027-01-02"
 
 [[proof]]
 id = "assistant-erasure-warning-gives-the-path"

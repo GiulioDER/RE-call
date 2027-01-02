@@ -1375,6 +1375,9 @@ through erasure.
   another spelling of the path stays. When that spelling is a path that leads into the memo folder, these tools
   refuse it, and a person erases the copy in a terminal with `recall forget <that exact address> --yes`.
   A memo that another program stored under another spelling of its address counts as such a copy too.
+  The assistant checks the decoded path against the index root before asking the filesystem about a stored
+  address. Paths with parent directory segments remain possible copies without a lookup. A link remains
+  a possible copy if its target is outside the root.
 - **A refused memo.** When two indexed folders each hold a file of the same name and the memo is asked for by its
   short name, the call is refused, because RE-call does not guess which of the two is meant; so it can be when
   another program stored a memory under another spelling of the memo's address. To erase the memo all the same,
