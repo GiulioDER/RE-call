@@ -789,6 +789,7 @@ class _ErasureTargets:
     not_found: list[str]
     to_delete: list[str]
     resolved: dict[str, list[str]]
+    receipt_source_count: int | None = None
 
 
 def _erasure_targets(
@@ -888,12 +889,12 @@ def _reportable_shared_names(
 
 
 @dataclass
-class _ErasedText:
-    """What the caches hold of the rows an erasure deletes: the digests the embedding cache keys
-    them by, and the texts the atomic rescue keys its views by."""
+class _ErasedRows:
+    """The information removed rows contribute to cache cleanup and exact erasure receipts."""
 
     digests: set[str]
     rescue_texts: list[str]
+    committed_sources: set[str] | None = None
 
 
 def _read_erased_text(
@@ -901,7 +902,7 @@ def _read_erased_text(
     shadow_store: PgVectorStore | None,
     to_delete: list[str],
     rescue_store: RescueStore | None,
-) -> _ErasedText:
+) -> _ErasedRows:
     """Read, before the rows go, what the caches must erase once they have."""
     # Both caches need the primary texts before deletion, even when a rescue root is only
     # discovered afterwards. The embedding cache also needs contextual embedding metadata.
@@ -909,7 +910,7 @@ def _read_erased_text(
     digests = text_digests(primary_texts)
     digests.update(text_digests(_erasure_texts(shadow_store, to_delete)))
     rescue_texts = [text for text, _ in primary_texts] if rescue_store is not None else []
-    return _ErasedText(digests, rescue_texts)
+    return _ErasedRows(digests, rescue_texts)
 
 
 def _delete_chunks(
@@ -918,7 +919,7 @@ def _delete_chunks(
     to_delete: list[str],
     *,
     withdraw: bool,
-    erased: _ErasedText,
+    erased: _ErasedRows,
     roots: ErasureRescueRoots,
 ) -> int:
     """Delete the rows of `to_delete`, as the store's kind deletes them: the chunks removed."""
@@ -953,14 +954,19 @@ def _delete_generation_sources(
     to_delete: list[str],
     *,
     withdraw: bool,
-    erased: _ErasedText,
+    erased: _ErasedRows,
     roots: ErasureRescueRoots,
 ) -> int:
     """`_delete_chunks` for a generation store, which commits source by source and returns the
     text it deleted: added to `erased`, or erased from the caches when a later source fails."""
     erased_texts: list[tuple[str, dict[str, Any]]] = []
     try:
-        chunks_removed = store.delete_sources(to_delete, withdraw=withdraw, erased_texts=erased_texts)
+        if erased.committed_sources is None:
+            chunks_removed = store.delete_sources(to_delete, withdraw=withdraw, erased_texts=erased_texts)
+        else:
+            chunks_removed = store.delete_sources(
+                to_delete, withdraw=withdraw, erased_texts=erased_texts, committed_sources=erased.committed_sources,
+            )
     except BaseException:
         # Sources commit independently. A later failure must not orphan the earlier
         # committed rows' cache entries, which a retry can no longer discover.
@@ -1171,11 +1177,10 @@ def _forget_memory_unlocked(
     shared_names = _reportable_shared_names(
         store, shadow_store, erasure.shared_names, security_policy, security_context, withdraw=withdraw
     ) if erasure is not None else []
-    untraced_names = [
-        name for name in targets.found if not erasure.untraced.isdisjoint(targets.resolved[name])
-    ] if erasure is not None else []
     rescue_store = store if isinstance(store, RescueStore) else None
     erased = _read_erased_text(store, shadow_store, targets.to_delete, rescue_store)
+    if exact:
+        erased.committed_sources = set()
     roots = ErasureRescueRoots()
     if rescue_store is not None and targets.to_delete:
         roots.refresh(rescue_store)
@@ -1186,6 +1191,14 @@ def _forget_memory_unlocked(
     chunks_removed = _delete_chunks(
         store, shadow_store, targets.to_delete, withdraw=withdraw, erased=erased, roots=roots
     )
+    if erased.committed_sources:
+        found = set(targets.found) | erased.committed_sources
+        targets.found = [name for name in targets.requested if name in found]
+        targets.not_found = []
+        targets.receipt_source_count = len(erased.committed_sources)
+    untraced_names = [
+        name for name in targets.found if not erasure.untraced.isdisjoint(targets.resolved[name])
+    ] if erasure is not None else []
     names = sorted({*sources, *targets.to_delete})
     outbox_events_scrubbed = _scrub_outbox(store, scrub_pending, names) if scrub_pending is not None else 0
     facts_retracted, facts_redacted = _erase_facts(store, erasure) if erasure is not None else (0, 0)
@@ -1261,6 +1274,8 @@ def _erasure_message(
 
 def _erasure_summary(targets: _ErasureTargets, outcome: _ErasureOutcome, did: str) -> str:
     source_count = len(targets.to_delete)
+    if targets.receipt_source_count is not None:
+        source_count = targets.receipt_source_count
     if targets.found and targets.not_found:
         return (
             f"{did} {outcome.chunks_removed} chunk(s) from {source_count} source(s); "

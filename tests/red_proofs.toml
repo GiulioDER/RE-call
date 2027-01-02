@@ -10033,6 +10033,32 @@ tests = [
 recorded = "2026-12-31"
 
 [[proof]]
+id = "exact-erasure-receipt-ignores-committed-generation-rows"
+label = "exact erasure receipts omit generation addresses with rows deleted after discovery"
+target = "recall/memory_lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "    if erased.committed_sources:"
+replace = "    if False:"
+tests = [
+    "tests/test_generation_erasure_committed_texts.py::test_exact_receipt_reports_generation_rows_deleted_at_commit[committed-rows-forget]",
+    "tests/test_generation_erasure_committed_texts.py::test_exact_receipt_reports_generation_rows_deleted_at_commit[committed-rows-withdraw]",
+]
+recorded = "2027-01-02"
+
+[[proof]]
+id = "exact-erasure-receipt-overcounts-committed-generation-sources"
+label = "exact generation receipt summaries count scheduled sources without deleted rows"
+target = "recall/memory_lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "        targets.receipt_source_count = len(erased.committed_sources)"
+replace = "        targets.receipt_source_count = len(targets.to_delete)"
+tests = [
+    "tests/test_generation_erasure_committed_texts.py::test_exact_receipt_reports_generation_rows_deleted_at_commit[committed-rows-forget]",
+    "tests/test_generation_erasure_committed_texts.py::test_exact_receipt_reports_generation_rows_deleted_at_commit[committed-rows-withdraw]",
+]
+recorded = "2027-01-02"
+
+[[proof]]
 id = "exact-erasure-records-an-address-never-held"
 label = "an exact erasure that finds nothing records the memory as erased for good"
 target = "recall/memory_lifecycle.py"
