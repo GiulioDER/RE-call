@@ -36,13 +36,15 @@ The files themselves (memos, the authorship ledger, a forgotten memo's deletion)
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlsplit
 
 from recall.backends import write_session
-from recall.confinement import anchored, within
+from recall.confinement import anchored, is_full_source, remote_elsewhere, within
 from recall.errors import RecallError
 from recall._env import strict_bool
 from recall.declared_keys import STATED_KEY_SUCCESSOR_RULE, settle_precondition, settle_target
@@ -53,6 +55,7 @@ from recall.memory_lifecycle_results import unmatched_sources_summary
 from recall.application.models import ForgetResult, WithdrawResult
 
 if TYPE_CHECKING:
+    from recall.control_plane import ControlPlane
     from recall.embeddings import Embedder
     from recall.store import PgVectorStore
 
@@ -134,8 +137,11 @@ WITHDRAW_DESCRIPTION = (
     "statement accepted on its evidence alone is withdrawn and stops retiring what it superseded, "
     "and the values it alone supplied are erased; a fact another memory still states stays current "
     "and can keep that value retired. Name each memory in sources by the memo_id "
-    "search returned it by, or by its file. A server with a shared rate limiter requires "
-    "idempotency_key, as for every write."
+    "search returned it by, or by its file. "
+    "A memo can be absent from both sources_withdrawn and sources_not_found when its file or "
+    "remaining facts are erased after its indexed rows are gone. Check message, facts_withdrawn, "
+    "and facts_redacted for the cleanup outcome. "
+    "A server with a shared rate limiter requires idempotency_key, as for every write."
 )
 #: `recall_report_stale`'s text when served beside this surface, where search names hits by memo_id.
 REPORT_STALE_DESCRIPTION = (
@@ -485,6 +491,9 @@ class AssistantMemos(MemoFolder):
         security_policy: Any = None,
         security_context: Any = None,
         refresh_context: Any = None,
+        shadow_store: PgVectorStore | None = None,
+        control_plane: ControlPlane | None = None,
+        name_rescue_roots: bool = True,
         **refresh_kwargs: Any,
     ) -> dict[str, Any]:
         """Forget one memo of the folder: its rows and facts first, then its file. {deleted: 0} for
@@ -509,9 +518,19 @@ class AssistantMemos(MemoFolder):
         erasure elsewhere (the embedding cache, the atomic rescue) was incomplete adds a
         `warning` saying what is left.
         """
+        access: dict[str, Any] = {
+            "withdraw": False,
+            "security_policy": security_policy,
+            "security_context": security_context,
+            "shadow_store": shadow_store,
+        }
         with self._lane(store, "forget"):
+            path = self.path_of(memo_id)
+            if path is not None and (path.exists() or self._stored_sources(store, path, shadow_store)[1]):
+                self.check_memo_name(store, memo_id, memo_id, **access)
             result = self._erase_memo(
-                store, memo_id, withdraw=False, security_policy=security_policy, security_context=security_context,
+                store, memo_id, control_plane=control_plane,
+                name_rescue_roots=name_rescue_roots, **access,
             )
             if result is not None and isinstance(store, LiteStore):
                 try:
@@ -548,10 +567,14 @@ class AssistantMemos(MemoFolder):
         *,
         security_policy: Any = None,
         security_context: Any = None,
+        shadow_store: PgVectorStore | None = None,
+        control_plane: ControlPlane | None = None,
+        name_rescue_roots: bool = True,
+        counted_outbox_operations: set[str] | None = None,
     ) -> ForgetResult | None:
         """Forget one memo of the folder as `forget` does, its file included, answering in
         `recall_forget`'s form. None for an id that names no memo file here, which the caller
-        forgets by the name it had.
+        forgets by the memo's own full addresses, never by its name.
 
         Unlike `forget` it does not refresh the folder: `recall_forget` stores its receipt and
         releases the write lane first, then queues the upkeep a refresh would have run
@@ -559,6 +582,8 @@ class AssistantMemos(MemoFolder):
         under the lane (#1617). The server's automatic refresh records the folder later."""
         result = self._erase_memo(
             store, memo_id, withdraw=False, security_policy=security_policy, security_context=security_context,
+            shadow_store=shadow_store, control_plane=control_plane, name_rescue_roots=name_rescue_roots,
+            counted_outbox_operations=counted_outbox_operations,
         )
         assert result is None or isinstance(result, ForgetResult)
         return result
@@ -570,13 +595,19 @@ class AssistantMemos(MemoFolder):
         *,
         security_policy: Any = None,
         security_context: Any = None,
+        shadow_store: PgVectorStore | None = None,
+        control_plane: ControlPlane | None = None,
+        name_rescue_roots: bool = True,
+        counted_outbox_operations: set[str] | None = None,
     ) -> WithdrawResult | None:
         """Withdraw one memo of the folder (`withdraw_memory`) as `forget` forgets one, its file
         included, so the next refresh does not index it again. None for an id that names no memo
-        file here, which the caller withdraws by the name it had. It does not refresh the folder,
+        file here, which the caller withdraws by its own full addresses. It does not refresh the folder,
         for `forget_result`'s reason."""
         result = self._erase_memo(
             store, memo_id, withdraw=True, security_policy=security_policy, security_context=security_context,
+            shadow_store=shadow_store, control_plane=control_plane, name_rescue_roots=name_rescue_roots,
+            counted_outbox_operations=counted_outbox_operations,
         )
         assert result is None or isinstance(result, WithdrawResult)
         return result
@@ -589,6 +620,10 @@ class AssistantMemos(MemoFolder):
         withdraw: bool,
         security_policy: Any,
         security_context: Any,
+        shadow_store: PgVectorStore | None = None,
+        control_plane: ControlPlane | None = None,
+        name_rescue_roots: bool = True,
+        counted_outbox_operations: set[str] | None = None,
     ) -> ForgetResult | WithdrawResult | None:
         """The body `forget`, `forget_result` and `withdraw` share: the journal, the rows, the file."""
         from recall.memory_lifecycle import forget_memory, withdraw_memory
@@ -597,31 +632,37 @@ class AssistantMemos(MemoFolder):
         if path is None:
             return None
         verb = "withdrawal" if withdraw else "forget"
-        # A lite row's source is the file's path; a generation's is its manifest URI, which the
-        # file's name under the index root (`metadata.file`) resolves to.
-        name = str(path) if isinstance(store, LiteStore) else path.relative_to(self.index_root).as_posix()
         with self._lane(store, "forget"):
             # Under the lane, so a concurrent forget of the same memo cannot pass the check too.
             if not path.exists():
                 return None
+            self._check_memo_file_policy(path, memo_id, security_policy, security_context)
             # The journal first: a ledger that cannot be read or saved stops the forget before
             # any row is erased, instead of after, with the file left for the next refresh.
             previous = self.cancel_requests(memo_id)
             try:
                 result = (withdraw_memory if withdraw else forget_memory)(
                     store,  # type: ignore[arg-type]  # the shared lifecycle types the Postgres store
-                    [name],
+                    sorted(self._stored_sources(store, path)[0]),
                     security_policy=security_policy,
                     security_context=security_context,
                     erase_memo_requests=False,  # cancelled above, and restored if this fails
+                    exact=True,
+                    shadow_store=shadow_store,
+                    control_plane=control_plane,
+                    name_rescue_roots=name_rescue_roots,
+                    counted_outbox_operations=counted_outbox_operations,
                 )
                 facts = result.facts_withdrawn if isinstance(result, WithdrawResult) else result.facts_retracted
-                if (facts == -1 or result.facts_redacted == -1
-                        or (result.sources_not_found and self._indexed_under_another_name(store, path))):
+                if (facts == -1 or result.facts_redacted == -1 or self._stored_sources(store, path)[1]
+                        or (shadow_store is not None and self._stored_sources(shadow_store, path)[1])
+                        or (result.sources_not_found and self._indexed_under_another_name(store, path, shadow_store))):
                     raise RuntimeError(f"{verb} of {memo_id} incomplete: {result.message}")
             except BaseException:
                 self.restore_requests(previous)
                 raise
+            if result.sources_not_found:
+                result.message += f" No stored row of {memo_id} was found; its file was deleted."
             if not self.unlink_cancelled(path, previous):
                 result.cleanup_incomplete = True
                 result.message += " WARNING: staged memo cleanup failed. Staging files may still hold memo text."
@@ -644,6 +685,105 @@ class AssistantMemos(MemoFolder):
             if path.parent.resolve() != self.folder.resolve():
                 return None
         return memo
+
+    @staticmethod
+    def _check_memo_file_policy(path: Path, name: str, security_policy: Any, security_context: Any) -> None:
+        """Honor a rule on the file that the assistant will unlink."""
+        from recall.memory_lifecycle import ErasureRequestInvalid, _refused_as_named
+
+        if security_policy is None:
+            return
+        if security_context is None:
+            raise ErasureRequestInvalid("security_context is required when security_policy is configured")
+        decision = security_policy.decide(str(path), security_context)
+        if decision.classification is not None and not decision.allowed:
+            raise _refused_as_named(name)
+
+    def check_memo_name(
+        self, store: LiteStore | PgVectorStore, name: str, memo: str, shadow_store: PgVectorStore | None = None,
+        *, withdraw: bool, security_policy: Any, security_context: Any,
+    ) -> None:
+        """Refuse, before any write, an erasure of `name`, read by `folder_memo` as `memo`: when another memory has that
+        name too while the memo is there or is stored at the address typed, and when the caller may not erase the memo."""
+        from recall.exact_erasure import held_addresses
+        from recall.memory_lifecycle import (
+            ErasureNotAuthorized, ErasureRequestInvalid, _erasure_targets, _may_erase_each_by_path, _refused_as_named,
+            resolve_erasure_sources,
+        )
+
+        path, ref, target = self.folder / f"{memo}.md", str(memo_ref(name)), cast(Any, store)
+        own, rows, others = self._stored_sources(store, path, shadow_store)
+        on_disk, full, typed = path.exists(), Path(ref).is_absolute(), self.index_root / Path(ref).parent / path.name
+        if on_disk:
+            self._check_memo_file_policy(path, name, security_policy, security_context)
+        by_name = on_disk or bool(rows and not full)
+        key = [] if full else [path.relative_to(self.index_root).as_posix()]
+        forms = [name, ref, f"{ref}.md", *key] if by_name else [name] if full and name not in own else []
+        if len(Path(ref).parts) > 1 and typed.is_absolute() and str(typed) != str(path):
+            forms += [str(typed), typed.as_uri()]
+        if forms:
+            found = resolve_erasure_sources(target, forms, shadow_store)
+            others = (others if by_name else set()) | {source for form in forms for source in found.get(form, ())} - own
+            listed = sorted(rows | others)
+            memo_path = str(path)
+            if (others and on_disk and key and not rows
+                    and security_policy is not None and security_context is not None):
+                has_full_path_rule = any(
+                    security_policy.decide(address, security_context).classification is not None for address in own
+                )
+                if not has_full_path_rule and not held_addresses((target, shadow_store), sorted(own)):
+                    memo_path = key[0]
+            disclosed_paths = sorted({memo_path, *listed})
+            if others and _may_erase_each_by_path(
+                target, shadow_store, disclosed_paths, security_policy, security_context, withdraw=withdraw
+            ):
+                raise ErasureRequestInvalid((
+                    f"source {name!r} is ambiguous: it fits the memo {memo_path!r} and the stored memories {listed!r}. "
+                    "Nothing was erased. RE-call cannot tell which one is meant, and a listed memory may be this memo "
+                    "or another one. Look at each first (see recall_forget_memo in docs/API.md); `recall forget` with "
+                    "a listed stored address erases only that one."
+                    " The memo is gone once each address that holds it is erased and "
+                    "its file is deleted."
+                ).replace("\\\\", "\\"))
+            if others:
+                raise _refused_as_named(name)
+        try:
+            targets = _erasure_targets(
+                target, sorted(own), shadow_store, security_policy, security_context,
+                withdraw=withdraw, verb="deletion", exact=True,
+            )
+        except ErasureNotAuthorized as refused:
+            raise _refused_as_named(name) from refused
+        if on_disk and targets.not_found and self._indexed_under_another_name(store, path, shadow_store):
+            raise ErasureRequestInvalid(f"erasure of {name} incomplete: another stored memory holds it. Nothing was erased.")
+
+    def _stored_sources(self, store: Any, path: Path, shadow: Any = None) -> tuple[set[str], set[str], set[str]]:
+        """Its two full addresses, stored or not; those with rows; the other sources that may hold the memo too."""
+        from recall.fact_retraction import stored_subject_rows
+        from recall.memory_lifecycle import resolve_erasure_sources
+        from recall.uploads import source_location
+
+        key, own = path.relative_to(self.index_root).as_posix(), {str(path), path.as_uri()}
+        # A build files a source under a tail of its path, percent encoded as in its URI.
+        parts = [place.split("/") for place in (path.as_posix(), urlsplit(path.as_uri()).path)]
+        tails = {"/".join(part[n:]) for part in parts for n in range(1, len(part))}
+        found = resolve_erasure_sources(store, sorted(tails), shadow)
+        rows = own & {row[0] for each in (store, shadow) if each is not None for row in stored_subject_rows(each, sorted(own))}
+
+        def elsewhere(source: str) -> bool:
+            place = Path(source_location(source, resolve=False))
+            # Check the stored spelling before any filesystem access, then compare the resolved links.
+            # ast-grep-ignore: containment-via-confined
+            return not (is_full_source(source) and place.is_relative_to(self.index_root)
+                        and ".." not in place.parts and not remote_elsewhere(self.index_root, place)
+                        and os.path.exists(place)
+                        and (resolved := within(self.index_root, place)) is not None
+                        and path not in (resolved, place.parent.resolve() / place.name))
+
+        layouts = set() if isinstance(store, LiteStore) else {name for name in tails if rows & set(found.get(name, ()))} | {key}
+        doubt = {source for name in (layouts if rows else tails) for source in found.get(name, ())
+                 if (name == key and not rows) or elsewhere(source)}
+        return own, rows, doubt - own
 
     def _indexed_successor(self, store: LiteStore | PgVectorStore, target: str, own: str | None = None) -> bool:
         """Whether an indexed document other than memo `own` claims to supersede memo `target` (a
@@ -669,7 +809,9 @@ class AssistantMemos(MemoFolder):
         own_key = key(self.path_of(own)) if own is not None else None
         return any(claimant != own_key for claimant in graph.live_claimants(target_key))
 
-    def _indexed_under_another_name(self, store: LiteStore | PgVectorStore, path: Path) -> bool:
+    def _indexed_under_another_name(
+        self, store: LiteStore | PgVectorStore, path: Path, shadow_store: PgVectorStore | None = None,
+    ) -> bool:
         """Whether rows hold this memo under a name other than its path.
 
         Two ways: by its stored file name, the one `refresh` gives it (under the index root when
@@ -683,12 +825,13 @@ class AssistantMemos(MemoFolder):
         # Computes a memo key under the index root; no file is read.
         # ast-grep-ignore: containment-via-confined
         key = path.relative_to(self.index_root).as_posix() if path.is_relative_to(self.index_root) else path.name
-        if store.sources_for_identifiers([key]):
+        stores = (store,) if shadow_store is None else (store, shadow_store)
+        if any(current.sources_for_identifiers([key]) for current in stores):
             return True
         text = revision(path)
         return any(
             digest == text and PurePath(source.replace("\\", "/")).name == path.name
-            for source, digest in store.source_raw_hashes().items()
+            for current in stores for source, digest in current.source_raw_hashes().items()
         )
 
     # -- the compact view -------------------------------------------------------------------------

@@ -13,6 +13,7 @@ that permanently refused `cutover` and had no shipped drain.
 """
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -27,10 +28,13 @@ from recall.embeddings import HashingEmbedder
 from recall.index import Indexer, ShadowIndexTarget, candidate_files
 from recall.migration import validate_generation_parity
 from recall.schema import apply_migrations
+from recall.security_policy import SourceRule, SourceSecurityPolicy
 from recall.store import PgVectorStore
+from recall_mcp.auth import SCOPE_FORGET
 from recall_mcp.service import forget_memory
 from recall_mcp.stores import StoreRegistry
 from tests.conftest import TEST_DSN, requires_db, role_is_unprivileged
+from tests.test_mcp_auth_deferred_regressions import _authenticated, _run, _Token
 
 pytestmark = requires_db
 
@@ -368,9 +372,14 @@ def _seed_both_generations(enterprise, sources=("/corpus/a.md",)):
 # --------------------------------------------------------------------------------------------
 
 
-def _crash_shaped_event(enterprise, sources: list[str], embedder: HashingEmbedder) -> str:
+def _crash_shaped_event(
+    enterprise, sources: list[str], embedder: HashingEmbedder, *, metadata: dict[str, dict[str, str]] | None = None,
+) -> str:
     """Append the event a crash between `append_event` and the two writes would leave behind."""
     chunks, vectors = _chunks(sources, embedder)
+    if metadata is not None:
+        for chunk in chunks:
+            chunk.metadata.update(metadata.get(chunk.source, {}))
     operation_id = f"op-{uuid.uuid4().hex[:8]}"
     payload = {
         "active_generation": enterprise.active_id,
@@ -838,6 +847,163 @@ def test_erasure_reaches_the_outbox_when_the_payload_is_the_ONLY_copy(enterprise
     finally:
         active.close()
         shadow.close()
+
+
+@pytest.fixture
+def assistant_memo_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    folder = tmp_path / "memos"
+    folder.mkdir()
+    monkeypatch.setenv("RECALL_INDEX_ROOT", str(tmp_path))
+    monkeypatch.setenv("RECALL_ASSISTANT_MEMOS", str(folder))
+    return folder
+
+
+def _erase_assistant_memos(
+    enterprise: _Fixture, monkeypatch: pytest.MonkeyPatch, tool: str, memos: list[str],
+    *, policy: SourceSecurityPolicy | None = None,
+) -> dict:
+    enterprise.control.set_route(enterprise.tenant, enterprise.active_id, enterprise.shadow_id)
+    registry = _registry(enterprise)
+    try:
+        state = {**_authenticated(), "stores": registry, "source_security_policy": policy}
+        caller = _Token([SCOPE_FORGET], tenant=enterprise.tenant)
+        args = {"memo_id": memos[0]} if tool == "recall_forget_memo" else {"sources": memos}
+        return json.loads(_run(tool, state, monkeypatch, caller, **args))
+    finally:
+        registry.close()
+
+
+def _assert_outbox_payload_sources(payload: dict[str, object] | None, expected: list[str]) -> None:
+    assert payload is not None
+    assert payload["sources"] == expected
+    for key in ("active_chunks", "chunks"):
+        chunks = payload[key]
+        assert isinstance(chunks, list)
+        assert [chunk["source"] for chunk in chunks] == expected
+
+
+@pytest.mark.parametrize("tool", ["recall_forget", "recall_withdraw"])
+@pytest.mark.parametrize(("memo_count", "event_count"), [(2, 1), (3, 1), (3, 2)])
+def test_an_erasure_receipt_counts_each_migration_event_once(
+    enterprise: _Fixture, assistant_memo_folder: Path, monkeypatch: pytest.MonkeyPatch,
+    tool: str, memo_count: int, event_count: int,
+) -> None:
+    """red_proofs.toml#mcp-erasure-counts-each-migration-event-once"""
+    memos = [f"note-{i:04d}" for i in range(1, memo_count + 1)]
+    sources = [str(assistant_memo_folder / f"{memo}.md") for memo in memos]
+    kept = str(assistant_memo_folder.parent / "unrelated.md")
+    embedder = HashingEmbedder(dim=DIM)
+    _crash_shaped_event(enterprise, sources, embedder)
+    survivor = _crash_shaped_event(enterprise, [*sources, kept], embedder) if event_count == 2 else None
+    receipt = _erase_assistant_memos(enterprise, monkeypatch, tool, memos)
+
+    pending = enterprise.control.pending_events(enterprise.tenant)
+    assert [event.operation_id for event in pending] == ([] if survivor is None else [survivor])
+    for event in pending:
+        _assert_outbox_payload_sources(event.payload, [kept])
+    assert receipt["outbox_events_scrubbed"] == event_count
+
+
+@pytest.mark.parametrize("tool", ["recall_forget", "recall_withdraw", "recall_forget_memo"])
+def test_file_backed_memo_erasure_cleans_the_serving_route(
+    enterprise: _Fixture, assistant_memo_folder: Path, monkeypatch: pytest.MonkeyPatch, tool: str,
+) -> None:
+    """red_proofs.toml#assistant-erasure-file-backed-outbox-cleanup"""
+    from recall_mcp.assistant import AssistantMemos
+
+    folder = AssistantMemos(assistant_memo_folder, index_root=assistant_memo_folder.parent)
+    first = folder.write("The meeting room is blue.")["memo_id"]
+    memos = [first] if tool == "recall_forget_memo" else [first, "note-0002"]
+    sources = [str(assistant_memo_folder / f"{memo}.md") for memo in memos]
+    embedder = HashingEmbedder(dim=DIM)
+    chunks, vectors = _chunks(sources, embedder)
+    with (
+        enterprise.store(enterprise.active_id, enterprise.active_table) as active,
+        enterprise.store(enterprise.shadow_id, enterprise.shadow_table) as shadow,
+    ):
+        active.upsert(chunks, vectors)
+        shadow.upsert(chunks, vectors)
+        _crash_shaped_event(enterprise, sources, embedder)
+        assert (active.count(), shadow.count()) == (len(memos), len(memos))
+
+        receipt = _erase_assistant_memos(enterprise, monkeypatch, tool, memos)
+
+        assert (active.count(), shadow.count()) == (0, 0), receipt
+        assert enterprise.control.pending_events(enterprise.tenant) == []
+        assert not (assistant_memo_folder / f"{first}.md").exists()
+        if tool == "recall_forget_memo":
+            assert receipt["deleted"] == 1
+        else:
+            assert receipt["outbox_events_scrubbed"] == 1
+
+
+@pytest.mark.parametrize("tool", ["recall_forget", "recall_withdraw", "recall_forget_memo"])
+@pytest.mark.parametrize("pending_policy", ["current", "stale", "denied"])
+def test_policy_erasure_checks_pending_only_memo(
+    enterprise: _Fixture, assistant_memo_folder: Path, monkeypatch: pytest.MonkeyPatch,
+    tool: str, pending_policy: str,
+) -> None:
+    """red_proofs.toml#assistant-erasure-pending-only-source-policy"""
+    from recall_mcp.assistant import AssistantMemos
+
+    folder = AssistantMemos(assistant_memo_folder, index_root=assistant_memo_folder.parent)
+    memo = folder.write("The meeting room is blue.")["memo_id"]
+    path = assistant_memo_folder / f"{memo}.md"
+    pending_source = path.as_uri()
+    kept = str(assistant_memo_folder.parent / "other.md")
+    rules = [
+        SourceRule(prefix, principals=frozenset({"agent-1"}), purposes=frozenset({"erasure"}))
+        for prefix in (str(path), "memos", "other.md")
+    ]
+    if pending_policy == "denied":
+        rules.append(SourceRule(pending_source, principals=frozenset({"owner"}), purposes=frozenset({"erasure"})))
+    policy = SourceSecurityPolicy(tuple(rules))
+    digest = "older-policy" if pending_policy == "stale" else policy.digest
+    embedder = HashingEmbedder(dim=DIM)
+    event = _crash_shaped_event(enterprise, [pending_source, kept], embedder, metadata={
+        pending_source: {"file": f"memos/{memo}.md", "security_policy_digest": digest},
+        kept: {"security_policy_digest": policy.digest},
+    })
+    with (
+        enterprise.store(enterprise.active_id, enterprise.active_table) as active,
+        enterprise.store(enterprise.shadow_id, enterprise.shadow_table) as shadow,
+    ):
+        assert (active.count(), shadow.count()) == (0, 0)
+        receipt = _erase_assistant_memos(enterprise, monkeypatch, tool, [memo], policy=policy)
+        assert not path.exists()
+        assert (active.count(), shadow.count()) == (0, 0)
+    pending = enterprise.control.pending_events(enterprise.tenant)
+    assert [item.operation_id for item in pending] == [event]
+    scrubbed = pending_policy == "current"
+    _assert_outbox_payload_sources(pending[0].payload, [kept] if scrubbed else [pending_source, kept])
+    if tool == "recall_forget_memo":
+        assert receipt["deleted"] == 1
+    else:
+        assert receipt["outbox_events_scrubbed"] == int(scrubbed)
+
+
+@pytest.mark.parametrize("tool", ["recall_forget", "recall_withdraw"])
+def test_an_erasure_receipt_reports_a_failed_scrub_after_a_successful_one(
+    enterprise: _Fixture, assistant_memo_folder: Path, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    """red_proofs.toml#mcp-erasure-scrub-failure-count"""
+    memos = ["note-0001", "note-0002"]
+    sources = [str(assistant_memo_folder / f"{memo}.md") for memo in memos]
+    event_id = _crash_shaped_event(enterprise, sources, HashingEmbedder(dim=DIM))
+    scrub = enterprise.control._scrub_locked
+
+    def fail_last(conn: psycopg.Connection, tenant: str, erased: set[str]) -> set[str]:
+        if sources[1] in erased:
+            raise RuntimeError("local synthetic scrub failure")
+        return scrub(conn, tenant, erased)
+
+    monkeypatch.setattr(enterprise.control, "_scrub_locked", fail_last)
+    receipt = _erase_assistant_memos(enterprise, monkeypatch, tool, memos)
+
+    pending = enterprise.control.pending_events(enterprise.tenant)
+    assert [event.operation_id for event in pending] == [event_id]
+    _assert_outbox_payload_sources(pending[0].payload, sources[1:])
+    assert receipt["outbox_events_scrubbed"] == -1
 
 
 def test_the_scrub_still_reaches_a_payload_whose_sources_list_is_malformed(enterprise) -> None:

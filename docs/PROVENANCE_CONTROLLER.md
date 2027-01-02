@@ -483,6 +483,9 @@ and a withdrawal can take back facts already forgotten under it. *Waits for appr
 while its `supersedes:` waited for a person, and has not been erased or indexed again since. *Had replaced another
 memo* means that its `supersedes:` was in effect.
 
+With `RECALL_ASSISTANT_MEMOS` set, the MCP erasure tools read a short name of a memo of that folder as the memo's
+full address, so the table does not apply to it ([limits](API.md#limits-of-erasing-a-memo-of-the-folder)).
+
 When a call by name leaves a fact or saved evidence in place, its message says so and asks for the full path, unless a
 source policy may deny the caller one of those memos. Who may use which name is in
 [SECURITY_MODEL.md](SECURITY_MODEL.md#erasing-under-a-source-policy).

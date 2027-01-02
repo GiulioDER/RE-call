@@ -507,8 +507,8 @@ Erase a memo and what it told the fact ledger, or withdraw it so it can be given
 
 - **Kind:** command-and-tool, the example to copy for this kind
 - **Entry points:** `recall forget`, `recall withdraw`, `recall_forget`, `recall_withdraw`
-- **Files:** `recall/fact_redaction.py`, `recall/fact_retraction.py`, `recall/cli_commands/erasure.py`, `recall_mcp/server_memory_admin.py#async def recall_forget`
-- **Tests:** `tests/test_forget*.py`, `tests/test_erasure*.py`, `tests/test_withdraw*.py`
+- **Files:** `recall/exact_erasure.py`, `recall/fact_redaction.py`, `recall/fact_retraction.py`, `recall/cli_commands/erasure.py`, `recall_mcp/server_memory_admin.py#async def recall_forget`
+- **Tests:** `tests/test_exact_address_erasure.py`, `tests/test_forget*.py`, `tests/test_erasure*.py`, `tests/test_withdraw*.py`
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/forget.md`](../docs/verify/forget.md)
 - **Change also:** the command-and-tool recipe, and `docs/verify/forget.md`
@@ -584,7 +584,7 @@ One fact per memo, remembered and forgotten by memo id, for an assistant on a li
 
 - **Kind:** tool
 - **Entry points:** `recall_remember`, `recall_forget_memo`
-- **Files:** `recall_mcp/assistant.py`, `recall_mcp/server_assistant.py`, `recall/lite/assistant_memos.py`
+- **Files:** `recall_mcp/assistant.py`, `recall_mcp/server_assistant.py`, `recall/lite/assistant_memos.py`, `recall/memo_journal_records.py`
 - **Tests:** `tests/test_assistant*.py`, `tests/test_release_root_supersession.py`
 - **Docs:** `docs/LITE.md`
 - **Verify:** [`docs/verify/assistant.md`](../docs/verify/assistant.md)

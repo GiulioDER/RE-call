@@ -48,7 +48,7 @@ import pytest
 from recall.lite import LiteStore
 from recall.lite.assistant_memos import MemoFolder
 from recall.types import Chunk
-from recall.memory_lifecycle import forget_memory
+from recall.memory_lifecycle import ErasureRequestInvalid, forget_memory
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
 from tests.test_assistant_surface import _serve_both, envs  # noqa: F401  # envs: fixture
 from tests.test_lite_calibration import ContentWordEmbedder
@@ -170,7 +170,7 @@ def test_p5_forget_refuses_a_memo_served_under_a_third_name(serving) -> None:  #
     refused = ""
     try:
         memos.forget(store, ContentWordEmbedder(), written["memo_id"])
-    except RuntimeError as exc:
+    except ErasureRequestInvalid as exc:
         refused = str(exc)
     assert path.exists() and "incomplete" in refused, (
         f"forget deleted the file of a memo still served under a third name (refusal: {refused!r})")

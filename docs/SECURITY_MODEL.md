@@ -34,6 +34,8 @@ also refuses before inventory metadata is read.
   the memo must be allowed.
 - **By file name:** the name given and every name that decides the memo must be allowed. A rule that denies only the
   path does not stop it.
+- **A memo of the assistant's folder:** with `RECALL_ASSISTANT_MEMOS` set, the MCP erasure tools read a short name of
+  such a memo as its full address, so the rules for a full path apply.
 - **All or nothing:** one denied name refuses the whole call before anything is deleted, in the preview without
   `--yes` too.
 - **What to write in the policy:** write rules on root-relative file names, and deny a memo's names as well as its
@@ -92,7 +94,10 @@ withdraws a stored memo that has it.
 
 **What a refusal shows.** It shows a denied name only if the caller typed it, or typed the memo's path or another of
 its present names. The refusal of a shared name lists the full paths only to a caller who may erase each by its path.
-Any other refusal gives only what the caller typed. Two things still show: that an allowed name cannot be used alone,
+For a file-only assistant memo, the refusal can show its root-relative name if the policy allows that name and has no
+rule for its full addresses. Each listed stored address still requires its own authorization.
+Any other refusal gives only what the caller typed; for a memo of the assistant folder it can also say that
+another stored memory holds it. Two things still show: that an allowed name cannot be used alone,
 and that a memo is or was stored at a path a rule allows.
 
 **Known limits**:

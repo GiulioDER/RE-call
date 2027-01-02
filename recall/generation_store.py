@@ -495,11 +495,13 @@ class GenerationStore(GenerationReader):
     def delete_sources(
         self, sources: list[str], *, withdraw: bool = False, erase: bool = True,
         erased_texts: list[tuple[str, dict[str, Any]]] | None = None,
+        committed_sources: set[str] | None = None,
     ) -> int:
         """Erase `sources` through `GenerationManager.forget`, which tombstones each one and
         writes its `SupersessionRecord` (`withdraw`: a withdrawal rather than a forget).
 
         `erased_texts` receives the committed deleted rows for operation-local cleanup.
+        `committed_sources` receives addresses whose transactions removed at least one row.
         """
         from recall.generation_repository import GenerationRepository
 
@@ -508,12 +510,15 @@ class GenerationStore(GenerationReader):
             self._tenant,
             actor="generation-store-forget",
         )
-        return sum(
-            manager.forget(
+        chunks_removed = 0
+        for source in sources:
+            removed = manager.forget(
                 source, legacy_table=self._migration_target, withdraw=withdraw, erased_texts=erased_texts,
             ).chunks_removed
-            for source in sources
-        )
+            chunks_removed += removed
+            if committed_sources is not None and removed:
+                committed_sources.add(source)
+        return chunks_removed
 
     def touch_files(self, files: list[str]) -> int:
         raise ImmutableGenerationError("immutable generations cannot be touched")

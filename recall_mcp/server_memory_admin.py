@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from functools import partial
 from pathlib import PurePath
+from typing import Any
 
+import anyio
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
@@ -34,6 +35,8 @@ from recall.supersession_hold import HeldSupersession, SupersessionNotHeld
 from recall_mcp.assistant import WITHDRAW_DESCRIPTION, AssistantMemos, memo_ref
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE
 from recall.memory_lifecycle import (
+    _erasure_targets,
+    _preflight_erasure,
     defer_lite_erasure_upkeep,
     ErasureLockBusy,
     ErasurePreflightRefused,
@@ -55,6 +58,7 @@ from recall_mcp.server_common import (
     _mutation_fingerprint,
     _quoted,
     _release_mutation_reservation,
+    _release_without_receipt,
     _runtime_settings_for,
     shows_form,
 )
@@ -111,6 +115,7 @@ async def _erasure_shadow(
 def _merged_erasure(
     parts: list[ForgetResult | WithdrawResult],
     done: list[str],
+    missing: list[str],
     plain: ForgetResult | WithdrawResult | None,
     operation: str,
 ) -> str:
@@ -124,13 +129,25 @@ def _merged_erasure(
     facts = "facts_retracted" if operation == "recall_forget" else "facts_withdrawn"
     values = {
         removed: done + (getattr(plain, removed) if plain is not None else []),
-        "sources_not_found": plain.sources_not_found if plain is not None else [],
+        "sources_not_found": missing + (plain.sources_not_found if plain is not None else []),
         "message": " ".join(part.message for part in parts),
         **{field: total(field) for field in (
             "chunks_removed", "outbox_events_scrubbed", "staged_files_removed", facts, "facts_redacted",
         )},
     }
     return parts[0].model_copy(update=values).model_dump_json(indent=2)
+
+
+_PARTIAL_ERASURE = "An earlier part completed before this refusal. Check the requested sources before retrying."
+
+
+def _erasure_reconciliation(operation: str, fingerprint: str, message: str) -> str:
+    return json.dumps({
+        "status": "reconciliation_required",
+        "operation": operation,
+        "request_fingerprint": fingerprint,
+        "message": message,
+    }, sort_keys=True)
 
 
 def _keyed_lite_erasure(
@@ -164,12 +181,9 @@ def _keyed_lite_erasure(
         try:
             check_result_size(result)
         except ValueError:
-            result = json.dumps({
-                "status": "reconciliation_required",
-                "operation": operation,
-                "request_fingerprint": fingerprint,
-                "message": "the erasure result exceeds the replay limit; inspect the requested sources",
-            }, sort_keys=True)
+            result = _erasure_reconciliation(
+                operation, fingerprint, "the erasure result exceeds the replay limit; inspect the requested sources",
+            )
         lite_store.record_operation_receipt(
             key,
             result,
@@ -185,11 +199,21 @@ def _keyed_lite_erasure(
         return result, True
 
 
-def _folder_memos(assistant: AssistantMemos | None, sources: list[str]) -> dict[str, str]:
-    """The requested sources that name a memo of the assistant folder, with that memo."""
+def _folder_memos(
+    assistant: AssistantMemos | None, sources: list[str], store: PgVectorStore, shadow: PgVectorStore | None,
+    **access: Any,
+) -> dict[str, str]:
+    """The requested sources that name a memo of the assistant folder, with that memo, once every requested source
+    is one the erasure may take (`AssistantMemos.check_memo_name`)."""
     if assistant is None:
         return {}
-    return {source: memo for source in sources if (memo := assistant.folder_memo(source)) is not None}
+    _preflight_erasure(store, sources, shadow, None, None, verb="deletion")
+    memos = {source: memo for source in sources if (memo := assistant.folder_memo(source)) is not None}
+    for source, memo in memos.items():
+        assistant.check_memo_name(store, source, memo, shadow, **access)
+    if memos and (rest := [source for source in sources if source not in memos]):
+        _erasure_targets(store, rest, shadow, verb="deletion", **access)
+    return memos
 
 
 async def _erase(
@@ -229,7 +253,9 @@ async def _erase(
         raise
     policy = state.get("source_security_policy")
 
-    def erase_sources(names: list[str]) -> ForgetResult | WithdrawResult:
+    counted_outbox_operations: set[str] = set()
+
+    def erase_sources(names: list[str], exact: bool = False) -> ForgetResult | WithdrawResult:
         return eraser(
             store,
             names,
@@ -239,39 +265,73 @@ async def _erase(
             security_context=security_context,
             # An authenticated server (a store registry) keeps host paths in its log.
             name_rescue_roots=registry is None,
+            counted_outbox_operations=counted_outbox_operations,
+            exact=exact,
         )
 
-    folder_memos = partial(_folder_memos, assistant, sources)
+    preparation_failed = False
+    part_completed = False
+
+    def folder_memos() -> dict[str, str]:
+        nonlocal preparation_failed
+        try:
+            return _folder_memos(
+                assistant, sources, store, shadow, withdraw=operation == "recall_withdraw",
+                security_policy=policy, security_context=security_context,
+            )
+        except Exception:  # noqa: BLE001  # BROAD-CATCH: cleanup-only; mark an unused reservation
+            preparation_failed = True
+            raise
 
     def erase_request(memos: dict[str, str]) -> str:
+        nonlocal part_completed
         if not memos or assistant is None:
             return erase_sources(sources).model_dump_json(indent=2)
 
         # Folder memos must lose their files too. Keep the requested names in the response.
         rest = [source for source in sources if source not in memos]
-        done = []
+        done: list[str] = []
+        missing: list[str] = []
         parts = []
         erase_memo = assistant.forget_result if operation == "recall_forget" else assistant.withdraw
-        for source, memo in memos.items():
+        for memo in dict.fromkeys(memos.values()):
             result = erase_memo(
                 store,
                 memo,
                 security_policy=policy,
                 security_context=security_context,
+                shadow_store=shadow,
+                control_plane=control,
+                name_rescue_roots=registry is None,
+                counted_outbox_operations=counted_outbox_operations,
             )
-            if result is None:
-                rest.append(str(assistant.path_of(memo)))
-            else:
-                done.append(source)
-                parts.append(result)
+            if result is None:  # it has no file
+                path = assistant.folder / f"{memo}.md"
+                result = erase_sources(sorted(assistant._stored_sources(store, path, shadow)[0]), exact=True)
+                missing += result.sources_not_found
+            part_completed = True
+            # Every spelling of one memo was asked for by the same erasure.
+            done += [] if result.sources_not_found else [name for name in memos if memos[name] == memo]
+            parts.append(result)
 
-        plain = erase_sources(rest) if rest or not parts else None
-        if not parts:
-            assert plain is not None
-            return plain.model_dump_json(indent=2)
+        plain = erase_sources(rest) if rest else None
         if plain is not None:
             parts.append(plain)
-        return _merged_erasure(parts, done, plain, operation)
+        return _merged_erasure(parts, done, missing, plain, operation)
+
+    def erase_for_lite_receipt(memos: dict[str, str]) -> str:
+        try:
+            return erase_request(memos)
+        except (ErasurePreflightRefused, LiteWriterBusy):
+            if not part_completed:
+                raise
+            return _erasure_reconciliation(operation, fingerprint, _PARTIAL_ERASURE)
+
+    def erase_prepared_request() -> str:
+        if assistant is None:
+            return erase_request({})
+        with write_session(store, "forget"):
+            return erase_request(folder_memos())
 
     try:
         with METRICS.timer("recall_tool_latency_ms", tool=tool):
@@ -286,15 +346,18 @@ async def _erase(
                     sources=sources,
                     arguments=arguments,
                     folder_memos=folder_memos,
-                    erase_request=erase_request,
+                    erase_request=erase_for_lite_receipt,
                 ))
                 if erased and _rows_erased(payload):
                     # The receipt is stored and the lane released: the upkeep, which can wait
                     # on the provider, holds neither (#1617).
                     defer_lite_erasure_upkeep(store, state.get("embedder"))
                 return payload
-            payload = await _to_thread(lambda: erase_request(folder_memos()))
+            payload = await _to_thread(erase_prepared_request)
     except (ErasurePreflightRefused, LiteWriterBusy) as refused:
+        if part_completed:
+            raise ToolError(json.dumps({"error": "erasure_incomplete", "message": _PARTIAL_ERASURE},
+                                       sort_keys=True)) from refused
         # Refused before the first write (a malformed, ambiguous or unauthorized request, or
         # the lite store's write lane or the tenant's erasure lock busy), so nothing was deleted
         # and a retry may run.
@@ -303,6 +366,11 @@ async def _erase(
             raise ToolError(json.dumps({
                 "error": "erasure_lock_busy", "message": f"{refused}; nothing was deleted, so try again",
             }, sort_keys=True)) from refused
+        raise
+    except Exception:  # BROAD-CATCH: cleanup-only; preserve the original erasure error
+        if preparation_failed and idempotency_key:
+            with anyio.CancelScope(shield=True):
+                await _release_without_receipt(state, store.tenant, idempotency_key)
         raise
     await deps.record_mutation_result(
         state,
@@ -364,6 +432,11 @@ def _register_recall_forget(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         itself did not retract, unless RE-call 0.19.2 or older collected it, which left no record.
         Whatever a forgotten memory superseded stays retired; for a memory that was a mistake,
         and should give back what it replaced, use `recall_withdraw` instead.
+
+        With the assistant surface, a memo can be absent from both `sources_removed`
+        and `sources_not_found` when its file or remaining facts are erased after its
+        indexed rows are gone. Check `message`, `facts_retracted`, and `facts_redacted`
+        for the cleanup outcome.
 
         Args:
             sources: one or more source values to forget, exactly as they appear in
