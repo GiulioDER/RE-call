@@ -15,8 +15,8 @@ from recall.observability import get_logger
 _LOG = get_logger("desktop.uploads")
 
 
-def _location(source: str) -> str:
-    """Where a source is, as one comparable string, a local path's `.` and `..` segments folded.
+def _location(source: str, *, resolve: bool = True) -> str:
+    """Where a source is, as one comparable string, with local path segments folded by default.
 
     A `file://` URI becomes the local path it names through `recall.object_access.local_path_for`, the
     one decoder for that question. It keeps a Windows drive letter (`file:///C:/x` is `C:/x`;
@@ -28,13 +28,16 @@ def _location(source: str) -> str:
     (review of PR 935, 2026-10-18; review of PR 946, 2026-10-19).
     """
     if "://" not in source:
-        return _fold(Path(source).as_posix())
+        path = Path(source).as_posix()
+        return _fold(path) if resolve else path
     parts = urlsplit(source)
     if parts.scheme == "file":
         from recall.object_access import ObjectNotAllowed, local_path_for
 
         try:
-            return _fold(local_path_for(source).as_posix())
+            if resolve:
+                return _fold(local_path_for(source).as_posix())
+            return local_path_for(source, resolve=False).as_posix()
         except ObjectNotAllowed:
             return source
     return f"{parts.scheme}://{parts.netloc}{unquote(parts.path)}"
@@ -60,10 +63,14 @@ def _runs_through_uploads(parts: Sequence[str], tenant: str) -> bool:
     )
 
 
-def source_location(source: str) -> str:
+def source_location(source: str, *, resolve: bool = True) -> str:
     """`source` as one comparable local path or URI (`_location`): a `file://` URI decoded, so
-    `my%20notes.md` reads `my notes.md` and ends in the file name a chunk records."""
-    return _location(source)
+    `my%20notes.md` reads `my notes.md` and ends in the file name a chunk records.
+
+    Pass `resolve=False` to check a local path's spelling without filesystem access.
+    Parent segments are preserved so the caller can check them before following links.
+    """
+    return _location(source, resolve=resolve)
 
 
 def in_upload_staging(source: str, tenant: str) -> bool:

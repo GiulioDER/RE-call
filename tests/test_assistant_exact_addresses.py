@@ -35,8 +35,9 @@ from typing import Any
 
 import pytest
 
-from recall import memory_lifecycle
+from recall import memory_lifecycle, object_access
 from recall.chunk_records import PRUNE_SOURCE_CHUNKS
+from recall_mcp.assistant import AssistantMemos
 from tests.conftest import TEST_DSN
 from tests.lite_cli_support import run_cli
 from tests.test_assistant_erasure_names import TOOLS, _policy, _tool
@@ -288,6 +289,64 @@ def test_a_memory_whose_address_is_written_otherwise_is_left(memory: Memory, lea
     assert memory.stored(other) == [True], f"another memory was erased for the memo: {refusal}"
     assert refusal.startswith("RAISED ErasureRequestInvalid"), refusal
     assert (memory.stored(memory.source), memory.path.exists()) == ([True], True), refusal
+
+
+@kinds("lite")
+@pytest.mark.parametrize("inside", [False, True], ids=["outside-root", "inside-root"])
+def test_assistant_checks_lexical_source_root_before_filesystem_access(
+    memory: Memory, monkeypatch: pytest.MonkeyPatch, inside: bool,
+) -> None:
+    """red_proofs.toml#assistant-erasure-source-uri-resolves-before-root-check"""
+    base = memory.root if inside else memory.root.parent
+    candidate = base / "other %20 memo.md"
+    candidate.write_text(WALNUT, encoding="utf-8")
+    uri = candidate.as_uri()
+    memory.place(uri, file=memory.path.name)
+    assistant = AssistantMemos(memory.path.parent, index_root=memory.root)
+    decode, exists = object_access.local_path_for, os.path.exists
+    events: list[tuple[str, bool]] = []
+
+    def decode_lexically(value: str, *, resolve: bool = True) -> Path:
+        if value == uri:
+            events.append(("decode", resolve))
+        return decode(value, resolve=False)
+
+    def observe_exists(path: Any) -> bool:
+        if path == candidate:
+            events.append(("exists", True))
+        return exists(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(object_access, "local_path_for", decode_lexically)
+        patch.setattr(os.path, "exists", observe_exists)
+        _, _, other_sources = assistant._stored_sources(memory.store, memory.path)
+
+    assert (uri in other_sources) == (not inside)
+    assert events == [("decode", False)] + ([("exists", True)] if inside else [])
+
+
+@kinds("lite")
+def test_assistant_keeps_a_source_with_a_resolved_target_outside_the_root(
+    memory: Memory, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#assistant-erasure-resolved-source-outside-root-is-ignored"""
+    candidate = memory.root / "other memo.md"
+    candidate.write_text(WALNUT, encoding="utf-8")
+    target = memory.root.parent / "other local memo.md"
+    target.write_text(WALNUT, encoding="utf-8")
+    uri = candidate.as_uri()
+    memory.place(uri, file=memory.path.name)
+    assistant = AssistantMemos(memory.path.parent, index_root=memory.root)
+    resolve = Path.resolve
+
+    def follow_test_link(path: Path, strict: bool = False) -> Path:
+        return target if path == candidate else resolve(path, strict=strict)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "resolve", follow_test_link)
+        _, _, other_sources = assistant._stored_sources(memory.store, memory.path)
+
+    assert uri in other_sources
 
 
 @ALL
