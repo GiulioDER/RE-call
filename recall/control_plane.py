@@ -501,22 +501,32 @@ class ControlPlane:
             yield conn
 
     @contextmanager
-    def erasure_session(self, tenant: str) -> Iterator[Callable[[list[str]], int]]:
-        """Hold outbox exclusion across source resolution, deletion and scrubbing."""
+    def erasure_session(
+        self, tenant: str, *, counted_operations: set[str] | None = None
+    ) -> Iterator[Callable[[list[str]], int]]:
+        """Hold outbox exclusion across erasure and count new scrubs against the optional request set."""
         with self._outbox_session(tenant) as conn:
             def scrub(sources: list[str]) -> int:
-                return self._scrub_locked(conn, tenant, set(sources)) if sources else 0
+                if not sources:
+                    return 0
+                changed_operations = self._scrub_locked(conn, tenant, set(sources))
+                if counted_operations is None:
+                    return len(changed_operations)
+                newly_counted = len(changed_operations - counted_operations)
+                counted_operations.update(changed_operations)
+                return newly_counted
 
             yield scrub
 
     def _scrub_locked(
         self, conn: "psycopg.Connection", tenant: str, erased: set[str]
-    ) -> int:
-        changed = 0
+    ) -> set[str]:
+        """Return the operation IDs changed by the committed scrub."""
+        changed_operations: set[str] = set()
         # Generation-tenant forget also runs on installations without an enterprise outbox.
         outbox = conn.execute("SELECT to_regclass('recall_migration_events')").fetchone()
         if outbox is None or outbox[0] is None:
-            return 0
+            return changed_operations
         with conn.transaction():
             self._set_tenant(conn, tenant)
             # Filtered SERVER SIDE. The payload of one event carries every chunk's text AND its
@@ -583,7 +593,7 @@ class ControlPlane:
                         "WHERE tenant_id = %s AND operation_id = %s",
                         (tenant, operation_id),
                     )
-                    changed += 1
+                    changed_operations.add(operation_id)
                     continue
                 scrubbed["sources"] = remaining
                 surviving = scrubbed.get("active_chunks")
@@ -603,8 +613,8 @@ class ControlPlane:
                         "WHERE tenant_id = %s AND operation_id = %s",
                         (json.dumps(scrubbed), tenant, operation_id),
                     )
-                changed += 1
-        return changed
+                changed_operations.add(operation_id)
+        return changed_operations
 
     def route(self, tenant: str) -> TenantRoute | None:
         with self._connect() as conn:

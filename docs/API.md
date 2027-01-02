@@ -1346,6 +1346,10 @@ These hold for `recall_forget` and `recall_withdraw` with `RECALL_ASSISTANT_MEMO
 `recall_forget_memo` too, except those on several memos and on a path through a linked folder: it takes one
 memo, by its id.
 
+- **Pending migration events.** `recall_forget` and `recall_withdraw` count each changed event once
+  per call in `outbox_events_scrubbed`, even when it held several requested memos. If any outbox
+  scrub fails, the count is `-1`. Repeat the call before the next migration replay. Use a new
+  `idempotency_key` if you supplied one originally. The same key returns the stored failure receipt.
 - **Several memos in one withdrawal.** Memos of the folder are withdrawn one after the other, in the order
   given. When two of them state the same value and one of them replaced a different value, that different
   value may not come back, though the call reports success. Check `recall_current_facts`; if a value is

@@ -34,7 +34,7 @@ class ForgetResult(BaseModel):
     message: str = Field(description="Human-readable summary of what was forgotten.")
     outbox_events_scrubbed: int = Field(
         default=0,
-        description="Pending migration-outbox records whose payload was scrubbed of these "
+        description="Number of distinct pending migration-outbox records scrubbed of these "
         "sources. -1 means the chunk deletion succeeded but the scrub FAILED and must be "
         "re-run before the next replay. On an irreversible path the receipt has to name "
         "every store that was swept, so that 'not consulted' cannot read as 'clean'.",
@@ -81,7 +81,7 @@ class WithdrawResult(BaseModel):
     message: str = Field(description="Human-readable summary of what was withdrawn.")
     outbox_events_scrubbed: int = Field(
         default=0,
-        description="As recall_forget's: pending migration-outbox records scrubbed of these "
+        description="As recall_forget's: distinct pending migration-outbox records scrubbed of these "
         "sources; -1 means the scrub FAILED and must be re-run before the next replay.",
     )
     staged_files_removed: int = Field(

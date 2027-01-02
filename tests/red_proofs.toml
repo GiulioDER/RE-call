@@ -22243,6 +22243,38 @@ tests = ["tests/test_evidence_textual_compact.py::test_compact_search_without_ci
 recorded = "2026-12-04"
 
 [[proof]]
+id = "mcp-erasure-counts-each-migration-event-once"
+label = "the receipt counts a pending migration event again for each memo removed from it"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.erasure_session"
+find = "                newly_counted = len(changed_operations - counted_operations)\n"
+replace = "                newly_counted = len(changed_operations)\n"
+tests = [
+    "tests/test_enterprise_integration.py::test_an_erasure_receipt_counts_each_migration_event_once[2-1-recall_forget]",
+    "tests/test_enterprise_integration.py::test_an_erasure_receipt_counts_each_migration_event_once[2-1-recall_withdraw]",
+    "tests/test_enterprise_integration.py::test_an_erasure_receipt_counts_each_migration_event_once[3-1-recall_forget]",
+    "tests/test_enterprise_integration.py::test_an_erasure_receipt_counts_each_migration_event_once[3-1-recall_withdraw]",
+    "tests/test_enterprise_integration.py::test_an_erasure_receipt_counts_each_migration_event_once[3-2-recall_forget]",
+    "tests/test_enterprise_integration.py::test_an_erasure_receipt_counts_each_migration_event_once[3-2-recall_withdraw]",
+]
+db = true
+recorded = "2027-01-02"
+
+[[proof]]
+id = "mcp-erasure-scrub-failure-count"
+label = "the receipt sums a failed scrub with a successful scrub"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_merged_erasure"
+find = "        return -1 if -1 in values else sum(values)\n"
+replace = "        return sum(values)\n"
+tests = [
+    "tests/test_enterprise_integration.py::test_an_erasure_receipt_reports_a_failed_scrub_after_a_successful_one[recall_forget]",
+    "tests/test_enterprise_integration.py::test_an_erasure_receipt_reports_a_failed_scrub_after_a_successful_one[recall_withdraw]",
+]
+db = true
+recorded = "2027-01-02"
+
+[[proof]]
 id = "mcp-erasure-upkeep-under-the-receipt-lane"
 label = "the keyed MCP erasure runs its upkeep under the write lane, before its receipt, so it waits on the provider"
 target = "recall_mcp/server_memory_admin.py"
