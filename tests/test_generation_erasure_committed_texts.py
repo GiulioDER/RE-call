@@ -59,6 +59,53 @@ def test_forget_purges_text_committed_after_its_initial_read(tmp_path, monkeypat
     assert late in rescue_texts, "the rescue cleanup omitted the actual removed text"
 
 
+@pytest.mark.parametrize("withdraw", [False, True], ids=["forget", "withdraw"])
+@pytest.mark.parametrize("committed", [False, True], ids=["manifest-only", "committed-rows"])
+def test_exact_receipt_reports_generation_rows_deleted_at_commit(
+    monkeypatch: pytest.MonkeyPatch, withdraw: bool, committed: bool,
+) -> None:
+    """red_proofs.toml#exact-erasure-receipt-ignores-committed-generation-rows
+
+    red_proofs.toml#exact-erasure-receipt-overcounts-committed-generation-sources
+    """
+    store = object.__new__(GenerationStore)
+    store._tenant, store._dsn, store._migration_target = "synthetic", "postgresql://unused", "fixture_legacy"
+    scheduled = ["file:///notes/z.md", "file:///notes/a.md", "file:///notes/empty.md"]
+    removed = scheduled[:2] if committed else []
+    attempted = []
+    monkeypatch.setattr(store, "sources_for_identifiers", lambda names: {s: [s] for s in names if s in scheduled})
+    monkeypatch.setattr(store, "names_once_recorded", lambda _: {})
+    monkeypatch.setattr(store, "erasure_subjects", lambda *args, **kwargs: {})
+    monkeypatch.setattr(store, "pruned_sources_for_erasure", lambda _: {})
+    monkeypatch.setattr(store, "recorded_sources_for_identifiers", lambda _: {})
+    monkeypatch.setattr(store, "_erasure_subject_rows", lambda _: [])
+    monkeypatch.setattr(store, "texts_for_sources", lambda _: [])
+    monkeypatch.setattr(store, "erase_atomic_rescue", lambda *args: (0, 0, []))
+    monkeypatch.setattr("recall.generation_rescue_store.forget_roots", lambda *args, **kwargs: ([], [], False))
+    monkeypatch.setattr(lifecycle, "_forget_retractions", lambda *args: None)
+    monkeypatch.setattr(lifecycle, "_erasure_lock", lambda _: nullcontext())
+    monkeypatch.setattr(lifecycle, "_erase_embedding_cache", lambda *args: (0, 0))
+    monkeypatch.setattr(lifecycle, "_erase_compiled_graph", lambda *args: (0, []))
+    monkeypatch.setattr(lifecycle, "_remove_staged_uploads", lambda *args: 0)
+
+    def forget(_manager, uri, **kwargs):
+        attempted.append(uri)
+        return ErasureResult(uri, ("generation",), int(uri in removed), "event")
+
+    monkeypatch.setattr(GenerationRepository, "forget", forget)
+    erase = lifecycle.withdraw_memory if withdraw else lifecycle.forget_memory
+    receipt = erase(store, [*scheduled, "file:///notes/unlisted.md"], exact=True, erase_memo_requests=False).model_dump()
+    listed = receipt["sources_withdrawn" if withdraw else "sources_removed"]
+
+    assert attempted == sorted(scheduled)
+    assert receipt["chunks_removed"] == len(removed)
+    assert listed == removed
+    assert receipt["sources_not_found"] == ([] if committed else scheduled[:1])
+    if committed:
+        did = "Withdrew" if withdraw else "Forgot"
+        assert receipt["message"].startswith(f"{did} 2 chunk(s) from 2 source(s).")
+
+
 @pytest.mark.parametrize("commit_fails", [False, True])
 def test_manager_exposes_deleted_text_only_after_commit(monkeypatch, commit_fails):
     """Actual manager and legacy DELETE decoders collect rows only after successful commit.

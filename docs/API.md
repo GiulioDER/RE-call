@@ -1364,6 +1364,9 @@ through erasure.
   missing, withdraw all the memos of that call again, in the same order, with a new `idempotency_key` if you
   send one. The answer can say that they were not found, and the value comes back all the same.
   `facts_withdrawn` can count a fact once per memo that stated it.
+- **Receipt lists on a generation store.** In `recall_forget` and `recall_withdraw`, an exact erasure
+  counts an address as found when its committed deletion removes indexed rows. A manifest entry on its
+  own can still be marked to prevent future indexing and reported as not found.
 - **Request hashes on a generation store.** For a memo stored under its `file://` address, the folder's request
   journal keeps the hashes of the request that wrote it when its file was deleted by hand before the call, and
   when the memo is erased by that address, as in a terminal. The answer does not say so. To have them removed, erase the memo with one of these
