@@ -531,7 +531,7 @@ label = "a rejected response still queues its question and evidence"
 target = "recall_mcp/server_search.py"
 symbol = "_run_retrieval_tool"
 find = "        if locale is None:\n            response = _serving_json(result)\n"
-replace = """\
+replace = """
         env = _runtime_env_for(state)
         if image is None and env.get(CAPTURE_FILE) and retrieval_plan.selected_tenants == (store.tenant,):
             capture_answerability_shadow(
