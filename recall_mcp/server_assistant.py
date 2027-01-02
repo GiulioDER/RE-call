@@ -33,6 +33,7 @@ from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import _ToolDeps, _busy_refusal, _caller_may_read, _runtime_env_for
 from recall_mcp.server_facts import _read_current_facts
+from recall_mcp.server_memory_admin import _erasure_shadow
 
 
 class _HeldTools:
@@ -160,6 +161,9 @@ def _register_assistant_tools(mcp: ToolRegistrar, deps: _ToolDeps, held: _HeldTo
         state = _state(ctx)
         store = await _require(SCOPE_FORGET, ctx)
         refresh = _policy(state, store)
+        registry = state.get("stores")
+        security_context = _access_context(state, store, purpose="erasure")
+        shadow = await _erasure_shadow(state, store.tenant, registry, deps.current_tenant(state), None)
         try:
             with METRICS.timer("recall_tool_latency_ms", tool="forget_memo"):
                 result = await _to_thread(
@@ -169,8 +173,11 @@ def _register_assistant_tools(mcp: ToolRegistrar, deps: _ToolDeps, held: _HeldTo
                         memo_ref(memo_id) or "",
                         security_policy=refresh["security_policy"],
                         # The caller's context for the erasure, as `recall_forget` passes it.
-                        security_context=_access_context(state, store, purpose="erasure"),
+                        security_context=security_context,
                         refresh_context=refresh["security_context"],
+                        shadow_store=shadow,
+                        control_plane=registry.control_plane if registry is not None else None,
+                        name_rescue_roots=registry is None,
                     )
                 )
 

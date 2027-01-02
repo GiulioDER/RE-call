@@ -55,6 +55,7 @@ from recall.memory_lifecycle_results import unmatched_sources_summary
 from recall.application.models import ForgetResult, WithdrawResult
 
 if TYPE_CHECKING:
+    from recall.control_plane import ControlPlane
     from recall.embeddings import Embedder
     from recall.store import PgVectorStore
 
@@ -490,6 +491,9 @@ class AssistantMemos(MemoFolder):
         security_policy: Any = None,
         security_context: Any = None,
         refresh_context: Any = None,
+        shadow_store: PgVectorStore | None = None,
+        control_plane: ControlPlane | None = None,
+        name_rescue_roots: bool = True,
         **refresh_kwargs: Any,
     ) -> dict[str, Any]:
         """Forget one memo of the folder: its rows and facts first, then its file. {deleted: 0} for
@@ -514,12 +518,20 @@ class AssistantMemos(MemoFolder):
         erasure elsewhere (the embedding cache, the atomic rescue) was incomplete adds a
         `warning` saying what is left.
         """
-        access: dict[str, Any] = {"withdraw": False, "security_policy": security_policy, "security_context": security_context}
+        access: dict[str, Any] = {
+            "withdraw": False,
+            "security_policy": security_policy,
+            "security_context": security_context,
+            "shadow_store": shadow_store,
+        }
         with self._lane(store, "forget"):
             path = self.path_of(memo_id)
-            if path is not None and (path.exists() or self._stored_sources(store, path)[1]):
+            if path is not None and (path.exists() or self._stored_sources(store, path, shadow_store)[1]):
                 self.check_memo_name(store, memo_id, memo_id, **access)
-            result = self._erase_memo(store, memo_id, **access)
+            result = self._erase_memo(
+                store, memo_id, control_plane=control_plane,
+                name_rescue_roots=name_rescue_roots, **access,
+            )
             if result is not None and isinstance(store, LiteStore):
                 try:
                     self.refresh(
@@ -555,6 +567,10 @@ class AssistantMemos(MemoFolder):
         *,
         security_policy: Any = None,
         security_context: Any = None,
+        shadow_store: PgVectorStore | None = None,
+        control_plane: ControlPlane | None = None,
+        name_rescue_roots: bool = True,
+        counted_outbox_operations: set[str] | None = None,
     ) -> ForgetResult | None:
         """Forget one memo of the folder as `forget` does, its file included, answering in
         `recall_forget`'s form. None for an id that names no memo file here, which the caller
@@ -566,6 +582,8 @@ class AssistantMemos(MemoFolder):
         under the lane (#1617). The server's automatic refresh records the folder later."""
         result = self._erase_memo(
             store, memo_id, withdraw=False, security_policy=security_policy, security_context=security_context,
+            shadow_store=shadow_store, control_plane=control_plane, name_rescue_roots=name_rescue_roots,
+            counted_outbox_operations=counted_outbox_operations,
         )
         assert result is None or isinstance(result, ForgetResult)
         return result
@@ -577,6 +595,10 @@ class AssistantMemos(MemoFolder):
         *,
         security_policy: Any = None,
         security_context: Any = None,
+        shadow_store: PgVectorStore | None = None,
+        control_plane: ControlPlane | None = None,
+        name_rescue_roots: bool = True,
+        counted_outbox_operations: set[str] | None = None,
     ) -> WithdrawResult | None:
         """Withdraw one memo of the folder (`withdraw_memory`) as `forget` forgets one, its file
         included, so the next refresh does not index it again. None for an id that names no memo
@@ -584,6 +606,8 @@ class AssistantMemos(MemoFolder):
         for `forget_result`'s reason."""
         result = self._erase_memo(
             store, memo_id, withdraw=True, security_policy=security_policy, security_context=security_context,
+            shadow_store=shadow_store, control_plane=control_plane, name_rescue_roots=name_rescue_roots,
+            counted_outbox_operations=counted_outbox_operations,
         )
         assert result is None or isinstance(result, WithdrawResult)
         return result
@@ -596,6 +620,10 @@ class AssistantMemos(MemoFolder):
         withdraw: bool,
         security_policy: Any,
         security_context: Any,
+        shadow_store: PgVectorStore | None = None,
+        control_plane: ControlPlane | None = None,
+        name_rescue_roots: bool = True,
+        counted_outbox_operations: set[str] | None = None,
     ) -> ForgetResult | WithdrawResult | None:
         """The body `forget`, `forget_result` and `withdraw` share: the journal, the rows, the file."""
         from recall.memory_lifecycle import forget_memory, withdraw_memory
@@ -620,10 +648,15 @@ class AssistantMemos(MemoFolder):
                     security_context=security_context,
                     erase_memo_requests=False,  # cancelled above, and restored if this fails
                     exact=True,
+                    shadow_store=shadow_store,
+                    control_plane=control_plane,
+                    name_rescue_roots=name_rescue_roots,
+                    counted_outbox_operations=counted_outbox_operations,
                 )
                 facts = result.facts_withdrawn if isinstance(result, WithdrawResult) else result.facts_retracted
                 if (facts == -1 or result.facts_redacted == -1 or self._stored_sources(store, path)[1]
-                        or (result.sources_not_found and self._indexed_under_another_name(store, path))):
+                        or (shadow_store is not None and self._stored_sources(shadow_store, path)[1])
+                        or (result.sources_not_found and self._indexed_under_another_name(store, path, shadow_store))):
                     raise RuntimeError(f"{verb} of {memo_id} incomplete: {result.message}")
             except BaseException:
                 self.restore_requests(previous)
@@ -721,7 +754,7 @@ class AssistantMemos(MemoFolder):
             )
         except ErasureNotAuthorized as refused:
             raise _refused_as_named(name) from refused
-        if on_disk and targets.not_found and self._indexed_under_another_name(store, path):
+        if on_disk and targets.not_found and self._indexed_under_another_name(store, path, shadow_store):
             raise ErasureRequestInvalid(f"erasure of {name} incomplete: another stored memory holds it. Nothing was erased.")
 
     def _stored_sources(self, store: Any, path: Path, shadow: Any = None) -> tuple[set[str], set[str], set[str]]:
@@ -776,7 +809,9 @@ class AssistantMemos(MemoFolder):
         own_key = key(self.path_of(own)) if own is not None else None
         return any(claimant != own_key for claimant in graph.live_claimants(target_key))
 
-    def _indexed_under_another_name(self, store: LiteStore | PgVectorStore, path: Path) -> bool:
+    def _indexed_under_another_name(
+        self, store: LiteStore | PgVectorStore, path: Path, shadow_store: PgVectorStore | None = None,
+    ) -> bool:
         """Whether rows hold this memo under a name other than its path.
 
         Two ways: by its stored file name, the one `refresh` gives it (under the index root when
@@ -790,12 +825,13 @@ class AssistantMemos(MemoFolder):
         # Computes a memo key under the index root; no file is read.
         # ast-grep-ignore: containment-via-confined
         key = path.relative_to(self.index_root).as_posix() if path.is_relative_to(self.index_root) else path.name
-        if store.sources_for_identifiers([key]):
+        stores = (store,) if shadow_store is None else (store, shadow_store)
+        if any(current.sources_for_identifiers([key]) for current in stores):
             return True
         text = revision(path)
         return any(
             digest == text and PurePath(source.replace("\\", "/")).name == path.name
-            for source, digest in store.source_raw_hashes().items()
+            for current in stores for source, digest in current.source_raw_hashes().items()
         )
 
     # -- the compact view -------------------------------------------------------------------------

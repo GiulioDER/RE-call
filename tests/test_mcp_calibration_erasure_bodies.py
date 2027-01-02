@@ -26,10 +26,12 @@ import anyio
 import pytest
 from anyio.lowlevel import checkpoint
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from recall_mcp import server_calibration, server_memory_admin
 from recall.application.models import ForgetResult
 from recall.lite import LiteStore
+from recall.memory_lifecycle import ErasureLockBusy
 from recall_mcp.server_calibration import _register_calibration_tools
 from recall_mcp.server_common import _ToolDeps
 from recall_mcp.server_memory_admin import _erase
@@ -257,6 +259,57 @@ def test_only_an_erasure_preparation_failure_releases_the_key(phase: str) -> Non
     else:
         assistant.forget_result.assert_called_once()
         release.assert_not_awaited()
+
+
+@pytest.mark.parametrize("completed", [False, True], ids=["unused", "partly-erased"])
+@pytest.mark.parametrize("lite", [False, True], ids=["reserved", "lite"])
+def test_split_erasure_releases_the_key_only_before_a_part_completes(
+    completed: bool, lite: bool, tmp_path: Path,
+) -> None:
+    """red_proofs.toml#assistant-erasure-late-refusal-reconciliation"""
+    release = AsyncMock()
+    busy = ErasureLockBusy("temporary local lock contention")
+    first = ForgetResult(chunks_removed=1, sources_removed=["note-0001"], message="erased")
+    forget_memo = Mock(side_effect=[first, busy] if completed else [busy])
+    assistant = SimpleNamespace(
+        folder=Path("notes"),
+        path_of=Mock(return_value=Path("notes/note-0001.md")),
+        folder_memo=lambda source: source,
+        check_memo_name=Mock(),
+        forget_result=forget_memo,
+    )
+    deps = _erase_deps(
+        {"limiter": SimpleNamespace(release_idempotency_reservation=release)},
+        access_context=Mock(return_value=None), assistant=assistant,
+    )
+
+    def erase() -> str:
+        return asyncio.run(_erase(
+            deps, cast(Any, object()), ["note-0001", "note-0002"], "retry-key",
+            operation="recall_forget", tool="forget", eraser=Mock(),
+        ))
+
+    with (LiteStore(tmp_path / "memory.db", dim=2) if lite else nullcontext()) as store:
+        if store is not None:
+            cast(AsyncMock, deps.require_mutation).return_value = (store, None)
+
+        if lite and completed:
+            try:
+                response = erase()
+            except ToolError as error:
+                raise AssertionError("expected a stored reconciliation receipt") from error
+            assert json.loads(response)["status"] == "reconciliation_required"
+            assert erase() == response
+        else:
+            with pytest.raises(ToolError) as refused:
+                erase()
+            receipt = json.loads(str(refused.value))
+            assert receipt["error"] == ("erasure_incomplete" if completed else "erasure_lock_busy")
+            assert ("nothing was deleted" in receipt["message"]) is not completed
+
+    assert forget_memo.call_count == (2 if completed else 1)
+    assert release.await_count == (0 if completed else 1)
+    cast(AsyncMock, deps.record_mutation_result).assert_not_awaited()
 
 
 def test_cancelled_erasure_preparation_releases_the_key_and_keeps_the_error(

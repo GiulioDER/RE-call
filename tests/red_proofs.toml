@@ -1274,6 +1274,20 @@ tests = [
 recorded = "2026-12-31"
 
 [[proof]]
+id = "assistant-erasure-file-backed-outbox-cleanup"
+label = "file-backed assistant erasure leaves its pending migration event"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._erase_memo"
+find = "                    control_plane=control_plane,\n"
+replace = "                    control_plane=None,\n"
+tests = [
+    "tests/test_enterprise_integration.py::test_file_backed_memo_erasure_cleans_the_serving_route[recall_forget]",
+    "tests/test_enterprise_integration.py::test_file_backed_memo_erasure_cleans_the_serving_route[recall_withdraw]",
+    "tests/test_enterprise_integration.py::test_file_backed_memo_erasure_cleans_the_serving_route[recall_forget_memo]",
+]
+recorded = "2027-01-02"
+
+[[proof]]
 id = "assistant-erasure-file-name-alone-stops-the-full-path"
 label = "a memory that shares only the file name of a stored memo stops the memo's full path"
 target = "recall_mcp/assistant.py"
@@ -1357,6 +1371,19 @@ tests = [
     "tests/test_assistant_erasure_names.py::test_a_memory_filed_under_the_memos_name_is_not_erased_for_it[lite-memos-True-elsewhere-id-recall_withdraw-sources_withdrawn]",
 ]
 recorded = "2027-01-01"
+
+[[proof]]
+id = "assistant-erasure-late-refusal-reconciliation"
+label = "a late refusal after a completed part is treated as an unused key"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "            part_completed = True\n"
+replace = "            part_completed = False\n"
+tests = [
+    "tests/test_mcp_calibration_erasure_bodies.py::test_split_erasure_releases_the_key_only_before_a_part_completes[reserved-partly-erased]",
+    "tests/test_mcp_calibration_erasure_bodies.py::test_split_erasure_releases_the_key_only_before_a_part_completes[lite-partly-erased]",
+]
+recorded = "2027-01-02"
 
 [[proof]]
 id = "assistant-erasure-link-to-the-memos-file-passed-over"

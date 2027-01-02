@@ -138,6 +138,18 @@ def _merged_erasure(
     return parts[0].model_copy(update=values).model_dump_json(indent=2)
 
 
+_PARTIAL_ERASURE = "An earlier part completed before this refusal. Check the requested sources before retrying."
+
+
+def _erasure_reconciliation(operation: str, fingerprint: str, message: str) -> str:
+    return json.dumps({
+        "status": "reconciliation_required",
+        "operation": operation,
+        "request_fingerprint": fingerprint,
+        "message": message,
+    }, sort_keys=True)
+
+
 def _keyed_lite_erasure(
     lite_store: LiteStore,
     key: str,
@@ -169,12 +181,9 @@ def _keyed_lite_erasure(
         try:
             check_result_size(result)
         except ValueError:
-            result = json.dumps({
-                "status": "reconciliation_required",
-                "operation": operation,
-                "request_fingerprint": fingerprint,
-                "message": "the erasure result exceeds the replay limit; inspect the requested sources",
-            }, sort_keys=True)
+            result = _erasure_reconciliation(
+                operation, fingerprint, "the erasure result exceeds the replay limit; inspect the requested sources",
+            )
         lite_store.record_operation_receipt(
             key,
             result,
@@ -261,6 +270,7 @@ async def _erase(
         )
 
     preparation_failed = False
+    part_completed = False
 
     def folder_memos() -> dict[str, str]:
         nonlocal preparation_failed
@@ -274,6 +284,7 @@ async def _erase(
             raise
 
     def erase_request(memos: dict[str, str]) -> str:
+        nonlocal part_completed
         if not memos or assistant is None:
             return erase_sources(sources).model_dump_json(indent=2)
 
@@ -289,11 +300,16 @@ async def _erase(
                 memo,
                 security_policy=policy,
                 security_context=security_context,
+                shadow_store=shadow,
+                control_plane=control,
+                name_rescue_roots=registry is None,
+                counted_outbox_operations=counted_outbox_operations,
             )
             if result is None:  # it has no file
                 path = assistant.folder / f"{memo}.md"
                 result = erase_sources(sorted(assistant._stored_sources(store, path, shadow)[0]), exact=True)
                 missing += result.sources_not_found
+            part_completed = True
             # Every spelling of one memo was asked for by the same erasure.
             done += [] if result.sources_not_found else [name for name in memos if memos[name] == memo]
             parts.append(result)
@@ -302,6 +318,14 @@ async def _erase(
         if plain is not None:
             parts.append(plain)
         return _merged_erasure(parts, done, missing, plain, operation)
+
+    def erase_for_lite_receipt(memos: dict[str, str]) -> str:
+        try:
+            return erase_request(memos)
+        except (ErasurePreflightRefused, LiteWriterBusy):
+            if not part_completed:
+                raise
+            return _erasure_reconciliation(operation, fingerprint, _PARTIAL_ERASURE)
 
     def erase_prepared_request() -> str:
         if assistant is None:
@@ -322,7 +346,7 @@ async def _erase(
                     sources=sources,
                     arguments=arguments,
                     folder_memos=folder_memos,
-                    erase_request=erase_request,
+                    erase_request=erase_for_lite_receipt,
                 ))
                 if erased and _rows_erased(payload):
                     # The receipt is stored and the lane released: the upkeep, which can wait
@@ -331,6 +355,9 @@ async def _erase(
                 return payload
             payload = await _to_thread(erase_prepared_request)
     except (ErasurePreflightRefused, LiteWriterBusy) as refused:
+        if part_completed:
+            raise ToolError(json.dumps({"error": "erasure_incomplete", "message": _PARTIAL_ERASURE},
+                                       sort_keys=True)) from refused
         # Refused before the first write (a malformed, ambiguous or unauthorized request, or
         # the lite store's write lane or the tenant's erasure lock busy), so nothing was deleted
         # and a retry may run.

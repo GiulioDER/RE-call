@@ -860,7 +860,8 @@ def _erase_assistant_memos(
     try:
         state = {**_authenticated(), "stores": registry}
         caller = _Token([SCOPE_FORGET], tenant=enterprise.tenant)
-        return json.loads(_run(tool, state, monkeypatch, caller, sources=memos))
+        args = {"memo_id": memos[0]} if tool == "recall_forget_memo" else {"sources": memos}
+        return json.loads(_run(tool, state, monkeypatch, caller, **args))
     finally:
         registry.close()
 
@@ -894,6 +895,39 @@ def test_an_erasure_receipt_counts_each_migration_event_once(
     for event in pending:
         _assert_outbox_payload_sources(event.payload, [kept])
     assert receipt["outbox_events_scrubbed"] == event_count
+
+
+@pytest.mark.parametrize("tool", ["recall_forget", "recall_withdraw", "recall_forget_memo"])
+def test_file_backed_memo_erasure_cleans_the_serving_route(
+    enterprise: _Fixture, assistant_memo_folder: Path, monkeypatch: pytest.MonkeyPatch, tool: str,
+) -> None:
+    """red_proofs.toml#assistant-erasure-file-backed-outbox-cleanup"""
+    from recall_mcp.assistant import AssistantMemos
+
+    folder = AssistantMemos(assistant_memo_folder, index_root=assistant_memo_folder.parent)
+    first = folder.write("The meeting room is blue.")["memo_id"]
+    memos = [first] if tool == "recall_forget_memo" else [first, "note-0002"]
+    sources = [str(assistant_memo_folder / f"{memo}.md") for memo in memos]
+    embedder = HashingEmbedder(dim=DIM)
+    chunks, vectors = _chunks(sources, embedder)
+    with (
+        enterprise.store(enterprise.active_id, enterprise.active_table) as active,
+        enterprise.store(enterprise.shadow_id, enterprise.shadow_table) as shadow,
+    ):
+        active.upsert(chunks, vectors)
+        shadow.upsert(chunks, vectors)
+        _crash_shaped_event(enterprise, sources, embedder)
+        assert (active.count(), shadow.count()) == (len(memos), len(memos))
+
+        receipt = _erase_assistant_memos(enterprise, monkeypatch, tool, memos)
+
+        assert (active.count(), shadow.count()) == (0, 0), receipt
+        assert enterprise.control.pending_events(enterprise.tenant) == []
+        assert not (assistant_memo_folder / f"{first}.md").exists()
+        if tool == "recall_forget_memo":
+            assert receipt["deleted"] == 1
+        else:
+            assert receipt["outbox_events_scrubbed"] == 1
 
 
 @pytest.mark.parametrize("tool", ["recall_forget", "recall_withdraw"])

@@ -1402,9 +1402,9 @@ clean pending migration events and compiled graph artifacts.
   `recall forget`, except one with a line break or another character that has no visible form, or with both kinds
   of quotes. Such an address is written with an escape like `\n` and cannot be typed as shown: that text can be the
   address of another memory. Repeat a call that failed as incomplete, with a new `idempotency_key` if you sent
-  one. Each memo of a call waits for the erasure lock by itself, so when a call
-  that names several memos ends with `erasure_lock_busy`, the earlier ones can be gone, though the error says
-  that nothing was deleted: repeat that call too.
+  one. Each memo of a call waits for the erasure lock by itself. If a later part is refused after an earlier
+  part completed, `erasure_incomplete` leaves any reserved key in place for reconciliation. A keyed Lite
+  request stores a `reconciliation_required` receipt. Check the requested sources before retrying.
   `recall_inventory` does not prove that an erasure finished: it shows no fact values and no files, and on a
   generation store it lists the active generation only.
 - **An address that cannot be read.** On Python 3.11 and 3.12, when another memory of the same name is stored

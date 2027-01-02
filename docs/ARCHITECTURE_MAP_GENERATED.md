@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 598
-Cross package edges: 449
+Cross package edges: 450
 
 ## Highest fan in modules
 
@@ -38,12 +38,12 @@ Cross package edges: 449
 | 306 | `recall.wizard.projects` |
 | 305 | `recall.wizard.headless` |
 | 302 | `recall.cli_commands.doctor_cmd` |
+| 302 | `recall_mcp.server_assistant` |
 | 301 | `recall.doctor` |
 | 301 | `recall.wizard.headless_report` |
 | 301 | `recall.wizard.state` |
 | 300 | `recall.cli_commands.lite_cmd` |
 | 300 | `recall.wizard.headless_services` |
-| 300 | `recall_mcp.server_assistant` |
 | 300 | `recall_mcp.server_memory_admin` |
 | 299 | `recall_mcp.server_facts` |
 | 297 | `recall_mcp.server_common` |
@@ -74,12 +74,12 @@ Cross package edges: 449
 | 23 | `recall.application.provenance` |
 | 23 | `recall.application.reasoning_engine` |
 | 23 | `recall.generation_source_build` |
+| 23 | `recall_mcp.assistant` |
 | 23 | `recall_mcp.indexing` |
 | 23 | `recall_mcp.server_ingest` |
 | 22 | `recall` |
 | 22 | `recall.application.trusted_retrieval` |
 | 22 | `recall.cli_commands.provenance_cmd` |
-| 22 | `recall_mcp.assistant` |
 | 22 | `recall_mcp.server_memory_admin` |
 | 21 | `recall.fact_retraction` |
 | 21 | `recall.rewrite` |
@@ -171,6 +171,7 @@ They are observations, not automatic failures.
 | `recall_mcp.assistant` | `recall.backends` |
 | `recall_mcp.assistant` | `recall.calibration_v2` |
 | `recall_mcp.assistant` | `recall.confinement` |
+| `recall_mcp.assistant` | `recall.control_plane` |
 | `recall_mcp.assistant` | `recall.declared_keys` |
 | `recall_mcp.assistant` | `recall.embeddings` |
 | `recall_mcp.assistant` | `recall.errors` |
@@ -1118,7 +1119,7 @@ They are observations, not automatic failures.
 | `recall_interop.memory_benchmarks` | 7 | 197 |
 | `recall_mcp` | 0 | 0 |
 | `recall_mcp.access_log` | 1 | 1 |
-| `recall_mcp.assistant` | 22 | 265 |
+| `recall_mcp.assistant` | 23 | 265 |
 | `recall_mcp.auth` | 4 | 49 |
 | `recall_mcp.codex_server` | 2 | 361 |
 | `recall_mcp.compat` | 0 | 0 |
@@ -1138,7 +1139,7 @@ They are observations, not automatic failures.
 | `recall_mcp.related_api` | 10 | 156 |
 | `recall_mcp.rescue_builder` | 7 | 101 |
 | `recall_mcp.server` | 30 | 360 |
-| `recall_mcp.server_assistant` | 11 | 300 |
+| `recall_mcp.server_assistant` | 12 | 302 |
 | `recall_mcp.server_auth` | 5 | 209 |
 | `recall_mcp.server_calibration` | 6 | 312 |
 | `recall_mcp.server_caller_model` | 19 | 316 |
