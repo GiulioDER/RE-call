@@ -801,6 +801,11 @@ class _ErasureTargets:
     resolved: dict[str, list[str]]
     receipt_source_count: int | None = None
 
+    def cleanup_names(self, original_sources: list[str], *, has_source_policy: bool) -> list[str]:
+        """Use authorized request names for cleanup when a source policy applies."""
+        requested = self.requested if has_source_policy else original_sources
+        return sorted({*requested, *self.to_delete})
+
 
 def _erasure_targets(
     store: PgVectorStore,
@@ -1209,8 +1214,7 @@ def _forget_memory_unlocked(
     untraced_names = [
         name for name in targets.found if not erasure.untraced.isdisjoint(targets.resolved[name])
     ] if erasure is not None else []
-    requested = targets.requested if security_policy is not None else sources
-    names = sorted({*requested, *targets.to_delete})
+    names = targets.cleanup_names(sources, has_source_policy=security_policy is not None)
     outbox_events_scrubbed = _scrub_outbox(store, scrub_pending, names) if scrub_pending is not None else 0
     facts_retracted, facts_redacted = _erase_facts(store, erasure) if erasure is not None else (0, 0)
     staged_files_removed = _remove_staged_uploads(store, targets.to_delete)

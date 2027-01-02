@@ -15790,7 +15790,7 @@ id = "forget-sweeps-only-the-resolved-names"
 label = "the outbox and the compiled graph are swept by the resolved sources only, so a re-run by name finds nothing"
 target = "recall/memory_lifecycle.py"
 symbol = "_forget_memory_unlocked"
-find = "    names = sorted({*requested, *targets.to_delete})"
+find = "    names = targets.cleanup_names(sources, has_source_policy=security_policy is not None)"
 replace = "    names = sorted(targets.to_delete)"
 tests = ["tests/test_forget_erasure_steps.py::test_a_forget_that_finds_nothing_deletes_nothing_and_still_sweeps_by_name"]
 recorded = "2026-12-08"
