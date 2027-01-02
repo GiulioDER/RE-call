@@ -33,6 +33,15 @@ ROUTES = (
         ),
     ),
     (
+        ("recall/control_plane.py", "recall/exact_erasure.py", "recall/memory_lifecycle.py", "recall/security_policy.py",
+         "recall_mcp/assistant.py", "recall_mcp/server_assistant.py", "recall_mcp/server_memory_admin.py",
+         "tests/test_exact_address_erasure.py"),
+        (
+            "tests/test_exact_address_erasure.py::test_exact_erasure_sends_authorized_addresses_to_cleanup",
+            "tests/test_exact_address_erasure.py::test_exact_erasure_policy_refusal_leaves_data_unchanged",
+        ),
+    ),
+    (
         ("recall/settings.py", "recall/settings_*.py", "recall/config.py", ".env.example",
          "docs/ENVIRONMENT*.md", "scripts/generate_env_docs.py", "tests/test_settings.py",
          "tests/test_env_example_parity.py"),
