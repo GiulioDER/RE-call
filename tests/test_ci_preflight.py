@@ -47,6 +47,8 @@ def test_preflight_routes_removed_and_untracked_paths(tmp_path, capsys):
         "tests/test_assistant_erasure_names.py::test_only_a_caller_who_may_erase_the_stored_memory_is_told_its_address"
         in selected
     )
+    assert "tests/test_exact_address_erasure.py::test_exact_erasure_sends_authorized_addresses_to_cleanup" in selected
+    assert "tests/test_exact_address_erasure.py::test_exact_erasure_policy_refusal_leaves_data_unchanged" in selected
     assert not any("test_schema_migrations" in test for test in selected)
     assert len(selected) == len(set(selected))
 

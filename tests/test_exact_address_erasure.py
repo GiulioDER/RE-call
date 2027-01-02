@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock, call
 from uuid import uuid4
 
 import psycopg
@@ -308,6 +310,70 @@ def test_an_unknown_address_is_not_a_reason_to_refuse(memory: Memory, erase: Cal
     answer = _answer(_exact(erase, memory, **caller))
     assert answer == (1, [memory.source], []), "a caller the policy allows did not erase the memo"
     assert memory.stored(memory.source) == [False]
+
+
+def _cleanup_probe(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, Mock]:
+    cleanup = Mock()
+    cleanup.outbox.return_value = 0
+    cleanup.graph.return_value = (0, [])
+    control_plane = Mock()
+    control_plane.erasure_session.return_value = nullcontext(cleanup.outbox)
+    monkeypatch.setattr(memory_lifecycle, "_erase_compiled_graph", cleanup.graph)
+    return cleanup, control_plane
+
+
+@kinds("lite")
+@ERASERS
+def test_exact_erasure_sends_authorized_addresses_to_cleanup(
+    memory: Memory, monkeypatch: pytest.MonkeyPatch, erase: Callable[..., Any]
+) -> None:
+    """An authorized exact erasure passes the approved address to both cleanup steps."""
+    caller = _allowed(memory, "memos")
+    memory.remember(security_policy_digest=caller["security_policy"].digest)
+    unrelated = memory.place(OTHER, file=KEY)
+    cleanup, control_plane = _cleanup_probe(monkeypatch)
+
+    answer = _answer(_exact(erase, memory, control_plane=control_plane, **caller))
+
+    assert answer == (1, [memory.source], [])
+    assert [chunk.id for chunk in memory.store.iter_chunks()] == [unrelated]
+    assert cleanup.mock_calls == [
+        call.outbox([memory.source]),
+        call.graph(memory.store, [memory.source]),
+    ]
+
+
+@kinds("lite")
+@ERASERS
+def test_exact_erasure_policy_refusal_leaves_data_unchanged(
+    memory: Memory, monkeypatch: pytest.MonkeyPatch, erase: Callable[..., Any]
+) -> None:
+    """A caller without erasure permission sees only the submitted address and starts no cleanup."""
+    policy = _allowed(memory, "memos")["security_policy"]
+    caller = AccessContext("reader", memory.store.tenant, purpose="erasure")
+    memory.path.write_text(COLOUR, encoding="utf-8")
+    memory.remember(security_policy_digest=policy.digest)
+    memory.place(str(memory.root / "other.md"))
+    memo_chunk = next(chunk.id for chunk in memory.store.iter_chunks() if chunk.source == memory.source)
+    memory.cite(memo_chunk, CITY)
+    assert memory.facts.rows(), "the fact fixture was not stored"
+    cleanup, control_plane = _cleanup_probe(monkeypatch)
+
+    def state() -> tuple[bytes, tuple[Chunk, ...], list[str], int]:
+        return (
+            memory.path.read_bytes(), tuple(memory.store.iter_chunks()), sorted(memory.facts.rows()), memory.marks()
+        )
+
+    before = state()
+    result = _exact(
+        erase, memory, [memory.source], control_plane=control_plane, security_policy=policy, security_context=caller
+    )
+
+    assert isinstance(result, ErasureNotAuthorized)
+    assert str(result) == f"source {memory.source!r} is not authorized for erasure"
+    assert state() == before
+    assert cleanup.mock_calls == []
+    control_plane.erasure_session.assert_not_called()
 
 
 @kinds("generation")
