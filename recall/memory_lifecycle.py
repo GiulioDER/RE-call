@@ -1209,7 +1209,8 @@ def _forget_memory_unlocked(
     untraced_names = [
         name for name in targets.found if not erasure.untraced.isdisjoint(targets.resolved[name])
     ] if erasure is not None else []
-    names = sorted({*sources, *targets.to_delete})
+    requested = targets.requested if security_policy is not None else sources
+    names = sorted({*requested, *targets.to_delete})
     outbox_events_scrubbed = _scrub_outbox(store, scrub_pending, names) if scrub_pending is not None else 0
     facts_retracted, facts_redacted = _erase_facts(store, erasure) if erasure is not None else (0, 0)
     staged_files_removed = _remove_staged_uploads(store, targets.to_delete)

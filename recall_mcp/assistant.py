@@ -608,6 +608,7 @@ class AssistantMemos(MemoFolder):
             # Under the lane, so a concurrent forget of the same memo cannot pass the check too.
             if not path.exists():
                 return None
+            self._check_memo_file_policy(path, memo_id, security_policy, security_context)
             # The journal first: a ledger that cannot be read or saved stops the forget before
             # any row is erased, instead of after, with the file left for the next refresh.
             previous = self.cancel_requests(memo_id)
@@ -652,12 +653,26 @@ class AssistantMemos(MemoFolder):
                 return None
         return memo
 
+    @staticmethod
+    def _check_memo_file_policy(path: Path, name: str, security_policy: Any, security_context: Any) -> None:
+        """Honor a rule on the file that the assistant will unlink."""
+        from recall.memory_lifecycle import ErasureRequestInvalid, _refused_as_named
+
+        if security_policy is None:
+            return
+        if security_context is None:
+            raise ErasureRequestInvalid("security_context is required when security_policy is configured")
+        decision = security_policy.decide(str(path), security_context)
+        if decision.classification is not None and not decision.allowed:
+            raise _refused_as_named(name)
+
     def check_memo_name(
         self, store: LiteStore | PgVectorStore, name: str, memo: str, shadow_store: PgVectorStore | None = None,
         *, withdraw: bool, security_policy: Any, security_context: Any,
     ) -> None:
         """Refuse, before any write, an erasure of `name`, read by `folder_memo` as `memo`: when another memory has that
         name too while the memo is there or is stored at the address typed, and when the caller may not erase the memo."""
+        from recall.exact_erasure import held_addresses
         from recall.memory_lifecycle import (
             ErasureNotAuthorized, ErasureRequestInvalid, _erasure_targets, _may_erase_each_by_path, _refused_as_named,
             resolve_erasure_sources,
@@ -666,6 +681,8 @@ class AssistantMemos(MemoFolder):
         path, ref, target = self.folder / f"{memo}.md", str(memo_ref(name)), cast(Any, store)
         own, rows, others = self._stored_sources(store, path, shadow_store)
         on_disk, full, typed = path.exists(), Path(ref).is_absolute(), self.index_root / Path(ref).parent / path.name
+        if on_disk:
+            self._check_memo_file_policy(path, name, security_policy, security_context)
         by_name = on_disk or bool(rows and not full)
         key = [] if full else [path.relative_to(self.index_root).as_posix()]
         forms = [name, ref, f"{ref}.md", *key] if by_name else [name] if full and name not in own else []
@@ -675,14 +692,24 @@ class AssistantMemos(MemoFolder):
             found = resolve_erasure_sources(target, forms, shadow_store)
             others = (others if by_name else set()) | {source for form in forms for source in found.get(form, ())} - own
             listed = sorted(rows | others)
+            memo_path = str(path)
+            if (others and on_disk and key and not rows
+                    and security_policy is not None and security_context is not None):
+                has_full_path_rule = any(
+                    security_policy.decide(address, security_context).classification is not None for address in own
+                )
+                if not has_full_path_rule and not held_addresses((target, shadow_store), sorted(own)):
+                    memo_path = key[0]
+            disclosed_paths = sorted({memo_path, *listed})
             if others and _may_erase_each_by_path(
-                target, shadow_store, listed, security_policy, security_context, withdraw=withdraw
+                target, shadow_store, disclosed_paths, security_policy, security_context, withdraw=withdraw
             ):
                 raise ErasureRequestInvalid((
-                    f"source {name!r} is ambiguous: it fits the memo {str(path)!r} and the stored memories {listed!r}. "
+                    f"source {name!r} is ambiguous: it fits the memo {memo_path!r} and the stored memories {listed!r}. "
                     "Nothing was erased. RE-call cannot tell which one is meant, and a listed memory may be this memo "
                     "or another one. Look at each first (see recall_forget_memo in docs/API.md); `recall forget` with "
-                    "its address erases only that one. The memo is gone once each address that holds it is erased and "
+                    "a listed stored address erases only that one."
+                    " The memo is gone once each address that holds it is erased and "
                     "its file is deleted."
                 ).replace("\\\\", "\\"))
             if others:

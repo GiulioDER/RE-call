@@ -1353,6 +1353,9 @@ memo, by its id.
 On Lite, `recall_forget` and `recall_withdraw` hold the store's write lane from checking memo names
 through erasure.
 
+When a source policy applies, exact memo erasure uses the addresses approved for the request to
+clean pending migration events and compiled graph artifacts.
+
 - **What the erasure lists report.** In `recall_forget` and `recall_withdraw`, `sources_removed` and
   `sources_withdrawn` list the names the erasure reports as found. `sources_not_found` lists names reported
   as missing. A memo with no stored rows can be absent from both the erased list and `sources_not_found`
@@ -1391,7 +1394,11 @@ through erasure.
   address was erased, for as long as a build that lists the address is kept. Use the memo's id or its own path.
 - **What a refusal says.** An MCP client may show only a general tool error in place of the refusal. A refused
   call has erased nothing, and a call that failed as incomplete may have erased part; from a general error the
-  two look the same. The reason is in the server's log. It gives each address as it is stored, ready for
+  two look the same. The reason is in the server's log. An ambiguity refusal shows the memo path and
+  stored addresses only if the caller may erase each by the spelling shown. If a memo exists only as a file,
+  a policy that allows its root-relative name without matching its full addresses can let the refusal show
+  that relative name. When the rule for an address or memo path does not allow it to be shown, the refusal
+  repeats the name the caller supplied. A detailed refusal gives each stored address as it is stored, ready for
   `recall forget`, except one with a line break or another character that has no visible form, or with both kinds
   of quotes. Such an address is written with an escape like `\n` and cannot be typed as shown: that text can be the
   address of another memory. Repeat a call that failed as incomplete, with a new `idempotency_key` if you sent
@@ -1404,9 +1411,11 @@ through erasure.
   under a `file://` address whose file has become a link that leads back to itself, the call fails with a
   general error and nothing of that memo is erased. The error in the server's log names the file: repair it and
   repeat the call, with a new `idempotency_key` if you sent one.
-- **Source policies.** An answer can let a caller infer that a memo the policy hides exists, and the check of a
-  memo's older records is not complete. Give the `erasure` purpose only to callers who may know which memos exist
-  and may erase them
+- **Source policies.** A rule that denies erasure of the memo file by its full path also refuses an
+  assistant erasure that would delete that file. Policies written on relative names still use the
+  existing checks on stored names. An answer can let a caller infer that a memo the policy hides
+  exists, and the check of a memo's older records is not complete. Give the `erasure` purpose only to
+  callers who may know which memos exist and may erase them
   ([SECURITY_MODEL.md](SECURITY_MODEL.md#erasing-under-a-source-policy)).
 - **Cost.** Each memo is checked by itself, with about ten name lookups, so a call that names many memos
   takes correspondingly longer.
