@@ -15345,7 +15345,7 @@ id = "generation-supersession-accepts-a-retired-only-declaration"
 label = "approval accepts a declaration without an active or ready match"
 target = "recall/generation_validation.py"
 symbol = "GenerationValidationMixin.approve_supersession"
-find = "            if not any(\n                held.revision == claim.revision and held.targets == claim.targets for held in reviewable\n            ):\n                raise SupersessionNotHeld(claim)\n"
+find = "            if not any(\n                metadata.get(\"content_hash\") == claim.revision and held_targets(metadata) == claim.targets\n                for _source, metadata in reviewable\n            ):\n                raise SupersessionNotHeld(claim)\n"
 replace = ""
 tests = ["tests/test_generation_store_row_scope.py::test_generation_approval_refuses_a_retired_only_declaration"]
 recorded = "2026-12-23"
@@ -15355,11 +15355,26 @@ id = "generation-supersession-build-holds-an-unstamped-declaration"
 label = "a build holds an unchanged upload that was in effect before approvals existed"
 target = "recall/generation_validation.py"
 symbol = "GenerationValidationMixin._staged_approval_stamps"
-find = "                if timestamp is None or (source, revision,"
-replace = "                if timestamp is not None and (source, revision,"
+find = "                if unstamped or (source, revision,"
+replace = "                if (source, revision,"
 tests = ["tests/test_supersession_hold.py::test_an_upload_from_before_the_hold_stays_in_effect_until_it_is_edited"]
 db = true
 recorded = "2027-01-01"
+
+[[proof]]
+id = "generation-supersession-build-inherits-a-malformed-stamp"
+label = "a build treats a malformed approval stamp as an unstamped legacy declaration"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._staged_approval_stamps"
+find = "                if unstamped or (source, revision,"
+replace = "                if timestamp is None or (source, revision,"
+tests = [
+    "tests/test_supersession_hold.py::test_a_rebuild_reholds_a_declaration_with_a_malformed_stamp[invalid-map]",
+    "tests/test_supersession_hold.py::test_a_rebuild_reholds_a_declaration_with_a_malformed_stamp[invalid-time]",
+    "tests/test_supersession_hold.py::test_a_rebuild_reholds_a_declaration_with_a_malformed_stamp[null-time]",
+]
+db = true
+recorded = "2027-01-02"
 
 [[proof]]
 id = "generation-supersession-build-inherits-an-edited-approval"
@@ -15373,12 +15388,23 @@ db = true
 recorded = "2027-01-01"
 
 [[proof]]
+id = "generation-supersession-build-inherits-from-an-older-ready-generation"
+label = "a ready generation from before an edit releases the restored upload"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._reviewable_supersession_rows"
+find = "            \"AND g.parent_generation_id IS NOT DISTINCT FROM served.generation_id \"\n            \"AND (served.activated_at IS NULL OR g.created_at >= served.activated_at)))\",\n"
+replace = "            \"))\",\n"
+tests = ["tests/test_supersession_hold.py::test_a_ready_generation_from_before_an_edit_cannot_release_a_restored_upload"]
+db = true
+recorded = "2027-01-02"
+
+[[proof]]
 id = "generation-supersession-build-reads-only-the-latest-approval"
 label = "a build drops a live approval when a later event approved the same revision"
 target = "recall/generation_validation.py"
 symbol = "GenerationValidationMixin._staged_approval_stamps"
 find = "self._supersession_approval_events(conn, sources, 0)"
-replace = "self._supersession_approvals_since_hold(conn, sources, 0).values()"
+replace = "{(claim.source, claim.revision, claim.targets): (claim, timestamp)\n                                     for claim, timestamp in self._supersession_approval_events(conn, sources, 0)}.values()"
 tests = ["tests/test_supersession_hold.py::test_a_rebuild_accepts_an_earlier_approval_of_the_same_revision"]
 db = true
 recorded = "2027-01-01"
@@ -15393,6 +15419,28 @@ replace = "        for generation_id in sorted(changed_generations):\n          
 tests = ["tests/test_generation_store_supersession_cache.py::test_generation_graph_write_failure_leaves_supersession_held"]
 db = true
 recorded = "2026-12-23"
+
+[[proof]]
+id = "generation-supersession-ready-discards-a-partial-approval"
+label = "a ready generation ignores an approval of part of the same revision's hold"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin.approve_supersession"
+find = "                allow_partial=bool(claim.revision) and in_upload_staging(claim.source, self.tenant_id),\n"
+replace = ""
+tests = ["tests/test_supersession_hold.py::test_rebuild_keeps_the_targets_actually_approved_during_a_partial_review[ready]"]
+db = true
+recorded = "2027-01-02"
+
+[[proof]]
+id = "generation-supersession-ready-hides-the-active-hold"
+label = "a ready candidate's broader hold hides the active hold for the same revision"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin.held_supersessions"
+find = " ORDER BY (g.state = 'active') DESC,"
+replace = " ORDER BY (g.state = 'active') ASC,"
+tests = ["tests/test_supersession_hold.py::test_rebuild_keeps_the_targets_actually_approved_during_a_partial_review[ready]"]
+db = true
+recorded = "2027-01-02"
 
 [[proof]]
 id = "generation-supersession-ready-inherits-an-edited-approval"
@@ -15439,12 +15487,23 @@ db = true
 recorded = "2026-12-23"
 
 [[proof]]
+id = "generation-supersession-validation-discards-a-partial-approval"
+label = "validation ignores an approval of part of the same revision's hold"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._reconcile_supersession_approvals"
+find = "                approve_in(chunk.metadata, claim, approved_at, allow_partial=allow_partial)"
+replace = "                approve_in(chunk.metadata, claim, approved_at)"
+tests = ["tests/test_supersession_hold.py::test_rebuild_keeps_the_targets_actually_approved_during_a_partial_review[validating]"]
+db = true
+recorded = "2027-01-02"
+
+[[proof]]
 id = "generation-supersession-validation-inherits-an-edited-approval"
 label = "validation replays approval onto an edited upload revision"
 target = "recall/generation_validation.py"
 symbol = "GenerationValidationMixin._reconcile_supersession_approvals"
-find = "            if approval is not None:\n"
-replace = "            if approval is None:\n                for (source, _revision, targets), (claim, timestamp) in approved.items():\n                    if source == chunk.source and targets == held_targets(chunk.metadata):\n                        approval = (HeldSupersession(claim.source, claim.file, claim.targets, revision), timestamp)\n                        break\n            if approval is not None:\n"
+find = "            approvals = approved.get((chunk.source, revision))\n"
+replace = "            approvals = next(([(HeldSupersession(claim.source, claim.file, claim.targets, revision), at)\n                               for claim, at in events]\n                              for (source, _revision), events in approved.items() if source == chunk.source), None)\n"
 tests = ["tests/test_supersession_hold.py::test_a_changed_upload_needs_fresh_approval[validating]"]
 db = true
 recorded = "2027-01-01"
@@ -39811,6 +39870,20 @@ find = ', "operator_context": operator_context'
 replace = ""
 tests = ["tests/test_mcp_auth_hunt_regressions.py::test_operator_cli_handoff_includes_the_legacy_store"]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-releases-unreviewed-targets"
+label = "a partial approval releases targets the operator did not review"
+target = "recall/supersession_hold.py"
+symbol = "approve_in"
+find = "        effective=(*standing.effective, *targets), held=standing.held,\n"
+replace = "        effective=(*standing.effective, *targets),\n"
+tests = [
+    "tests/test_supersession_hold.py::test_rebuild_keeps_the_targets_actually_approved_during_a_partial_review[ready]",
+    "tests/test_supersession_hold.py::test_rebuild_keeps_the_targets_actually_approved_during_a_partial_review[validating]",
+]
+db = true
+recorded = "2027-01-02"
 
 [[proof]]
 id = "supersession-approval-without-a-yes"

@@ -401,12 +401,14 @@ receives the CLI guidance. The rules:
 
 - A declaration already in effect for a source stays in effect when a tool indexes that source
   again. A reference the new text adds is held. On PostgreSQL v1 generation stores, a staged
-  upload inherits approval only for the reviewed content revision. A build holds an edited
-  revision's declaration even if its targets stayed the same, so any edit, however small, makes the
-  memory it had replaced current again until a person approves the new revision. Putting the approved
-  text back after an edit, or uploading it again after its staged file was removed, also needs a new
-  approval. An upload's declaration indexed before the hold existed has no approval time and stays in
-  effect while its text is unchanged.
+  upload inherits approval only for the reviewed content revision. The build looks at the active
+  generation and ready candidates built from it since its most recent activation. An edit holds the
+  new revision's declaration even if its targets stayed the same. Restoring the approved text after
+  the edit was served, or uploading it again after its staged file was removed and the removal was
+  indexed, needs a new approval. An older ready snapshot retains its own approvals for explicit
+  activation. An upload's declaration indexed before the hold existed stays in effect while its
+  text is unchanged if its target has no stored approval time. A malformed stored stamp leaves the
+  declaration held unless another eligible row establishes its standing.
 - A held declaration stays held through later writes to the same index, a folder refresh or
   `recall index` included, while the note keeps its absolute path and every indexed version of it
   still makes the declaration. Outside `uploads/<tenant>/`, a folder refresh or `recall index` can
@@ -422,8 +424,10 @@ receives the CLI guidance. The rules:
 - To reject a declaration in a folder note, remove the line or delete the file, then index the
   folder again. To reject one in an upload, forget the source: that also deletes the staged copy,
   and the same text uploaded again is held again.
-- An approval applies to the text the person was shown. Text that changed since is refused, and
-  its declaration is still held.
+- An approval applies to the text the person was shown and the targets they reviewed. Text that
+  changed since is refused, and its declaration is still held. If a staged generation rebuild holds
+  additional targets for the same revision, the approval releases only the reviewed targets. If the
+  active and ready generations both hold targets for that revision, the list shows the active hold.
 - Under a source policy, the command and the tool list and approve only a declaration whose note the
   caller may read, indexed under the current policy, and whose targets are indexed and readable to
   the caller too. A removed target still counts as indexed if its own `supersedes:` was in effect

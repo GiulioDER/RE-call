@@ -225,15 +225,22 @@ def claims_named(claims: Iterable[HeldSupersession], name: str) -> list[HeldSupe
     return [claim for claim in claims if name in (claim.source, claim.file, claim.file.removesuffix(".md"))]
 
 
-def approve_in(metadata: dict[str, Any], claim: HeldSupersession, approved_at: datetime) -> bool:
-    """Move `claim`'s references to `supersedes` in this chunk; False when it holds other text."""
-    if metadata.get("content_hash") != claim.revision or held_targets(metadata) != claim.targets:
+def approve_in(
+    metadata: dict[str, Any], claim: HeldSupersession, approved_at: datetime, *, allow_partial: bool = False,
+) -> bool:
+    """Move reviewed references into effect for the same revision, optionally on a partial match."""
+    waiting = held_targets(metadata)
+    if metadata.get("content_hash") != claim.revision or (not allow_partial and waiting != claim.targets):
+        return False
+    targets = tuple(target for target in claim.targets if target in waiting)
+    if not targets:
         return False
     standing = standing_of([(claim.source, metadata)])[claim.source]
     effective = {reference_path_key(target) for target in standing.effective}
-    new_stamps = tuple((target, approved_at) for target in claim.targets if reference_path_key(target) not in effective)
+    new_stamps = tuple((target, approved_at) for target in targets if reference_path_key(target) not in effective)
     hold_unapproved(metadata, SupersessionStanding(
-        effective=(*standing.effective, *claim.targets), approved_at=(*standing.approved_at, *new_stamps),
+        effective=(*standing.effective, *targets), held=standing.held,
+        approved_at=(*standing.approved_at, *new_stamps),
     ), hold_new=False)
     return True
 
@@ -264,11 +271,12 @@ def with_held_claims(graph: SupersessionGraph, rows: Iterable[Sequence[object]])
 def pg_approve(
     conn: Any, claim: HeldSupersession, *, tenant: str, table: str, id_columns: Sequence[str],
     source_column: str, approved_by: str, generation_ids: Sequence[str] | None = None,
-    approved_at: datetime | None = None,
+    approved_at: datetime | None = None, allow_partial: bool = False,
 ) -> list[tuple[Any, ...]]:
     """Approve `claim` in matching rows of `table`, inside the caller's transaction.
 
-    A generation caller passes only the generation IDs it locked for this update.
+    A generation caller passes only the generation IDs it locked for this update. It can apply
+    a reviewed staged claim to matching targets of a broader hold after checking the exact claim.
 
     Returns the `id_columns` of the rows changed. The record revision moves with it: that is what
     a running server's cached supersession graph is checked against (`PG_RECORD_REVISION_SQL`),
@@ -291,7 +299,7 @@ def pg_approve(
         approved_at = conn.execute("SELECT clock_timestamp()").fetchone()[0]
     changed: list[tuple[Any, ...]] = []
     for *ids, metadata in rows:
-        if approve_in(metadata, claim, approved_at):
+        if approve_in(metadata, claim, approved_at, allow_partial=allow_partial):
             conn.execute(
                 f"UPDATE {table} SET metadata = %s WHERE tenant_id = %s"
                 + "".join(f" AND {column} = %s" for column in id_columns),
