@@ -224,6 +224,14 @@ def _on_disk(memo: Path) -> bool:
     return memo.is_file()
 
 
+def _memo_refusal_state(store: LiteStore, memo: Path, journal: Path) -> tuple[bytes, bytes, tuple[Chunk, ...]]:
+    return memo.read_bytes(), journal.read_bytes(), tuple(store.iter_chunks())
+
+
+def _path_spellings(path: Path) -> set[str]:
+    return {str(path), path.as_posix(), path.as_uri()}
+
+
 def _names_each(refusal: str, memo: Path | str, other: str) -> bool:
     return refusal.startswith("RAISED ErasureRequestInvalid") and all(
         part in refusal for part in ("is ambiguous", f"'{memo}'", f"'{other}'", "`recall forget`")
@@ -370,12 +378,14 @@ def test_a_caller_the_policy_keeps_from_the_other_memory_is_not_told_of_it(tmp_p
     memos = AssistantMemos(tmp_path / "memos", index_root=tmp_path)
     policy = SourceSecurityPolicy((rule("memos", "agent", "owner"), rule(str(tmp_path / "hr"), "owner"),
                                    rule("note-0001.md", "owner")))
-    path, hidden = str(tmp_path / "memos" / "note-0001.md"), str(tmp_path / "hr" / "note-0001.md")
+    memo, hidden = tmp_path / "memos" / "note-0001.md", tmp_path / "hr" / "note-0001.md"
     told = {}
     with LiteStore(tmp_path / "store.db", dim=LITE_DIM) as store:
-        memos.write(COLOUR, "note")
-        for source, file in ((path, "memos/note-0001.md"), (hidden, "note-0001.md")):
-            _store_as(store, source, dim=LITE_DIM, file=file, security_policy_digest=policy.digest)
+        assert memos.write(COLOUR, "note", request_id="seed-memo")["memo_id"] == "note-0001"
+        for source, file in ((memo, "memos/note-0001.md"), (hidden, "note-0001.md")):
+            _store_as(store, str(source), dim=LITE_DIM, file=file, security_policy_digest=policy.digest)
+        before = _memo_refusal_state(store, memo, memos.ledger_path)
+        assert {chunk.source for chunk in before[2]} == {str(memo), str(hidden)}
         for principal in ("agent", "owner"):
             caller = AccessContext(principal, store.tenant, purpose="erasure")
             with pytest.raises(RecallError) as refused:
@@ -383,8 +393,11 @@ def test_a_caller_the_policy_keeps_from_the_other_memory_is_not_told_of_it(tmp_p
                     store, "note-0001", "note-0001", withdraw=False, security_policy=policy, security_context=caller
                 )
             told[principal] = str(refused.value)
-    assert hidden in told["owner"], told
-    assert hidden not in told["agent"] and "a full source path is decided separately" in told["agent"], told
+            assert _memo_refusal_state(store, memo, memos.ledger_path) == before
+    assert "is ambiguous" in told["owner"] and str(hidden) in told["owner"], told
+    assert "a full source path is decided separately" in told["agent"], told
+    protected = _path_spellings(memo) | _path_spellings(hidden) | {hidden.relative_to(tmp_path).as_posix()}
+    assert not any(path in told["agent"] for path in protected), told
 
 
 def _tool(store: Any, policy: SourceSecurityPolicy | None = None) -> Callable[..., str]:
@@ -1158,23 +1171,31 @@ def test_only_a_caller_who_may_erase_the_stored_memory_is_told_its_address(
     """N5 for a file-only memo beside a stored namesake. The memo path shown follows its source policy.
     red_proofs.toml#assistant-erasure-refusal-ignores-the-policy
     red_proofs.toml#assistant-erasure-refusal-asks-the-policy-for-the-memos-path"""
-    memo, store = _write_note(_notes_folder(tmp_path, monkeypatch)), _empty_store("lite", tmp_path, request)
+    root = _notes_folder(tmp_path, monkeypatch)
+    memos = AssistantMemos(root / "memos", index_root=root)
+    assert memos.write(COLOUR, "note", request_id="seed-memo")["memo_id"] == "note-0001"
+    memo = memos.folder / "note-0001.md"
+    store = _empty_store("lite", tmp_path, request)
     rules = {"memos": "local" if allowed else "owner"}
     if absolute_rule:
         rules[str(memo)] = "local"
-    policy, other = _policy(rules), "/another/root/memos/note-0001.md"
-    _store_as(store, other, dim=DIM, file="memos/note-0001.md", security_policy_digest=policy.digest)
+    key = "memos/note-0001.md"
+    policy, other = _policy(rules), tmp_path / "other-root" / key
+    _store_as(store, str(other), dim=DIM, file=key, security_policy_digest=policy.digest)
+    before = _memo_refusal_state(store, memo, memos.ledger_path)
+    assert [(chunk.source, chunk.text) for chunk in before[2]] == [(str(other), WALNUT)]
     asked = {"memo_id": "note-0001"} if tool == "recall_forget_memo" else {"sources": ["note-0001"]}
     refusal = _tool(store, policy)(tool, **asked)
-    assert (_texts(store, other), memo.exists()) == ([WALNUT], True), f"a refused erasure wrote something: {refusal}"
+    assert _memo_refusal_state(store, memo, memos.ledger_path) == before, f"refusal changed data: {refusal}"
     if allowed:
-        shown_memo = str(memo) if absolute_rule else "memos/note-0001.md"
-        assert _names_each(refusal, shown_memo, other), f"a caller who may erase the memory is not told of it: {refusal}"
+        shown_memo = str(memo) if absolute_rule else key
+        assert _names_each(refusal, shown_memo, str(other)), refusal
         if not absolute_rule:
-            assert str(memo) not in refusal, f"the relative policy did not authorize this absolute path: {refusal}"
+            assert not any(path in refusal for path in _path_spellings(memo)), refusal
     else:
         assert refusal.startswith("RAISED ErasureNotAuthorized"), f"a denied caller was let in: {refusal}"
-        assert other not in refusal, f"a denied caller is told an address: {refusal}"
+        protected = _path_spellings(memo) | _path_spellings(other) | {key}
+        assert not any(path in refusal for path in protected), refusal
 
 
 def test_a_withdrawal_of_two_names_is_not_stopped_by_a_forgotten_namesake(

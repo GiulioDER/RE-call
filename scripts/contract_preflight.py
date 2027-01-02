@@ -33,6 +33,15 @@ ROUTES = (
         ),
     ),
     (
+        ("recall_mcp/assistant.py", "recall_mcp/server_assistant.py", "recall_mcp/server_memory_admin.py",
+         "recall/exact_erasure.py", "recall/lite/assistant_memos.py", "recall/memory_lifecycle.py",
+         "recall/security_policy.py", "tests/test_assistant_erasure_names.py"),
+        (
+            "tests/test_assistant_erasure_names.py::test_a_caller_the_policy_keeps_from_the_other_memory_is_not_told_of_it",
+            "tests/test_assistant_erasure_names.py::test_only_a_caller_who_may_erase_the_stored_memory_is_told_its_address",
+        ),
+    ),
+    (
         ("recall/settings.py", "recall/settings_*.py", "recall/config.py", ".env.example",
          "docs/ENVIRONMENT*.md", "scripts/generate_env_docs.py", "tests/test_settings.py",
          "tests/test_env_example_parity.py"),
