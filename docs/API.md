@@ -1390,9 +1390,11 @@ clean pending migration events and compiled graph artifacts.
   under a `file://` address whose file has become a link that leads back to itself, the call fails with a
   general error and nothing of that memo is erased. The error in the server's log names the file: repair it and
   repeat the call, with a new `idempotency_key` if you sent one.
-- **Source policies.** An answer can let a caller infer that a memo the policy hides exists, and the check of a
-  memo's older records is not complete. Give the `erasure` purpose only to callers who may know which memos exist
-  and may erase them
+- **Source policies.** A rule that denies erasure of the memo file by its full path also refuses an
+  assistant erasure that would delete that file. Policies written on relative names still use the
+  existing checks on stored names. An answer can let a caller infer that a memo the policy hides
+  exists, and the check of a memo's older records is not complete. Give the `erasure` purpose only to
+  callers who may know which memos exist and may erase them
   ([SECURITY_MODEL.md](SECURITY_MODEL.md#erasing-under-a-source-policy)).
 - **Cost.** Each memo is checked by itself, with about ten name lookups, so a call that names many memos
   takes correspondingly longer.

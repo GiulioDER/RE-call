@@ -39,6 +39,7 @@ ROUTES = (
         (
             "tests/test_assistant_erasure_names.py::test_a_caller_the_policy_keeps_from_the_other_memory_is_not_told_of_it",
             "tests/test_assistant_erasure_names.py::test_only_a_caller_who_may_erase_the_stored_memory_is_told_its_address",
+            "tests/test_assistant_erasure_names.py::test_memo_file_erasure_respects_its_full_path_policy",
         ),
     ),
     (
