@@ -15408,6 +15408,16 @@ tests = ["tests/test_forget_erasure_steps.py::test_a_failed_fact_plan_deletes_no
 recorded = "2026-12-08"
 
 [[proof]]
+id = "forget-description-omits-rowless-cleanup"
+label = "the MCP forget description omits cleanup after indexed rows are gone"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_forget"
+find = "        With the assistant surface, a memo can be absent from both `sources_removed`\n        and `sources_not_found` when its file or remaining facts are erased after its\n        indexed rows are gone. Check `message`, `facts_retracted`, and `facts_redacted`\n        for the cleanup outcome.\n\n"
+replace = ""
+tests = ["tests/test_mcp_admin_tool_registration.py::test_assistant_erasure_descriptions_explain_rowless_cleanup[forget]"]
+recorded = "2027-01-02"
+
+[[proof]]
 id = "forget-drops-withdraw-on-delete"
 label = "a withdrawal deletes as a forget does, so what the memo superseded stays retired"
 target = "recall/memory_lifecycle.py"
@@ -47408,6 +47418,16 @@ tests = [
     "tests/test_wizard_wiring.py::test_a_missing_client_config_says_what_to_do_next[absent-folder/.claude.json]",
 ]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "withdraw-assistant-description-omits-rowless-cleanup"
+label = "the assistant withdrawal description omits cleanup after indexed rows are gone"
+target = "recall_mcp/assistant.py"
+symbol = "WITHDRAW_DESCRIPTION"
+find = "    \"A memo can be absent from both sources_withdrawn and sources_not_found when its file or \"\n    \"remaining facts are erased after its indexed rows are gone. Check message, facts_withdrawn, \"\n    \"and facts_redacted for the cleanup outcome. \"\n"
+replace = ""
+tests = ["tests/test_mcp_admin_tool_registration.py::test_assistant_erasure_descriptions_explain_rowless_cleanup[withdraw]"]
+recorded = "2027-01-02"
 
 [[proof]]
 id = "withdraw-assistant-description-states-the-fact-rule"

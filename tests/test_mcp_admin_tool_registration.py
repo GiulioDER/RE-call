@@ -80,6 +80,26 @@ def _families() -> dict[str, list[dict[str, Any]]]:
     }
 
 
+@pytest.mark.parametrize(
+    ("tool_name", "erased_list", "fact_count"),
+    [
+        ("recall_forget", "sources_removed", "facts_retracted"),
+        ("recall_withdraw", "sources_withdrawn", "facts_withdrawn"),
+    ],
+    ids=["forget", "withdraw"],
+)
+def test_assistant_erasure_descriptions_explain_rowless_cleanup(
+    tool_name: str, erased_list: str, fact_count: str,
+) -> None:
+    """red_proofs.toml#forget-description-omits-rowless-cleanup
+    red_proofs.toml#withdraw-assistant-description-omits-rowless-cleanup"""
+    tools = _registered(_register_memory_admin_tools, object())
+    description = next(tool["description"] for tool in tools if tool["name"] == tool_name)
+    words = " ".join(description.replace("`", "").split())
+    assert f"absent from both {erased_list} and sources_not_found" in words
+    assert f"Check message, {fact_count}, and facts_redacted" in words
+
+
 def test_each_family_registers_its_pinned_tools_in_order() -> None:
     """red_proofs.toml#admin-tool-registration-withdraw-description,
     red_proofs.toml#admin-tool-registration-apply-fact-meta,

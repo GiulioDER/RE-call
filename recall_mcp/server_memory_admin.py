@@ -403,6 +403,11 @@ def _register_recall_forget(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         Whatever a forgotten memory superseded stays retired; for a memory that was a mistake,
         and should give back what it replaced, use `recall_withdraw` instead.
 
+        With the assistant surface, a memo can be absent from both `sources_removed`
+        and `sources_not_found` when its file or remaining facts are erased after its
+        indexed rows are gone. Check `message`, `facts_retracted`, and `facts_redacted`
+        for the cleanup outcome.
+
         Args:
             sources: one or more source values to forget, exactly as they appear in
                 `recall_search` hits (the `source` field).
