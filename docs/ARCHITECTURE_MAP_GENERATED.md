@@ -801,7 +801,7 @@ They are observations, not automatic failures.
 | `recall.evidence_contract` | 2 | 5 |
 | `recall.evidence_identity` | 1 | 3 |
 | `recall.evidence_tokenizer` | 1 | 12 |
-| `recall.exact_erasure` | 2 | 148 |
+| `recall.exact_erasure` | 5 | 151 |
 | `recall.explanations` | 1 | 4 |
 | `recall.extracted_document` | 0 | 0 |
 | `recall.extraction` | 3 | 5 |

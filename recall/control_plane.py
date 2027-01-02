@@ -8,7 +8,7 @@ from functools import lru_cache
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from typing import Literal
 from typing import TYPE_CHECKING
@@ -28,6 +28,56 @@ _log = get_logger(__name__)
 
 GenerationState = Literal["building", "ready", "active", "retired", "failed"]
 EventKind = Literal["index", "forget"]
+_PendingSourceCheck = Callable[[str, Mapping[str, object]], bool]
+
+
+def _authorized_pending_sources(
+    payload: Mapping[str, object], candidates: set[str], allows: _PendingSourceCheck,
+) -> set[str]:
+    """Require authorization evidence from every copy of a pending-only identity in this event."""
+    approved: set[str] = set()
+    refused: set[str] = set()
+    for key in ("active_chunks", "chunks"):
+        records = payload.get(key)
+        if not isinstance(records, list):
+            continue
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            source, metadata = record.get("source"), record.get("metadata")
+            if not isinstance(source, str) or source not in candidates:
+                continue
+            if isinstance(metadata, dict) and allows(source, metadata):
+                approved.add(source)
+            else:
+                refused.add(source)
+    return approved - refused
+
+def _scrub_pending_payload(payload: dict[str, object], erased: set[str]) -> dict[str, object] | None:
+    declared = payload.get("sources")
+    declared_list = [str(s) for s in declared] if isinstance(declared, list) else []
+    present = set(declared_list)
+    scrubbed = dict(payload)
+    for key in ("active_chunks", "chunks"):
+        records = payload.get(key)
+        if not isinstance(records, list):
+            continue
+        kept = []
+        for record in records:
+            if isinstance(record, dict) and "source" in record:
+                source = str(record["source"])
+                present.add(source)
+                if source in erased:
+                    continue
+            kept.append(record)
+        scrubbed[key] = kept
+    if not present & erased:
+        return None
+    remaining = [s for s in declared_list if s not in erased]
+    remaining.extend(sorted(present - erased - set(remaining)))
+    scrubbed["sources"] = remaining
+    return scrubbed
+
 
 #: States a generation may be in and still back a served request. `retired` and `failed` are
 #: excluded deliberately: `docs/ENTERPRISE_RETRIEVAL.md` requires that no request ever name a
@@ -502,14 +552,26 @@ class ControlPlane:
 
     @contextmanager
     def erasure_session(
-        self, tenant: str, *, counted_operations: set[str] | None = None
+        self,
+        tenant: str,
+        *,
+        counted_operations: set[str] | None = None,
+        pending_addresses: Collection[str] = (),
+        allows_pending: _PendingSourceCheck | None = None,
     ) -> Iterator[Callable[[list[str]], int]]:
         """Hold outbox exclusion across erasure and count new scrubs against the optional request set."""
         with self._outbox_session(tenant) as conn:
             def scrub(sources: list[str]) -> int:
-                if not sources:
+                erased = set(sources)
+                pending = set(pending_addresses) - erased if allows_pending is not None else set()
+                if pending:
+                    changed_operations = self._scrub_locked(
+                        conn, tenant, erased, pending=pending, allows_pending=allows_pending,
+                    )
+                elif erased:
+                    changed_operations = self._scrub_locked(conn, tenant, erased)
+                else:
                     return 0
-                changed_operations = self._scrub_locked(conn, tenant, set(sources))
                 if counted_operations is None:
                     return len(changed_operations)
                 newly_counted = len(changed_operations - counted_operations)
@@ -519,10 +581,17 @@ class ControlPlane:
             yield scrub
 
     def _scrub_locked(
-        self, conn: "psycopg.Connection", tenant: str, erased: set[str]
+        self,
+        conn: "psycopg.Connection",
+        tenant: str,
+        erased: set[str],
+        *,
+        pending: set[str] | None = None,
+        allows_pending: _PendingSourceCheck | None = None,
     ) -> set[str]:
         """Return the operation IDs changed by the committed scrub."""
         changed_operations: set[str] = set()
+        candidates = sorted(erased | (pending or set()))
         # Generation-tenant forget also runs on installations without an enterprise outbox.
         outbox = conn.execute("SELECT to_regclass('recall_migration_events')").fetchone()
         if outbox is None or outbox[0] is None:
@@ -557,33 +626,19 @@ class ControlPlane:
                 "         WHERE record ->> 'source' = ANY(%s) "
                 "            OR jsonb_typeof(record -> 'source') <> 'string')) "
                 "ORDER BY sequence_id FOR UPDATE",
-                (tenant, list(erased), list(erased)),
+                (tenant, candidates, candidates),
             ).fetchall()
             for operation_id, payload in rows:
                 if not isinstance(payload, dict):
                     continue
-                declared = payload.get("sources")
-                declared_list = [str(s) for s in declared] if isinstance(declared, list) else []
-                present = set(declared_list)
-                scrubbed = dict(payload)
-                for key in ("active_chunks", "chunks"):
-                    records = payload.get(key)
-                    if not isinstance(records, list):
-                        continue
-                    kept = []
-                    for record in records:
-                        if isinstance(record, dict) and "source" in record:
-                            source = str(record["source"])
-                            present.add(source)
-                            if source in erased:
-                                continue
-                        kept.append(record)
-                    scrubbed[key] = kept
-                if not present & erased:
+                event_erased = (
+                    erased | _authorized_pending_sources(payload, pending, allows_pending)
+                    if pending and allows_pending is not None else erased
+                )
+                scrubbed = _scrub_pending_payload(payload, event_erased)
+                if scrubbed is None:
                     continue
-                remaining = [s for s in declared_list if s not in erased]
-                remaining.extend(sorted(present - erased - set(remaining)))
-                if not remaining:
+                if not scrubbed["sources"]:
                     # active_count goes to 0 with the payload. Leaving it at N would make a
                     # voided event byte-identical, in the retained audit record, to a shadow
                     # write that lost all N chunks.
@@ -595,7 +650,6 @@ class ControlPlane:
                     )
                     changed_operations.add(operation_id)
                     continue
-                scrubbed["sources"] = remaining
                 surviving = scrubbed.get("active_chunks")
                 if isinstance(surviving, list):
                     # Only when the payload HAS active chunks. Zeroing the count for a

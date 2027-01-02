@@ -14,7 +14,7 @@ from recall.cache import erase_cached_digests, text_digests
 from recall.confinement import is_full_source
 from recall.current_state import MAX_CURRENT_STATE_RECORDS, project_current_state
 from recall.errors import RecallError
-from recall.exact_erasure import found_addresses, held_addresses
+from recall.exact_erasure import erasure_outbox, found_addresses, held_addresses
 from recall.fact_retraction import (
     FactErasure, add_memos_withdrawn_by_record, fact_ledger_for,
     forgotten_under_allowed_names, memos_recorded_under, prepare_fact_erasure, recorded_names, stored_subject_rows,
@@ -265,9 +265,9 @@ def forget_memory(
     # pass, SEC-003).
     _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="deletion", exact=exact)
     erasing = store.erasing_for_receipt() if isinstance(store, LiteStore) else nullcontext()
-    pending = (
-        control_plane.erasure_session(store.tenant, counted_operations=counted_outbox_operations)
-        if control_plane else nullcontext(None)
+    pending = erasure_outbox(
+        store, control_plane, sources, security_policy, security_context,
+        exact=exact, counted_operations=counted_outbox_operations,
     )
     with write_session(store, "forget"), _erasure_lock(store) as ledger:
         with erasing, pending as scrub_pending:
@@ -416,9 +416,9 @@ def withdraw_memory(
 
     _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="withdrawal", exact=exact)
     erasing = store.erasing_for_receipt() if isinstance(store, LiteStore) else nullcontext()
-    pending = (
-        control_plane.erasure_session(store.tenant, counted_operations=counted_outbox_operations)
-        if control_plane else nullcontext(None)
+    pending = erasure_outbox(
+        store, control_plane, sources, security_policy, security_context,
+        exact=exact, counted_operations=counted_outbox_operations,
     )
     erasures: list[FactErasure] = []
     with write_session(store, "forget"), _erasure_lock(store) as ledger:

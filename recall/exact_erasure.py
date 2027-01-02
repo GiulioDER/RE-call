@@ -5,12 +5,17 @@ An address is matched by a stored source only, never by the `file` another memor
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING
 
+from recall.confinement import is_full_source
 from recall.fact_retraction import RecordReader, read_each, recorded_names, stored_subject_rows
+from recall.security_policy import stored_subject
 
 if TYPE_CHECKING:
+    from recall.control_plane import ControlPlane
+    from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
 
 
@@ -33,3 +38,35 @@ def found_addresses(targets: Sequence[PgVectorStore | None], held: list[str], *,
     kept = read_each(targets, tuple(readers), held)
     rows = {row[0] for target in targets if target is not None for row in stored_subject_rows(target, held)}
     return [address for address in held if address in rows or address in kept.get(address, ())]
+
+
+def erasure_outbox(
+    store: PgVectorStore,
+    control_plane: ControlPlane | None,
+    sources: list[str],
+    policy: SourceSecurityPolicy | None,
+    context: AccessContext | None,
+    *,
+    exact: bool,
+    counted_operations: set[str] | None,
+) -> AbstractContextManager[Callable[[list[str]], int] | None]:
+    """Authorize pending-only copies inside the locked journal cleanup, outside the store target set."""
+    if control_plane is None:
+        return nullcontext(None)
+    if not exact or policy is None or context is None:
+        return control_plane.erasure_session(store.tenant, counted_operations=counted_operations)
+
+    def allows_pending(source: str, metadata: Mapping[str, object]) -> bool:
+        subject, digest = stored_subject(source, metadata)
+        if digest != policy.digest:
+            return False
+        decision = policy.decide(source, context)
+        if decision.classification is not None and not decision.allowed:
+            return False
+        return policy.decide(subject, context).allowed
+
+    return control_plane.erasure_session(
+        store.tenant, counted_operations=counted_operations,
+        pending_addresses=[source for source in sources if is_full_source(source)],
+        allows_pending=allows_pending,
+    )

@@ -28,6 +28,7 @@ from recall.embeddings import HashingEmbedder
 from recall.index import Indexer, ShadowIndexTarget, candidate_files
 from recall.migration import validate_generation_parity
 from recall.schema import apply_migrations
+from recall.security_policy import SourceRule, SourceSecurityPolicy
 from recall.store import PgVectorStore
 from recall_mcp.auth import SCOPE_FORGET
 from recall_mcp.service import forget_memory
@@ -371,9 +372,14 @@ def _seed_both_generations(enterprise, sources=("/corpus/a.md",)):
 # --------------------------------------------------------------------------------------------
 
 
-def _crash_shaped_event(enterprise, sources: list[str], embedder: HashingEmbedder) -> str:
+def _crash_shaped_event(
+    enterprise, sources: list[str], embedder: HashingEmbedder, *, metadata: dict[str, dict[str, str]] | None = None,
+) -> str:
     """Append the event a crash between `append_event` and the two writes would leave behind."""
     chunks, vectors = _chunks(sources, embedder)
+    if metadata is not None:
+        for chunk in chunks:
+            chunk.metadata.update(metadata.get(chunk.source, {}))
     operation_id = f"op-{uuid.uuid4().hex[:8]}"
     payload = {
         "active_generation": enterprise.active_id,
@@ -853,12 +859,13 @@ def assistant_memo_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pa
 
 
 def _erase_assistant_memos(
-    enterprise: _Fixture, monkeypatch: pytest.MonkeyPatch, tool: str, memos: list[str]
+    enterprise: _Fixture, monkeypatch: pytest.MonkeyPatch, tool: str, memos: list[str],
+    *, policy: SourceSecurityPolicy | None = None,
 ) -> dict:
     enterprise.control.set_route(enterprise.tenant, enterprise.active_id, enterprise.shadow_id)
     registry = _registry(enterprise)
     try:
-        state = {**_authenticated(), "stores": registry}
+        state = {**_authenticated(), "stores": registry, "source_security_policy": policy}
         caller = _Token([SCOPE_FORGET], tenant=enterprise.tenant)
         args = {"memo_id": memos[0]} if tool == "recall_forget_memo" else {"sources": memos}
         return json.loads(_run(tool, state, monkeypatch, caller, **args))
@@ -928,6 +935,51 @@ def test_file_backed_memo_erasure_cleans_the_serving_route(
             assert receipt["deleted"] == 1
         else:
             assert receipt["outbox_events_scrubbed"] == 1
+
+
+@pytest.mark.parametrize("tool", ["recall_forget", "recall_withdraw", "recall_forget_memo"])
+@pytest.mark.parametrize("pending_policy", ["current", "stale", "denied"])
+def test_policy_erasure_checks_pending_only_memo(
+    enterprise: _Fixture, assistant_memo_folder: Path, monkeypatch: pytest.MonkeyPatch,
+    tool: str, pending_policy: str,
+) -> None:
+    """red_proofs.toml#assistant-erasure-pending-only-source-policy"""
+    from recall_mcp.assistant import AssistantMemos
+
+    folder = AssistantMemos(assistant_memo_folder, index_root=assistant_memo_folder.parent)
+    memo = folder.write("The meeting room is blue.")["memo_id"]
+    path = assistant_memo_folder / f"{memo}.md"
+    pending_source = path.as_uri()
+    kept = str(assistant_memo_folder.parent / "other.md")
+    rules = [
+        SourceRule(prefix, principals=frozenset({"agent-1"}), purposes=frozenset({"erasure"}))
+        for prefix in (str(path), "memos", "other.md")
+    ]
+    if pending_policy == "denied":
+        rules.append(SourceRule(pending_source, principals=frozenset({"owner"}), purposes=frozenset({"erasure"})))
+    policy = SourceSecurityPolicy(tuple(rules))
+    digest = "older-policy" if pending_policy == "stale" else policy.digest
+    embedder = HashingEmbedder(dim=DIM)
+    event = _crash_shaped_event(enterprise, [pending_source, kept], embedder, metadata={
+        pending_source: {"file": f"memos/{memo}.md", "security_policy_digest": digest},
+        kept: {"security_policy_digest": policy.digest},
+    })
+    with (
+        enterprise.store(enterprise.active_id, enterprise.active_table) as active,
+        enterprise.store(enterprise.shadow_id, enterprise.shadow_table) as shadow,
+    ):
+        assert (active.count(), shadow.count()) == (0, 0)
+        receipt = _erase_assistant_memos(enterprise, monkeypatch, tool, [memo], policy=policy)
+        assert not path.exists()
+        assert (active.count(), shadow.count()) == (0, 0)
+    pending = enterprise.control.pending_events(enterprise.tenant)
+    assert [item.operation_id for item in pending] == [event]
+    scrubbed = pending_policy == "current"
+    _assert_outbox_payload_sources(pending[0].payload, [kept] if scrubbed else [pending_source, kept])
+    if tool == "recall_forget_memo":
+        assert receipt["deleted"] == 1
+    else:
+        assert receipt["outbox_events_scrubbed"] == int(scrubbed)
 
 
 @pytest.mark.parametrize("tool", ["recall_forget", "recall_withdraw"])

@@ -1354,7 +1354,9 @@ On Lite, `recall_forget` and `recall_withdraw` hold the store's write lane from 
 through erasure.
 
 When a source policy applies, exact memo erasure uses the addresses approved for the request to
-clean pending migration events and compiled graph artifacts.
+clean pending migration events and compiled graph artifacts. It also checks requested exact addresses
+held only in a pending migration event. The event's source metadata must match the current policy and
+allow erasure before that copy is scrubbed.
 
 - **What the erasure lists report.** In `recall_forget` and `recall_withdraw`, `sources_removed` and
   `sources_withdrawn` list the names the erasure reports as found. `sources_not_found` lists names reported

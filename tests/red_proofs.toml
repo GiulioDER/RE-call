@@ -1701,6 +1701,20 @@ tests = [
 recorded = "2027-01-01"
 
 [[proof]]
+id = "assistant-erasure-pending-only-source-policy"
+label = "exact erasure overlooks the authorized source found only in the pending journal"
+target = "recall/exact_erasure.py"
+symbol = "erasure_outbox"
+find = "        pending_addresses=[source for source in sources if is_full_source(source)],\n"
+replace = "        pending_addresses=(),\n"
+tests = [
+    "tests/test_enterprise_integration.py::test_policy_erasure_checks_pending_only_memo[current-recall_forget]",
+    "tests/test_enterprise_integration.py::test_policy_erasure_checks_pending_only_memo[current-recall_withdraw]",
+    "tests/test_enterprise_integration.py::test_policy_erasure_checks_pending_only_memo[current-recall_forget_memo]",
+]
+recorded = "2027-01-02"
+
+[[proof]]
 id = "assistant-erasure-percent-encoded-name-is-not-looked-up"
 label = "a memory filed percent encoded is not looked up"
 target = "recall_mcp/assistant.py"
@@ -24161,9 +24175,9 @@ recorded = "2026-12-10"
 id = "outbox-scrub-normalizes-source"
 label = "scrub compares a JSON value with the replay source identifier"
 target = "recall/control_plane.py"
-symbol = "ControlPlane._scrub_locked"
-find = "                            if source in erased:\n"
-replace = "                            if record[\"source\"] in erased:\n"
+symbol = "_scrub_pending_payload"
+find = "                if source in erased:\n"
+replace = "                if record[\"source\"] in erased:\n"
 tests = ["tests/test_enterprise_control_plane.py::test_erasure_removes_records_using_the_replay_source_identity[7-7]", "tests/test_enterprise_control_plane.py::test_erasure_removes_records_using_the_replay_source_identity[True-True]"]
 recorded = "2026-12-10"
 
