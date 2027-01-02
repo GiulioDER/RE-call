@@ -877,8 +877,9 @@ works out the real dates of such words and returns them beside the text of a sea
 evidence item. It is off by default.
 
 State `said_at` only on memos in which people talk about their own days. On general chat with pasted
-text, more than half of the dates it showed in our measurement were wrong (30 of 50), because RE-call
-cannot tell whose days the words count from.
+text, more than half of the dates it showed in our measurement were wrong (30 of 50, measured on
+2027-01-01 on ShareGPT and UltraChat sessions of LongMemEval-S), because RE-call cannot tell whose days
+the words count from.
 
 The memo states the day its words were written or spoken in its front matter:
 
@@ -1151,6 +1152,10 @@ Known limits, where a wrong date can be shown:
   example in "## 2022 10 May", "## 2022, 10 May", "## 2022, May 10", "## 10 May 22", "## 10 May (2022)",
   "## 9, 10 May", "## May 10, 11", "## 9 or 10 May", "## 9 through 10 May", "## May 10 until 12", `## 8—10 May`,
   "## 09.-10.05.2023" and "## Wed 3 - Wed 10 May";
+- the hour of a clock time in a title can be read as the memo's own day. In a memo of the 10th, text gets a
+  date under "## 3. May, 10:30", "## May, 10:30" and "## Day 1:03 May, 10:30";
+- a weekday in italics or bold is not seen when it stands in the sentence after the day it belongs to:
+  `We hike tomorrow. Will it be busy, since it's a _Saturday_?` gets a date even when that day is no Saturday;
 - a day such as "05-03-23" is not seen above a list or in a sentence: "We met Bo on 05-03-23 and he left
   yesterday." gets a date;
 - a section under a dated title can end too early, so the text after it gets a date: at a list item that is
