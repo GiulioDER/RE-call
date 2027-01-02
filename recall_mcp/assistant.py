@@ -136,8 +136,11 @@ WITHDRAW_DESCRIPTION = (
     "statement accepted on its evidence alone is withdrawn and stops retiring what it superseded, "
     "and the values it alone supplied are erased; a fact another memory still states stays current "
     "and can keep that value retired. Name each memory in sources by the memo_id "
-    "search returned it by, or by its file. A server with a shared rate limiter requires "
-    "idempotency_key, as for every write."
+    "search returned it by, or by its file. "
+    "A memo can be absent from both sources_withdrawn and sources_not_found when its file or "
+    "remaining facts are erased after its indexed rows are gone. Check message, facts_withdrawn, "
+    "and facts_redacted for the cleanup outcome. "
+    "A server with a shared rate limiter requires idempotency_key, as for every write."
 )
 #: `recall_report_stale`'s text when served beside this surface, where search names hits by memo_id.
 REPORT_STALE_DESCRIPTION = (
