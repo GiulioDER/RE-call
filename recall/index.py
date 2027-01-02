@@ -1031,20 +1031,10 @@ class Indexer(_IndexPruning):
             if self._security_policy is not None:
                 assert self._security_context is not None
                 _decision = self._security_policy.decide(rel[f], self._security_context)
-                raw, _decision = self._security_policy.redact_with_decision(raw, _decision)
-                extracted = replace(
-                    extracted,
-                    text=raw,
-                    blocks=tuple(
-                        replace(
-                            block,
-                            text=self._security_policy.redact_with_decision(
-                                block.text, _decision
-                            )[0],
-                        )
-                        for block in extracted.blocks
-                    ),
+                raw, blocks = self._security_policy.redact_extracted_with_decision(
+                    raw, extracted.blocks, _decision
                 )
+                extracted = replace(extracted, text=raw, blocks=blocks)
         elif self._security_policy is not None:
             assert self._security_context is not None
             _decision = self._security_policy.decide(rel[f], self._security_context)

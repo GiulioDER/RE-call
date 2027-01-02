@@ -126,11 +126,7 @@ def _secure_generation_text(
     if context is None:
         raise GenerationError("source security policy requires an access context")
     decision = policy.decide(source, context)
-    secured_text, _ = policy.redact_with_decision(text, decision)
-    secured_blocks = tuple(
-        replace(block, text=policy.redact_with_decision(block.text, decision)[0]) for block in blocks
-    )
-    return secured_text, secured_blocks
+    return policy.redact_extracted_with_decision(text, blocks, decision)
 
 
 def _decoded_secure_text(

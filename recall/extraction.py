@@ -201,7 +201,14 @@ def _decode_text(data: bytes) -> str:
     return data.decode("utf-8", errors="replace").replace("\x00", "")
 
 
-def _result(text: str, source_format: str, *, tables: int = 0, **metadata: Any) -> ExtractedDocument:
+def _result(
+    text: str,
+    source_format: str,
+    *,
+    tables: int = 0,
+    pdf_table_projections: dict[int, tuple[int, tuple[int, int]]] | None = None,
+    **metadata: Any,
+) -> ExtractedDocument:
     clean = text.strip()
     if not clean:
         raise DocumentExtractionError(
@@ -221,10 +228,17 @@ def _result(text: str, source_format: str, *, tables: int = 0, **metadata: Any) 
             "table_count": tables,
             **metadata,
         },
+        pdf_table_projections=pdf_table_projections,
     )
 
 
-def _document(text: str, media_type: str, metadata: dict[str, Any]) -> ExtractedDocument:
+def _document(
+    text: str,
+    media_type: str,
+    metadata: dict[str, Any],
+    *,
+    pdf_table_projections: dict[int, tuple[int, tuple[int, int]]] | None = None,
+) -> ExtractedDocument:
     clean = text.strip()
     source_format = str(metadata.get("source_format", "document"))
     if not clean:
@@ -236,14 +250,24 @@ def _document(text: str, media_type: str, metadata: dict[str, Any]) -> Extracted
             f"{source_format.upper()} extracted more than {MAX_EXTRACTED_CHARACTERS:,} characters; "
             "split the source into smaller files"
         )
-    return ExtractedDocument(clean, media_type, metadata, _blocks_from_text(clean, metadata))
+    return ExtractedDocument(
+        clean, media_type, metadata, _blocks_from_text(clean, metadata, pdf_table_projections)
+    )
 
 
-def _blocks_from_text(text: str, metadata: dict[str, Any]) -> tuple[ExtractedBlock, ...]:
+def _blocks_from_text(
+    text: str,
+    metadata: dict[str, Any],
+    pdf_table_projections: dict[int, tuple[int, tuple[int, int]]] | None = None,
+) -> tuple[ExtractedBlock, ...]:
     """Recover typed blocks from the stable headings emitted by format extractors."""
     lines = text.splitlines()
     blocks: list[ExtractedBlock] = []
     narrative: list[str] = []
+    narrative_projection: tuple[int, int] | None = None
+    projection_end = 0
+    projection_span: tuple[int, int] | None = None
+    projections = pdf_table_projections or {}
     heading: str | None = None
     table_index = 0
 
@@ -256,12 +280,17 @@ def _blocks_from_text(text: str, metadata: dict[str, Any]) -> tuple[ExtractedBlo
                     value,
                     "text",
                     {**metadata, "content_kind": "text", "heading": heading},
+                    pdf_table_projection=narrative_projection,
                 )
             )
         narrative = []
 
     index = 0
     while index < len(lines):
+        if index in projections:
+            projection_end, projection_span = projections[index]
+        elif index >= projection_end:
+            projection_span = None
         line = lines[index]
         if line.lstrip().startswith("|"):
             flush_narrative()
@@ -283,15 +312,16 @@ def _blocks_from_text(text: str, metadata: dict[str, Any]) -> tuple[ExtractedBlo
                             "table_index": table_index,
                             "heading": heading,
                         },
+                        pdf_table_projection=projection_span,
                     )
                 )
             continue
         if line.lstrip().startswith("#") and line.lstrip().split(" ", 1)[0].strip("#") == "":
             flush_narrative()
             heading = line.strip()
-            narrative.append(line)
-        else:
-            narrative.append(line)
+        if not narrative:
+            narrative_projection = projection_span
+        narrative.append(line)
         index += 1
     flush_narrative()
     return tuple(blocks)
@@ -305,29 +335,41 @@ def _extract_pdf(path: Path, data: bytes) -> ExtractedDocument:
             "PDF extraction requires the documents extra: pip install \"recall-rag[documents]\""
         ) from exc
 
-    sections: list[str] = []
+    sections: list[tuple[str, bool]] = []
     table_count = 0
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             for page_number, page in enumerate(pdf.pages, start=1):
                 page_text = page.extract_text() or ""
                 if page_text.strip():
-                    sections.append(f"## Page {page_number}\n\n{page_text.strip()}")
+                    sections.append((f"## Page {page_number}\n\n{page_text.strip()}", False))
                 for table_number, rows in enumerate(page.extract_tables() or (), start=1):
                     markdown = _rows_to_markdown(rows)
                     if markdown:
                         table_count += 1
-                        sections.append(
-                            f"### Table {table_count} (page {page_number}, table {table_number})\n\n"
-                            f"{markdown}"
-                        )
+                        heading = f"### Table {table_count} (page {page_number}, table {table_number})"
+                        sections.append((f"{heading}\n\n{markdown}", True))
                 # pdfplumber keeps each parsed page's caches until the file closes, so without
                 # this a long PDF holds every page at once: a 198 page 10-K peaked at 1.50 GB RSS.
                 # Closing after both reads leaves the output unchanged.
                 page.close()
     except Exception as exc:  # BROAD-CATCH: error-translation
         raise DocumentExtractionError(f"could not extract PDF {path.name}: {type(exc).__name__}") from exc
-    return _result("\n\n".join(sections), "pdf", tables=table_count)
+    projections = {}
+    line = offset = 0
+    for section, table in sections:
+        end_line = line + len(section.splitlines())
+        # Both ingestion paths remove NULs before the source policy reads these offsets.
+        end_offset = offset + len(section) - section.count("\x00")
+        if table:
+            projections[line] = (end_line, (offset, end_offset))
+        line, offset = end_line + 1, end_offset + 2
+    return _result(
+        "\n\n".join(section for section, _ in sections),
+        "pdf",
+        tables=table_count,
+        pdf_table_projections=projections,
+    )
 
 
 MAX_OFFICE_MEMBERS = 10_000

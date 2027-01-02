@@ -13,9 +13,10 @@ from typing import TYPE_CHECKING, Literal, Protocol, TypeVar, get_args, runtime_
 
 from recall._env import strict_bool
 from recall.source_scope import Scope, _normalize_path
-from recall_rules import secrets_in, token_spans
+from recall_rules import private_key_spans, secrets_in, token_spans
 
 if TYPE_CHECKING:
+    from recall.extracted_document import ExtractedBlock
     from recall.rerank_base import Reranker
     from recall.types import Chunk
 
@@ -561,7 +562,9 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: quoted credential label.
 #: 6: the secret rule reads bare tokens and private keys.
 #: 7: the secret rule reads separators other than `:` and `=`.
-_REDACTION_RULES_VERSION = 7
+#: 8: the secret rule handles damaged PEMs and follows them across extracted blocks.
+#: 9: PDF page narrative and separately rendered tables are scanned independently.
+_REDACTION_RULES_VERSION = 9
 #: The last alternative steps over a whole run of address characters that holds no address, so each
 #: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
 #: at the first word character of its run, or right where the previous address ended inside it.
@@ -687,6 +690,98 @@ def _redacted(text: str, *names: str) -> str:
         lambda kept, other: min(kept, other, key=_MARKER_ORDER.index),
     )
     return _marked_text(text, hidden)[0]
+
+
+_PDF_PAGE_HEADING = re.compile(r"(?m)^## Page [0-9]+[ \t]*\r?$")
+_PEM_MARKER = "[REDACTED:secret]"
+
+
+def _extracted_private_key_spans(text: str, *, pdf: bool) -> Iterator[tuple[int, int]]:
+    """Find PEM spans, preserving generated PDF page headings when present."""
+    if "PRIVATE KEY" not in text:
+        return
+    headings = list(_PDF_PAGE_HEADING.finditer(text)) if pdf else []
+    reading = _PDF_PAGE_HEADING.sub(lambda marker: " " * len(marker[0]), text) if headings else text
+    spans = _joined(
+        sorted((start, end, "secret") for start, end in private_key_spans(reading)),
+        lambda kept, _other: kept,
+    )
+    heading_index = 0
+    for start, end, _ in spans:
+        while heading_index < len(headings) and headings[heading_index].end() <= start:
+            heading_index += 1
+        while heading_index < len(headings) and headings[heading_index].start() < end:
+            heading = headings[heading_index]
+            if start < heading.start() - 1:
+                yield start, heading.start() - 1  # Keep the newline before the heading.
+            start = heading.end() + 1
+            heading_index += 1
+        if start < end:
+            yield start, end
+
+
+def _redact_key_texts(texts: list[str], *, pdf: bool) -> Iterator[str]:
+    if not any("PRIVATE KEY" in text for text in texts):
+        yield from texts
+        return
+    combined = "\n".join(texts)
+    spans = iter(_extracted_private_key_spans(combined, pdf=pdf))
+    span = next(spans, None)
+    offset = 0
+    for text in texts:
+        limit = offset + len(text)
+        local = []
+        while span is not None and span[0] < limit:
+            start, end = span
+            if end > offset:
+                local.append((max(start, offset) - offset, min(end, limit) - offset))
+            if end > limit:
+                break
+            span = next(spans, None)
+        yield splice_spans(text, local, _PEM_MARKER) if local else text
+        offset = limit + 1
+
+
+def _redact_key_groups(
+    parts: list[tuple[str, tuple[int, int] | None]],
+    *,
+    pdf: bool,
+) -> Iterator[str]:
+    groups: dict[tuple[int, int] | None, list[str]] = {}
+    for text, projection in parts:
+        groups.setdefault(projection, []).append(text)
+    secured = {projection: _redact_key_texts(texts, pdf=pdf) for projection, texts in groups.items()}
+    for _, projection in parts:
+        yield next(secured[projection])
+
+
+def _is_pdf_extraction(blocks: tuple[ExtractedBlock, ...]) -> bool:
+    return bool(blocks and blocks[0].metadata.get("source_format") == "pdf")
+
+
+def _redact_block_keys(blocks: tuple[ExtractedBlock, ...]) -> Iterator[str]:
+    parts = [(block.text, block.pdf_table_projection) for block in blocks]
+    return _redact_key_groups(parts, pdf=_is_pdf_extraction(blocks))
+
+
+def _redact_extracted_text(text: str, blocks: tuple[ExtractedBlock, ...], *names: str) -> str:
+    """Redact raw extracted text while honoring PDF section boundaries."""
+    pdf = _is_pdf_extraction(blocks)
+    projections = sorted({span for block in blocks if (span := block.pdf_table_projection) is not None})
+    if not projections:
+        text = splice_spans(text, _extracted_private_key_spans(text, pdf=pdf), _PEM_MARKER)
+        return _redacted(text, *names)
+
+    offset = 0
+    parts: list[tuple[str, tuple[int, int] | None]] = []
+    for start, end in projections:
+        if offset < start:
+            parts.append((text[offset:start - 2], None))
+        parts.append((text[start:end], (start, end)))
+        offset = end + 2
+    if offset < len(text):
+        parts.append((text[offset:], None))
+    return "\n\n".join(_redacted(part, *names) for part in _redact_key_groups(parts, pdf=pdf))
 
 
 #: The only keys a policy file may use. An unknown key is refused rather than ignored, because
@@ -849,13 +944,35 @@ class SourceSecurityPolicy:
         return digest == self.digest and self.decide(name, context).allowed
 
     def redact_with_decision(self, text: str, decision: PolicyDecision) -> tuple[str, PolicyDecision]:
-        """Apply the decision's redactions, in no particular order; raise PermissionError when it denies."""
+        """Apply the decision's redactions in any order. Raise PermissionError when it denies."""
+        self._validate_redactions(decision)
+        return _redacted(text, *decision.redactions), decision
+
+    @staticmethod
+    def _validate_redactions(decision: PolicyDecision) -> None:
         if not decision.allowed:
             raise PermissionError(f"source {decision.source!r} denied: {decision.reason}")
         for name in decision.redactions:
             if name not in _REDACTIONS:
                 raise ValueError(f"unknown redaction rule {name!r}")
-        return _redacted(text, *decision.redactions), decision
+
+    def redact_extracted_with_decision(
+        self, text: str, blocks: tuple[ExtractedBlock, ...], decision: PolicyDecision,
+    ) -> tuple[str, tuple[ExtractedBlock, ...]]:
+        """Secure both extraction views without rebuilding blocks or their provenance."""
+        self._validate_redactions(decision)
+        if not decision.redactions:
+            return text, blocks
+        block_texts: Iterable[str] = (block.text for block in blocks)
+        if blocks and "secret" in decision.redactions:
+            text = _redact_extracted_text(text, blocks, *decision.redactions)
+            block_texts = _redact_block_keys(blocks)
+        else:
+            text = _redacted(text, *decision.redactions)
+        return text, tuple(
+            replace(block, text=_redacted(block_text, *decision.redactions), pdf_table_projection=None)
+            for block, block_text in zip(blocks, block_texts, strict=True)
+        )
 
     def scope_for(self, context: AccessContext) -> Scope:
         # A prefix scope is a conservative representation of longest-prefix policy evaluation.

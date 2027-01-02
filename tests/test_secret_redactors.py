@@ -109,6 +109,29 @@ def _policy_secret_rule(shape: Shape) -> str:
     return _redacted(shape.text, "secret")
 
 
+def _policy_extracted_text(shape: Shape) -> str:
+    from recall.extracted_document import ExtractedBlock
+    from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
+
+    policy = SourceSecurityPolicy((SourceRule("docs", redactions=("secret",)),))
+    decision = policy.decide("docs/example", AccessContext("tester", "tenant"))
+    text, blocks = policy.redact_extracted_with_decision(
+        shape.text, (ExtractedBlock(shape.text, "text", {}),), decision,
+    )
+    return "\n".join((text, blocks[0].text))
+
+
+def _policy_pem_in_blocks(shape: Shape) -> str:
+    from recall.extracted_document import ExtractedBlock
+    from recall.security_policy import _redact_block_keys
+
+    first, _, rest = shape.text.partition("\n")
+    return "\n".join(_redact_block_keys((
+        ExtractedBlock(first, "text", {}),
+        ExtractedBlock(rest, "text", {}),
+    )))
+
+
 #: name -> (call on a shape, the shape kinds it promises to hide, the functions it covers).
 REDACTORS: dict[str, tuple[Callable[[Shape], str], frozenset[str], tuple[str, ...]]] = {
     "redacted_dsn": (_redacted_dsn, frozenset({"dsn"}), ("recall.dsn_security:redacted_dsn",)),
@@ -138,7 +161,22 @@ REDACTORS: dict[str, tuple[Callable[[Shape], str], frozenset[str], tuple[str, ..
         ("recall_hooks.knowledge_failure:_redact_credential_pairs",),
     ),
     "security_policy secret rule": (
-        _policy_secret_rule, frozenset({"assignment", "header", "url"}), ("recall.security_policy:_redacted",)
+        _policy_secret_rule, frozenset({"assignment", "header", "url", "pem"}), ("recall.security_policy:_redacted",)
+    ),
+    "security_policy extracted text": (
+        _policy_extracted_text, frozenset({"assignment", "header", "url", "pem"}),
+        (
+            "recall.security_policy:SourceSecurityPolicy.redact_extracted_with_decision",
+            "recall.security_policy:_redact_extracted_text",
+        ),
+    ),
+    "security_policy PEM blocks": (
+        _policy_pem_in_blocks, frozenset({"pem"}),
+        (
+            "recall.security_policy:_redact_block_keys",
+            "recall.security_policy:_redact_key_groups",
+            "recall.security_policy:_redact_key_texts",
+        ),
     ),
 }
 
@@ -238,7 +276,8 @@ def test_redactor_hides_every_shape_it_promises(redactor: str, shape_name: str) 
     #config-report-keyword-value-reads-a-leading-delimiter,
     #config-report-argument-value-reads-a-leading-delimiter,
     #knowledge-failure-value-reads-a-leading-delimiter,
-    #policy-credential-value-follows-an-empty-assignment.
+    #policy-credential-value-follows-an-empty-assignment,
+    #secret-redactor-extracted-policy-secures-raw-and-blocks, #secret-redactor-pem-projection-secures-blocks.
     """
     call = REDACTORS[redactor][0]
     shape = SHAPES[shape_name]

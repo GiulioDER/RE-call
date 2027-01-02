@@ -26,6 +26,8 @@ class ExtractedBlock:
     text: str
     kind: Literal["text", "table"]
     metadata: dict[str, Any]
+    #: Character range of the enclosing rendered table in the NUL-free PDF text.
+    pdf_table_projection: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)

@@ -49,6 +49,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import product
 
+_KEY_HEADER = re.compile(r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----")
+
 #: `(rule name, pattern)`. The name is what a person is shown, so it says what was found rather
 #: than which regex fired.
 #:
@@ -76,7 +78,7 @@ RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("a Stripe secret key", re.compile(r"\bsk_live_[A-Za-z0-9]{20,}\b")),
     ("an npm access token", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b")),
     ("a PyPI API token", re.compile(r"\bpypi-AgEI[A-Za-z0-9_\-]{50,}")),
-    ("a private key", re.compile(r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----")),
+    ("a private key", _KEY_HEADER),
     # A search goes from the start of a run of token characters to its first `eyJ`: every `eyJ` of a
     # run shares the run's end, so trying each would be quadratic. `_token_matches` reads the `token`
     # group, so the run before it cannot make the token a placeholder.
@@ -184,9 +186,18 @@ def secrets_in(text: str) -> list[Finding]:
 _JWT_SIGNATURE = re.compile(r"[A-Za-z0-9_\-]*")
 _KEY_RUN = re.compile(r"[A-Za-z0-9+/=]{16}")
 _KEY_EDGE = re.compile(r"-----(?P<edge>BEGIN|END) (?:[A-Z ]+ )?PRIVATE KEY-----")
-#: The lines of a key that lost its end line, quoted (`> `) or not. A break may be written `\n`, as
-#: in a JSON string.
-_KEY_LINES = re.compile(r"(?:(?:[\s>]|\\[nr])*+[A-Za-z0-9+/=]{16,}+)*")
+#: Damaged boundaries need to occupy a whole line. A fragment of a word in prose is not a boundary.
+_PEM_PREFIX = r"""[ \t]*(?:>[ \t]*|[-+][ \t]+)*(?:['"`])?"""
+_PEM_DELIMITER = re.compile(
+    _PEM_PREFIX + r"""(?P<boundary>-{2,}(?P<edge>BEGIN|END) (?:[A-Z ]+ )?PRIVATE KEY-*)['"`]?[ \t]*"""
+)
+_PEM_JSON_VALUE = re.compile(
+    r'(?<!\\)"(?P<value>'
+    + _KEY_HEADER.pattern
+    + r'[ \t]*(?=\\[nr])(?:[^"\\\x00-\x1f]++|\\[^\x00-\x1f])*+)(?="|(?:\\)?\Z)'
+)
+_PEM_BODY_LINE = re.compile(_PEM_PREFIX + r"""(?P<body>[A-Za-z0-9+/]++={0,2})['"`]?[ \t]*""")
+_PEM_BREAK = re.compile(r"\r\n?|\n|\\r\\n|\\[nr]")
 
 #: Markdown underscores at the edge of a word, which hide the word edge a rule starts or ends at.
 _EDGE_UNDERSCORES = re.compile(r"(?<!\w)_{1,3}(?!_)|(?<!_)_{1,3}(?!\w)")
@@ -211,19 +222,87 @@ def _token_matches(pattern: re.Pattern[str], reading: str) -> Iterator[tuple[int
             yield match.span(token)
 
 
-def _private_key_end(text: str, reading: str, start: int) -> int:
-    """Where the key whose first line ends at `start` ends; `start` itself when no key follows.
+def _private_key_end(reading: str, start: int, value_end: int | None = None) -> int:
+    """Where a complete private key ends, or `start` if there is no complete key.
 
-    `reading` is the form of `text` that line was found in: the search for the end line stops at the
-    next first line found there. One long run before the end line hides all the text up to it, a name
-    in a sentence included: in doubt, hide.
+    Search for the last line in the same reading as the first. The next first line stops the
+    search. Between explicit boundaries a long run is enough to withhold the enclosed text.
     """
-    edge = _KEY_EDGE.search(reading, start)
+    edge = _KEY_EDGE.search(reading, start) if value_end is None else _KEY_EDGE.search(reading, start, value_end)
     if edge is not None and edge["edge"] == "END":
         return edge.end() if _KEY_RUN.search(reading, start, edge.start()) else start
-    lines = _KEY_LINES.match(text, start)
-    assert lines is not None  # a `*` pattern always matches
-    return lines.end()
+    return start
+
+
+def _pem_lines(text: str) -> Iterator[tuple[int, int]]:
+    start = 0
+    for boundary in _PEM_BREAK.finditer(text):
+        yield start, boundary.start()
+        start = boundary.end()
+    yield start, len(text)
+    yield len(text), len(text)  # Flush a pending body at the end of the document.
+
+
+def _damaged_key_spans(text: str) -> Iterator[tuple[int, int]]:
+    """Recognize whole encoded lines beside at least one PEM boundary."""
+    begin: int | None = None
+    body_start = body_end = body_size = 0
+    encoded = False
+    separated = False
+    for start, end in _pem_lines(text):
+        line = text[start:end]
+        if start != len(text) and not line.strip():
+            separated = True
+            continue
+        edge = _PEM_DELIMITER.fullmatch(line)
+        if edge is not None and _is_placeholder(edge["boundary"]):
+            edge = None
+        body = _PEM_BODY_LINE.fullmatch(line)
+        if body is not None:
+            value = body["body"]
+            if not (body_size and separated and value.isalpha() and len(value) < 32):
+                if body_size == 0:
+                    body_start = start + body.start("body")
+                body_end = start + body.end("body")
+                body_size += len(value)
+                encoded |= not value.isalpha() or len(value) >= 32
+                separated = False
+                continue
+        if body_size >= 16 and encoded:
+            if edge is not None and edge["edge"] == "END":
+                yield begin if begin is not None else body_start, start + edge.end("boundary")
+            elif begin is not None:
+                yield begin, body_end
+        begin = start + edge.start("boundary") if edge is not None and edge["edge"] == "BEGIN" else None
+        body_size = 0
+        encoded = separated = False
+
+
+def private_key_spans(text: str) -> Iterator[tuple[int, int]]:
+    """Recognized PEM spans, including bodies adjacent to a damaged or lone boundary.
+
+    Each (start, end) pair is a half-open character interval in the input string.
+    Spans are yielded in unspecified order and may overlap or repeat.
+    """
+    if "PRIVATE KEY" not in text:
+        return
+    values = {match.start("value"): match.end("value") for match in _PEM_JSON_VALUE.finditer(text)}
+    for reading in _token_readings(text):
+        for start, first_line in _token_matches(_KEY_HEADER, reading):
+            value_end = values.get(start)
+            end = (
+                _private_key_end(reading, first_line)
+                if value_end is None
+                else _private_key_end(reading, first_line, value_end)
+            )
+            if end != first_line:
+                yield start, end
+    for start, end in _damaged_key_spans(text):
+        if start not in values:
+            yield start, end
+    for value_start, value_end in values.items():
+        for start, end in _damaged_key_spans(text[value_start:value_end]):
+            yield value_start + start, value_start + end
 
 
 def token_spans(text: str) -> Iterator[tuple[int, int]]:
@@ -232,22 +311,23 @@ def token_spans(text: str) -> Iterator[tuple[int, int]]:
     Positions are in `text` as given and no NUL byte is stripped here, so a caller that hides text
     passes it without them. A token inside Markdown underscores is read too.
 
-    Wider than the rule's match where the match only identifies the credential. A private key's
-    first line with no key after it is text about keys, so it has no span.
+    Wider than the rule's match where the match only identifies the credential. A PEM boundary
+    needs evidence of key material before it is hidden.
     """
-    if not any(literal in text for literal in LITERALS):
+    has_literal = any(literal in text for literal in LITERALS)
+    if not has_literal and "PRIVATE KEY" not in text:
         return
-    for pattern, reading in product((pattern for _rule, pattern in RULES), _token_readings(text)):
+    yield from private_key_spans(text)
+    if not has_literal:
+        return
+    patterns = (pattern for _rule, pattern in RULES if pattern is not _KEY_HEADER)
+    for pattern, reading in product(patterns, _token_readings(text)):
         for start, end in _token_matches(pattern, reading):
             if "token" in pattern.groupindex:
                 signature = _JWT_SIGNATURE.match(text, end)
                 assert signature is not None  # a `*` pattern always matches
                 end = signature.end()
-            elif text.startswith("-----BEGIN", start):
-                first_line, end = end, _private_key_end(text, reading, end)
-                if end == first_line:
-                    continue
             yield start, end
 
 
-__all__ = ["LITERALS", "PLACEHOLDERS", "RULES", "Finding", "normalise", "secrets_in", "token_spans"]
+__all__ = ["LITERALS", "PLACEHOLDERS", "RULES", "Finding", "normalise", "private_key_spans", "secrets_in", "token_spans"]

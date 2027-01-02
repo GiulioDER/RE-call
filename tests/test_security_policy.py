@@ -3,11 +3,12 @@ from __future__ import annotations
 import json
 import random
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from itertools import permutations
 
 import pytest
 
+import recall_rules
 from recall import security_policy
 from recall.scope import Scope
 from recall.security_policy import (
@@ -1105,6 +1106,13 @@ def _pem(prefix: str = "", *, label: str = "", body: str = _KEY_BODY) -> str:
     return "\n".join(prefix + line for line in lines).replace(" PRIVATE", f" {label}PRIVATE")
 
 
+def test_private_key_spans_documents_the_span_contract() -> None:
+    """red_proofs.toml#private-key-spans-documents-offsets-and-order"""
+    doc = (recall_rules.private_key_spans.__doc__ or "").casefold()
+    for term in ("half-open", "character", "input string", "unspecified order", "overlap", "repeat"):
+        assert term in doc
+
+
 @pytest.mark.parametrize("rule", sorted(set(LIVE) - {"a private key"}))
 def test_secret_rule_hides_a_bare_token(rule: str) -> None:
     """A token its vendor's shape identifies is hidden whole with no label beside it.
@@ -1177,10 +1185,6 @@ def test_secret_rule_hides_a_long_name_after_a_key_prefix(text: str, redacted: s
         pytest.param(_pem(label="___ ") + " b", "[REDACTED:secret] b", id="underscores-for-a-label"),
         pytest.param(f"`{_KEY_BEGIN}` is read by normalizeLineEndings, `{_KEY_END}` too", "`[REDACTED:secret]` too",
                      id="long-name-between-both-lines-goes-too"),
-        pytest.param(f"Look for {_KEY_BEGIN}\n/etc/ssl/private/server.key holds it",
-                     "Look for [REDACTED:secret].key holds it", id="path-after-a-lone-first-line-goes-too"),
-        pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}\n\nResponsibilities are listed here.",
-                     "[REDACTED:secret] are listed here.", id="long-word-after-a-cut-key-goes-too"),
     ],
 )
 def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -> None:
@@ -1198,6 +1202,71 @@ def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -
     assert _redact("secret", text) == redacted
 
 
+def test_secret_rule_redacts_a_partial_key_in_a_serialized_document() -> None:
+    """Proof: red_proofs.toml#token-span-reads-a-serialized-key-opening."""
+    document = {
+        "title": "Build notes.",
+        "attachment": f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}\n",
+        "summary": "Review pending.",
+    }
+    expected = {**document, "attachment": "[REDACTED:secret]\n"}
+    assert _redact("secret", json.dumps(document)) == json.dumps(expected)
+
+
+def test_secret_rule_redacts_a_partial_key_up_to_the_json_value_boundary() -> None:
+    """Proof: red_proofs.toml#token-span-limits-a-serialized-key-to-its-value."""
+    document = {
+        "title": "Build notes.",
+        "attachment": f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}",
+        "summary": "Review pending.",
+    }
+    expected = {**document, "attachment": "[REDACTED:secret]"}
+    assert json.loads(_redact("secret", json.dumps(document))) == expected
+
+
+def test_secret_rule_redacts_a_partial_key_in_a_serialized_array() -> None:
+    """Proof: red_proofs.toml#token-span-reads-a-serialized-key-in-an-array."""
+    document = ["Build notes.", f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}", "Review pending."]
+    expected = ["Build notes.", "[REDACTED:secret]", "Review pending."]
+    assert json.loads(_redact("secret", json.dumps(document))) == expected
+
+
+def test_secret_rule_redacts_a_partial_key_in_a_truncated_json_value() -> None:
+    """Proof: red_proofs.toml#token-span-reads-a-truncated-json-key-value."""
+    document = {"title": "Build notes.", "attachment": f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}"}
+    expected = {**document, "attachment": "[REDACTED:secret]"}
+    assert _redact("secret", json.dumps(document)[:-2]) == json.dumps(expected)[:-2]
+
+
+def test_secret_rule_redacts_a_partial_key_in_quoted_text_with_mixed_line_breaks() -> None:
+    """Proof: red_proofs.toml#token-span-keeps-the-plain-reader-for-mixed-key-line-breaks."""
+    first_line, remaining_lines = _KEY_BODY.split("\n", 1)
+    document = f'Build notes.\n"{_KEY_BEGIN}\\n{first_line}\n{remaining_lines}"\nReview pending.'
+    assert _redact("secret", document) == 'Build notes.\n"[REDACTED:secret]"\nReview pending.'
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(f"Notes before.\n{_KEY_BODY}\n{_KEY_END}\nOrdinary text after.",
+                     "Notes before.\n[REDACTED:secret]\nOrdinary text after.", id="missing-header"),
+        pytest.param(f"{_KEY_BEGIN[:-2]}\n{_KEY_BODY}\n{_KEY_END[:-2]}\nOrdinary text after.",
+                     "[REDACTED:secret]\nOrdinary text after.", id="damaged-delimiters"),
+        pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY}\n\nResponsibilities are listed here.",
+                     "[REDACTED:secret]\n\nResponsibilities are listed here.", id="cut-body-and-prose"),
+        pytest.param(f"Look for {_KEY_BEGIN}\n/etc/ssl/private/server.key holds it",
+                     f"Look for {_KEY_BEGIN}\n/etc/ssl/private/server.key holds it", id="path-in-prose"),
+        pytest.param(f"{_KEY_BEGIN}\nA1BcD2eF\nG3hiJ4kL\n\nOrdinary text after.",
+                     "[REDACTED:secret]\n\nOrdinary text after.", id="short-wrapped-body"),
+    ],
+)
+def test_secret_rule_redacts_damaged_pem_without_eating_prose(text: str, expected: str) -> None:
+    """Proofs: red_proofs.toml#token-span-recognises-damaged-pem,
+    #token-span-keeps-prose-after-a-damaged-key, #token-span-covers-a-cut-key-of-16-a-line.
+    """
+    assert _redact("secret", text) == expected
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -1205,6 +1274,8 @@ def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -
         pytest.param(f"A file that starts with `{_KEY_BEGIN}` is refused.", id="begin-line-in-prose"),
         pytest.param(f"It sits between `{_KEY_BEGIN}` and `{_KEY_END}`.", id="both-lines-in-prose"),
         pytest.param(f"The file starts with\n{_KEY_BEGIN}\nstraightforward text follows.", id="word-after-a-lone-first-line"),
+        pytest.param(f"{_KEY_BEGIN}\nA1BcD2eFG3hiJ4k\nAn ordinary line follows.", id="short-prefix-after-a-lone-first-line"),
+        pytest.param(f"{_KEY_BEGIN.replace('BEGIN ', 'BEGIN EXAMPLE ')}\n{_KEY_BODY}", id="example-pem-label"),
         pytest.param(f"From `{_KEY_BEGIN}` it is straightforward to reach `{_KEY_END}`.", id="word-between-both-lines"),
         pytest.param("Commit 541d5dcd7f0a4b1e8c93d2f6a7b8c9d0e1f2a3b4 fixed it.", id="git-sha"),
     ],
@@ -1214,9 +1285,31 @@ def test_secret_rule_leaves_text_about_tokens_alone(text: str) -> None:
 
     Proofs: red_proofs.toml#token-span-skips-placeholders, #token-span-needs-a-key-body,
     #token-span-skips-a-lone-first-line, #token-span-keeps-a-word-after-a-lone-first-line,
-    #token-span-keeps-a-word-between-both-lines.
+    #token-span-keeps-a-word-between-both-lines, #token-span-skips-example-pem-labels.
     """
     assert _redact("secret", text) == text
+
+
+def test_token_spans_skips_unrelated_scans_for_key_documentation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Proof: red_proofs.toml#token-span-skips-unrelated-scans-for-key-documentation."""
+    scanned: list[re.Pattern[str]] = []
+    token_matches = recall_rules._token_matches
+
+    def track_matches(pattern: re.Pattern[str], reading: str) -> Iterator[tuple[int, int]]:
+        scanned.append(pattern)
+        return token_matches(pattern, reading)
+
+    monkeypatch.setattr(recall_rules, "_token_matches", track_matches)
+
+    assert list(recall_rules.token_spans("The eyJ prefix is discussed here.")) == []
+    assert any(pattern is not recall_rules._KEY_HEADER for pattern in scanned)
+    scanned.clear()
+
+    assert list(recall_rules.token_spans("The PRIVATE KEY section explains file formats.")) == []
+    assert recall_rules._KEY_HEADER in scanned
+    assert all(pattern is recall_rules._KEY_HEADER for pattern in scanned)
 
 
 def _lines(body: str, width: int = 64) -> list[str]:
@@ -1506,6 +1599,7 @@ def test_secret_rule_reads_no_more_after_a_comparison_or_a_function(text: str) -
         pytest.param("accessToken=hunter22", 4, id="camel-case-name"),
         pytest.param(LIVE["a GitHub token"], 5, id="bare-token"),
         pytest.param("password := hunter22", 6, id="separator"),
+        pytest.param(f"\n{_KEY_BODY}\n{_KEY_END}", 7, id="damaged-pem"),
     ],
 )
 def test_text_stored_under_an_older_rules_version_is_redacted_again(
@@ -1515,7 +1609,8 @@ def test_text_stored_under_an_older_rules_version_is_redacted_again(
 
     Proofs: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule,
     #policy-rules-version-covers-label-markup, #policy-rules-version-covers-the-wider-names,
-    #policy-rules-version-covers-bare-tokens, #policy-rules-version-covers-separators.
+    #policy-rules-version-covers-bare-tokens, #policy-rules-version-covers-separators,
+    #policy-rules-version-covers-damaged-pem.
     """
     from recall.lite.store import LiteStore
 

@@ -8790,6 +8790,21 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "extracted-pem-uses-all-blocks"
+label = "the source policy reads each block by itself and a split PEM body survives into the chunks"
+target = "recall/security_policy.py"
+symbol = "SourceSecurityPolicy.redact_extracted_with_decision"
+find = "            block_texts = _redact_block_keys(blocks)\n"
+replace = ""
+tests = [
+    "tests/test_generation_source_chunks.py::test_extracted_pem_redaction_preserves_pages_and_prose[delimited-direct]",
+    "tests/test_generation_source_chunks.py::test_extracted_pem_redaction_preserves_pages_and_prose[delimited-generation]",
+    "tests/test_generation_source_chunks.py::test_extracted_pem_redaction_preserves_pages_and_prose[missing-footer-direct]",
+    "tests/test_generation_source_chunks.py::test_extracted_pem_redaction_preserves_pages_and_prose[missing-footer-generation]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "fact-absence-reads-a-key-at-a-time"
 label = "a table read fetches the history of each restated fact's key with a statement of its own"
 target = "recall/fact_current.py"
@@ -15274,6 +15289,19 @@ tests = ["tests/test_cli_input_diagnostics.py::test_generation_build_reports_inv
 recorded = "2026-12-13"
 
 [[proof]]
+id = "generation-preparation-preserves-pdf-table-rows"
+label = "generation preparation drops secured table blocks at the chunking handoff"
+target = "recall/generation_source_build.py"
+symbol = "GenerationSourceBuildMixin._prepare_or_reuse_source"
+find = '            inputs, entry, verified, text, redacted_blocks, body_rule_changed'
+replace = '            inputs, entry, verified, text, tuple(block for block in redacted_blocks if block.kind != "table"), body_rule_changed'
+tests = [
+    "tests/test_generation_source_chunks.py::test_generation_preparation_keeps_secured_pdf_table_rows",
+]
+expect = "assertion"
+recorded = "2027-01-01"
+
+[[proof]]
 id = "generation-reuse-requires-the-policy-build-digest"
 label = "generation reuse compares the read side policy digest, so a widened redaction rule reuses leaked text"
 target = "recall/generation_source_build.py"
@@ -21370,6 +21398,20 @@ tests = ["tests/test_integrations_no_orjson.py::test_the_langchain_retriever_wor
 recorded = "2026-12-11"
 
 [[proof]]
+id = "non-pdf-literal-page-heading-preserved"
+label = "the extracted text policy treats literal headings as generated PDF page headings"
+target = "recall/security_policy.py"
+symbol = "_is_pdf_extraction"
+find = '    return bool(blocks and blocks[0].metadata.get("source_format") == "pdf")'
+replace = "    return bool(blocks)"
+tests = [
+    "tests/test_generation_source_chunks.py::test_non_pdf_ingestion_preserves_literal_page_heading[direct]",
+    "tests/test_generation_source_chunks.py::test_non_pdf_ingestion_preserves_literal_page_heading[generation]",
+]
+expect = "assertion"
+recorded = "2027-01-01"
+
+[[proof]]
 id = "observation-append-ignores-the-erasure-lock"
 label = "an observation is recorded while a tenant erase holds the erasure lock"
 target = "recall/application/provenance.py"
@@ -22755,6 +22797,46 @@ tests = [
 ]
 expect = "assertion"
 recorded = "2026-12-28"
+
+[[proof]]
+id = "pdf-final-policy-respects-table-projections"
+label = "the final policy scan treats independent PDF sections as a single input"
+target = "recall/security_policy.py"
+symbol = "_redact_extracted_text"
+find = '    return "\n\n".join(_redacted(part, *names) for part in _redact_key_groups(parts, pdf=pdf))'
+replace = '    return _redacted("\n\n".join(_redact_key_groups(parts, pdf=pdf)), *names)'
+tests = [
+    "tests/test_generation_source_chunks.py::test_pdf_final_policy_keeps_raw_narrative_and_table_separate",
+]
+expect = "assertion"
+recorded = "2027-01-01"
+
+[[proof]]
+id = "pdf-narrative-keeps-table-projection-separate"
+label = "a rendered table interrupts redaction of contiguous PDF page narrative"
+target = "recall/extraction.py"
+symbol = "_extract_pdf"
+find = "        pdf_table_projections=projections,\n"
+replace = ""
+tests = [
+    "tests/test_generation_source_chunks.py::test_pdf_policy_scans_page_narrative_across_table_projection[direct]",
+    "tests/test_generation_source_chunks.py::test_pdf_policy_scans_page_narrative_across_table_projection[generation]",
+]
+expect = "assertion"
+recorded = "2027-01-01"
+
+[[proof]]
+id = "pdf-raw-preserves-page-headings"
+label = "assembled raw PDF text drops the second generated page heading"
+target = "recall/security_policy.py"
+symbol = "_redact_extracted_text"
+find = '    return "\n\n".join(_redacted(part, *names) for part in _redact_key_groups(parts, pdf=pdf))'
+replace = '    return "\n\n".join(_redacted(part, *names) for part in _redact_key_groups(parts, pdf=pdf)).replace("## Page 2\n", "")'
+tests = [
+    "tests/test_generation_source_chunks.py::test_pdf_policy_scans_page_narrative_across_table_projection[generation]",
+]
+expect = "assertion"
+recorded = "2027-01-01"
 
 [[proof]]
 id = "pending-event-generations-are-distinct"
@@ -24748,7 +24830,7 @@ id = "policy-rules-version-covers-bare-tokens"
 label = "the bare token reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 7"
+find = "_REDACTION_RULES_VERSION = 9"
 replace = "_REDACTION_RULES_VERSION = 5"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[bare-token]",
@@ -24756,11 +24838,23 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-rules-version-covers-damaged-pem"
+label = "the damaged PEM reading ships under the old rules version"
+target = "recall/security_policy.py"
+symbol = "_REDACTION_RULES_VERSION"
+find = "_REDACTION_RULES_VERSION = 9"
+replace = "_REDACTION_RULES_VERSION = 7"
+tests = [
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[damaged-pem]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "policy-rules-version-covers-label-markup"
 label = "the label markup reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 7"
+find = "_REDACTION_RULES_VERSION = 9"
 replace = "_REDACTION_RULES_VERSION = 3"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[marked-label]",
@@ -24772,7 +24866,7 @@ id = "policy-rules-version-covers-separators"
 label = "the separator reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 7"
+find = "_REDACTION_RULES_VERSION = 9"
 replace = "_REDACTION_RULES_VERSION = 6"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[separator]",
@@ -24784,7 +24878,7 @@ id = "policy-rules-version-covers-the-wider-names"
 label = "the wider names ship under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 7"
+find = "_REDACTION_RULES_VERSION = 9"
 replace = "_REDACTION_RULES_VERSION = 4"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[camel-case-name]",
@@ -24796,7 +24890,7 @@ id = "policy-rules-version-covers-the-wider-secret-rule"
 label = "the wider secret rule ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 7"
+find = "_REDACTION_RULES_VERSION = 9"
 replace = "_REDACTION_RULES_VERSION = 2"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
@@ -25279,6 +25373,17 @@ tests = [
 ]
 db = true
 recorded = "2026-12-15"
+
+[[proof]]
+id = "private-key-spans-documents-offsets-and-order"
+label = "The exported PEM span iterator describes offsets and ordering"
+target = "recall_rules/__init__.py"
+symbol = "private_key_spans"
+find = "    \"\"\"Recognized PEM spans, including bodies adjacent to a damaged or lone boundary.\n\n    Each (start, end) pair is a half-open character interval in the input string.\n    Spans are yielded in unspecified order and may overlap or repeat.\n    \"\"\""
+replace = "    \"\"\"Recognized PEM spans, including bodies adjacent to a damaged or lone boundary.\"\"\""
+tests = ["tests/test_security_policy.py::test_private_key_spans_documents_the_span_contract"]
+expect = "assertion"
+recorded = "2027-01-01"
 
 [[proof]]
 id = "probe-command-runs-in-the-callers-directory"
@@ -37467,6 +37572,30 @@ tests = [
 recorded = "2026-12-19"
 
 [[proof]]
+id = "secret-redactor-extracted-policy-secures-raw-and-blocks"
+label = "the extracted-document rule leaves credentials in the raw text view"
+target = "recall/security_policy.py"
+symbol = "_redact_extracted_text"
+find = "        return _redacted(text, *names)\n"
+replace = "        return text\n"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy extracted text-env-password]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "secret-redactor-pem-projection-secures-blocks"
+label = "the block projection leaves the discovered PEM body unchanged"
+target = "recall/security_policy.py"
+symbol = "_redact_key_texts"
+find = "    spans = iter(_extracted_private_key_spans(combined, pdf=pdf))\n    span = next(spans, None)\n"
+replace = "    spans = iter(())\n    span = None\n"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy PEM blocks-pem-private-key]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "secret-verify-accepts-repeated-expected-names"
 label = "secret verify collapses repeated expectations while parsing"
 target = "recall/cli_commands/secret_cmd.py"
@@ -42357,14 +42486,13 @@ recorded = "2026-12-09"
 
 [[proof]]
 id = "token-span-covers-a-cut-key-of-16-a-line"
-label = "the lines of a key that lost its end line need 17 characters"
+label = "the body of a key that lost its end line needs 17 encoded characters"
 target = "recall_rules/__init__.py"
-symbol = "_KEY_LINES"
-find = "[A-Za-z0-9+/=]{16,}+"
-replace = "[A-Za-z0-9+/=]{17,}+"
+symbol = "_damaged_key_spans"
+find = "if body_size >= 16 and encoded:"
+replace = "if body_size >= 17 and encoded:"
 tests = [
-    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[16-a-line-with-no-end-line]",
-    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[long-word-after-a-cut-key-goes-too]",
+    "tests/test_security_policy.py::test_secret_rule_redacts_damaged_pem_without_eating_prose[short-wrapped-body]",
 ]
 recorded = "2026-12-31"
 
@@ -42385,16 +42513,11 @@ id = "token-span-covers-a-key-to-its-end-line"
 label = "a private key's end line is not looked for"
 target = "recall_rules/__init__.py"
 symbol = "_private_key_end"
-find = "    if edge is not None and edge[\"edge\"] == \"END\":\n"
-replace = "    if False:\n"
+find = "    if edge is not None and edge[\"edge\"] == \"END\":\n        return edge.end() if _KEY_RUN.search(reading, start, edge.start()) else start\n"
+replace = ""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[log-prefix]",
     "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[table-row]",
-    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
-    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks]",
-    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[indented-removed-lines-of-a-diff]",
-    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[pem]",
-    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted]",
 ]
 recorded = "2026-12-30"
 
@@ -42402,14 +42525,13 @@ recorded = "2026-12-30"
 id = "token-span-covers-a-key-with-no-end-line"
 label = "a private key that lost its end line has no span"
 target = "recall_rules/__init__.py"
-symbol = "_private_key_end"
-find = "    return lines.end()\n"
-replace = "    return start\n"
+symbol = "_damaged_key_spans"
+find = "            elif begin is not None:\n"
+replace = "            elif False:\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
-    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[long-word-after-a-cut-key-goes-too]",
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line]",
-    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[path-after-a-lone-first-line-goes-too]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[16-a-line-with-no-end-line]",
 ]
 recorded = "2026-12-31"
 
@@ -42429,13 +42551,13 @@ recorded = "2026-12-30"
 
 [[proof]]
 id = "token-span-keeps-a-word-after-a-lone-first-line"
-label = "a word of 15 letters after a key's first line counts as a key"
+label = "a line of 15 encoded characters after a key's first line counts as a body"
 target = "recall_rules/__init__.py"
-symbol = "_KEY_LINES"
-find = "[A-Za-z0-9+/=]{16,}+"
-replace = "[A-Za-z0-9+/=]{15,}+"
+symbol = "_damaged_key_spans"
+find = "if body_size >= 16 and encoded:"
+replace = "if body_size >= 15 and encoded:"
 tests = [
-    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[word-after-a-lone-first-line]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[short-prefix-after-a-lone-first-line]",
 ]
 recorded = "2026-12-31"
 
@@ -42450,6 +42572,46 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[word-between-both-lines]",
 ]
 recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-keeps-prose-after-a-damaged-key"
+label = "a path fragment counts as key material even when the rest of the line is prose"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "    return start\n"
+replace = "    partial = re.compile(r\"\\s*[A-Za-z0-9+/=]{16,}\").match(reading, start)\n    return partial.end() if partial is not None else start\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_damaged_pem_without_eating_prose[path-in-prose]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "token-span-keeps-the-plain-reader-for-mixed-key-line-breaks"
+label = "a parsed prefix ends a quoted value before a physical line break"
+target = "recall_rules/__init__.py"
+symbol = "_PEM_JSON_VALUE"
+find = '''
+    + r'[ \t]*(?=\\[nr])(?:[^"\\\x00-\x1f]++|\\[^\x00-\x1f])*+)(?="|(?:\\)?\Z)'
+'''
+replace = '''
+    + r'[ \t]*(?=\\[nr])(?:[^"\\\x00-\x1f]++|\\[^\x00-\x1f])*+)'
+'''
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_a_partial_key_in_quoted_text_with_mixed_line_breaks",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "token-span-limits-a-serialized-key-to-its-value"
+label = "the partial PEM scan continues past the closing quote of a JSON value"
+target = "recall_rules/__init__.py"
+symbol = "private_key_spans"
+find = "_damaged_key_spans(text[value_start:value_end])"
+replace = "_damaged_key_spans(text[value_start:])"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_a_partial_key_up_to_the_json_value_boundary",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "token-span-needs-a-key-body"
@@ -42467,21 +42629,69 @@ recorded = "2026-12-30"
 id = "token-span-reads-a-quoted-key"
 label = "a quote mark ends a key that lost its end line"
 target = "recall_rules/__init__.py"
-symbol = "_KEY_LINES"
-find = "(?:[\\s>]|"
-replace = "(?:[\\s]|"
+symbol = "_PEM_PREFIX"
+find = '(?:>[ \t]*|[-+][ \t]+)*'
+replace = '(?:[-+][ \t]+)*'
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted-with-no-end-line]",
 ]
 recorded = "2026-12-26"
 
 [[proof]]
+id = "token-span-reads-a-serialized-key-in-an-array"
+label = "the quoted PEM opening must follow an object field name"
+target = "recall_rules/__init__.py"
+symbol = "_PEM_JSON_VALUE"
+find = '''
+    r'(?<!\\)"(?P<value>'
+'''
+replace = '''
+    r'"[ \t]*:[ \t]*"(?P<value>'
+'''
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_a_partial_key_in_a_serialized_array",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "token-span-reads-a-serialized-key-opening"
+label = "a recognized opening is only read at the beginning of a logical line"
+target = "recall_rules/__init__.py"
+symbol = "private_key_spans"
+find = '''
+    for value_start, value_end in values.items():
+        for start, end in _damaged_key_spans(text[value_start:value_end]):
+            yield value_start + start, value_start + end
+'''
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_a_partial_key_in_a_serialized_document",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "token-span-reads-a-truncated-json-key-value"
+label = "a quoted PEM value needs its closing quote before it can be read"
+target = "recall_rules/__init__.py"
+symbol = "_PEM_JSON_VALUE"
+find = '''
+    + r'[ \t]*(?=\\[nr])(?:[^"\\\x00-\x1f]++|\\[^\x00-\x1f])*+)(?="|(?:\\)?\Z)'
+'''
+replace = '''
+    + r'[ \t]*(?=\\[nr])(?:[^"\\\x00-\x1f]++|\\[^\x00-\x1f])*+)(?=")'
+'''
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_a_partial_key_in_a_truncated_json_value",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "token-span-reads-every-base64-character-of-a-key-with-no-end-line"
 label = "the lines of a key that lost its end line hold letters and digits only"
 target = "recall_rules/__init__.py"
-symbol = "_KEY_LINES"
-find = "[A-Za-z0-9+/=]{16,}+"
-replace = "[A-Za-z0-9]{16,}+"
+symbol = "_PEM_BODY_LINE"
+find = "[A-Za-z0-9+/]++={0,2}"
+replace = "[A-Za-z0-9]++"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line-with-plus-slash-and-padding]",
 ]
@@ -42527,9 +42737,9 @@ recorded = "2026-12-31"
 id = "token-span-reads-the-end-line-where-it-read-the-first"
 label = "the end line is looked for in another reading than the first line"
 target = "recall_rules/__init__.py"
-symbol = "_private_key_end"
-find = "_KEY_EDGE.search(reading, start)"
-replace = "_KEY_EDGE.search(text, start)"
+symbol = "private_key_spans"
+find = "_private_key_end(reading, first_line)"
+replace = "_private_key_end(text, first_line)"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[underscores-for-a-label]",
 ]
@@ -42580,26 +42790,56 @@ recorded = "2026-12-30"
 id = "token-span-reads-written-breaks-in-a-key-with-no-end-line"
 label = "a written line break ends a key that lost its end line"
 target = "recall_rules/__init__.py"
-symbol = "_KEY_LINES"
-find = "(?:[\\s>]|\\\\[nr])*+"
-replace = "[\\s>]*+"
+symbol = "_PEM_BREAK"
+find = '|\\r\\n|\\[nr]'
+replace = ""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks-with-no-end-line]",
 ]
 recorded = "2026-12-31"
 
 [[proof]]
+id = "token-span-recognises-damaged-pem"
+label = "only fully delimited PEMs are redacted"
+target = "recall_rules/__init__.py"
+symbol = "private_key_spans"
+find = '''
+    for start, end in _damaged_key_spans(text):
+        if start not in values:
+            yield start, end
+'''
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_damaged_pem_without_eating_prose[cut-body-and-prose]",
+    "tests/test_security_policy.py::test_secret_rule_redacts_damaged_pem_without_eating_prose[damaged-delimiters]",
+    "tests/test_security_policy.py::test_secret_rule_redacts_damaged_pem_without_eating_prose[missing-header]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "token-span-skips-a-lone-first-line"
 label = "a key's first line in prose counts as a key"
 target = "recall_rules/__init__.py"
-symbol = "token_spans"
-find = "                if end == first_line:\n"
-replace = "                if False:\n"
+symbol = "private_key_spans"
+find = "            if end != first_line:\n"
+replace = "            if True:\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[begin-line-in-prose]",
     "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[both-lines-in-prose]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-skips-example-pem-labels"
+label = "the damaged PEM reader treats an example label as a credential boundary"
+target = "recall_rules/__init__.py"
+symbol = "_damaged_key_spans"
+find = "        if edge is not None and _is_placeholder(edge[\"boundary\"]):\n            edge = None\n"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[example-pem-label]",
+]
+recorded = "2027-01-01"
 
 [[proof]]
 id = "token-span-skips-placeholders"
@@ -42612,6 +42852,19 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[documented-example]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-skips-unrelated-scans-for-key-documentation"
+label = "An ordinary documentation heading starts the unrelated token scan"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "    if not has_literal:\n        return\n"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_token_spans_skips_unrelated_scans_for_key_documentation",
+]
+expect = "assertion"
+recorded = "2027-01-01"
 
 [[proof]]
 id = "token-span-starts-at-the-token"
@@ -42630,8 +42883,8 @@ id = "token-span-stops-at-the-next-first-line"
 label = "a key that lost its end line takes the end line of the next key"
 target = "recall_rules/__init__.py"
 symbol = "_KEY_EDGE"
-find = "(?P<edge>BEGIN|END)"
-replace = "(?P<edge>END)"
+find = '-----(?P<edge>BEGIN|END) (?:[A-Z ]+ )?PRIVATE KEY-----'
+replace = '-----(?P<edge>END) (?:[A-Z ]+ )?PRIVATE KEY-----'
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
 ]
