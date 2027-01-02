@@ -15,14 +15,16 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
+import anyio
 import pytest
+from anyio.lowlevel import checkpoint
 from mcp.server.mcpserver import MCPServer
 
 from recall_mcp import server_calibration, server_memory_admin
@@ -214,6 +216,94 @@ def test_an_unkeyed_lite_erasure_without_an_assistant_opens_no_memo_lane(
 
     assert json.loads(payload)["sources_removed"] == ["fixture.md"]
     lane.assert_not_called()
+
+
+@pytest.mark.parametrize("phase", ["preparation", "mutation"])
+def test_only_an_erasure_preparation_failure_releases_the_key(phase: str) -> None:
+    """red_proofs.toml#erasure-preparation-failure-keeps-reservation"""
+    failure = OSError("temporary storage read failed")
+    release = AsyncMock()
+    result = ForgetResult(chunks_removed=1, sources_removed=["memo-1"], message="erased")
+    assistant = SimpleNamespace(
+        folder=Path("notes"),
+        path_of=Mock(return_value=Path("notes/memo-1.md")),
+        folder_memo=Mock(side_effect=[failure, "memo-1"] if phase == "preparation" else ["memo-1"]),
+        check_memo_name=Mock(),
+        forget_result=Mock(return_value=result, side_effect=failure if phase == "mutation" else None),
+    )
+    deps = _erase_deps(
+        {"limiter": SimpleNamespace(release_idempotency_reservation=release)},
+        access_context=Mock(return_value=None),
+        assistant=assistant,
+    )
+    eraser = Mock()
+
+    def erase() -> str:
+        return asyncio.run(_erase(
+            deps, cast(Any, object()), ["memo-1"], "retry-key",
+            operation="recall_forget", tool="forget", eraser=eraser,
+        ))
+
+    with pytest.raises(OSError) as exc:
+        erase()
+    assert exc.value is failure
+    eraser.assert_not_called()
+    cast(AsyncMock, deps.record_mutation_result).assert_not_awaited()
+    if phase == "preparation":
+        assistant.forget_result.assert_not_called()
+        assert release.await_count == 1, "preparation failure kept the unused reservation"
+        release.assert_awaited_once_with("tenant-a", "retry-key")
+        assert json.loads(erase())["sources_removed"] == ["memo-1"]
+    else:
+        assistant.forget_result.assert_called_once()
+        release.assert_not_awaited()
+
+
+def test_cancelled_erasure_preparation_releases_the_key_and_keeps_the_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#erasure-preparation-release-is-interrupted-by-cancellation"""
+    failure = OSError("temporary storage read failed")
+    errors: list[OSError] = []
+    released: list[tuple[str, str]] = []
+
+    async def release(tenant: str, key: str) -> None:
+        await checkpoint()
+        released.append((tenant, key))
+
+    assistant = SimpleNamespace(
+        folder=Path("notes"),
+        path_of=Mock(return_value=Path("notes/memo-1.md")),
+        folder_memo=Mock(side_effect=failure),
+    )
+    deps = _erase_deps(
+        {"limiter": SimpleNamespace(release_idempotency_reservation=release)},
+        access_context=Mock(return_value=None),
+        assistant=assistant,
+    )
+    eraser = Mock()
+
+    async def erase() -> None:
+        with anyio.CancelScope() as scope:
+            async def fail_in_cancelled_scope(action: Callable[[], str]) -> str:
+                try:
+                    return action()
+                finally:
+                    scope.cancel()
+
+            monkeypatch.setattr(server_memory_admin, "_to_thread", fail_in_cancelled_scope)
+            try:
+                await _erase(
+                    deps, cast(Any, object()), ["memo-1"], "retry-key",
+                    operation="recall_forget", tool="forget", eraser=eraser,
+                )
+            except OSError as exc:
+                errors.append(exc)
+
+    anyio.run(erase)
+    eraser.assert_not_called()
+    assert errors == [failure], "cancellation replaced the original preparation error"
+    assert released == [("tenant-a", "retry-key")]
 
 
 def test_a_folder_memo_the_assistant_cannot_erase_goes_to_the_plain_eraser_by_path() -> None:
