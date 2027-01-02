@@ -655,6 +655,7 @@ class AssistantMemos(MemoFolder):
     ) -> None:
         """Refuse, before any write, an erasure of `name`, read by `folder_memo` as `memo`: when another memory has that
         name too while the memo is there or is stored at the address typed, and when the caller may not erase the memo."""
+        from recall.exact_erasure import held_addresses
         from recall.memory_lifecycle import (
             ErasureNotAuthorized, ErasureRequestInvalid, _erasure_targets, _may_erase_each_by_path, _refused_as_named,
             resolve_erasure_sources,
@@ -672,14 +673,24 @@ class AssistantMemos(MemoFolder):
             found = resolve_erasure_sources(target, forms, shadow_store)
             others = (others if by_name else set()) | {source for form in forms for source in found.get(form, ())} - own
             listed = sorted(rows | others)
+            memo_path = str(path)
+            if (others and on_disk and key and not rows
+                    and security_policy is not None and security_context is not None):
+                has_full_path_rule = any(
+                    security_policy.decide(address, security_context).classification is not None for address in own
+                )
+                if not has_full_path_rule and not held_addresses((target, shadow_store), sorted(own)):
+                    memo_path = key[0]
+            disclosed_paths = sorted({memo_path, *listed})
             if others and _may_erase_each_by_path(
-                target, shadow_store, listed, security_policy, security_context, withdraw=withdraw
+                target, shadow_store, disclosed_paths, security_policy, security_context, withdraw=withdraw
             ):
                 raise ErasureRequestInvalid((
-                    f"source {name!r} is ambiguous: it fits the memo {str(path)!r} and the stored memories {listed!r}. "
+                    f"source {name!r} is ambiguous: it fits the memo {memo_path!r} and the stored memories {listed!r}. "
                     "Nothing was erased. RE-call cannot tell which one is meant, and a listed memory may be this memo "
                     "or another one. Look at each first (see recall_forget_memo in docs/API.md); `recall forget` with "
-                    "its address erases only that one. The memo is gone once each address that holds it is erased and "
+                    "a listed stored address erases only that one."
+                    " The memo is gone once each address that holds it is erased and "
                     "its file is deleted."
                 ).replace("\\\\", "\\"))
             if others:

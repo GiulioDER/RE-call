@@ -1786,8 +1786,8 @@ id = "assistant-erasure-refusal-ignores-the-policy"
 label = "the refusal lists a memory the source policy keeps from the caller"
 target = "recall_mcp/assistant.py"
 symbol = "AssistantMemos.check_memo_name"
-find = "target, shadow_store, listed, security_policy, security_context, withdraw=withdraw"
-replace = "target, shadow_store, listed, None, None, withdraw=withdraw"
+find = "target, shadow_store, disclosed_paths, security_policy, security_context, withdraw=withdraw"
+replace = "target, shadow_store, disclosed_paths, None, None, withdraw=withdraw"
 tests = [
     "tests/test_assistant_erasure_names.py::test_a_caller_the_policy_keeps_from_the_other_memory_is_not_told_of_it",
     "tests/test_assistant_erasure_names.py::test_only_a_caller_who_may_erase_the_stored_memory_is_told_its_address[recall_forget-False]",

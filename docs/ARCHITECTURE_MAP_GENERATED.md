@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 598
-Cross package edges: 448
+Cross package edges: 449
 
 ## Highest fan in modules
 
@@ -79,10 +79,10 @@ Cross package edges: 448
 | 22 | `recall` |
 | 22 | `recall.application.trusted_retrieval` |
 | 22 | `recall.cli_commands.provenance_cmd` |
+| 22 | `recall_mcp.assistant` |
 | 22 | `recall_mcp.server_memory_admin` |
 | 21 | `recall.fact_retraction` |
 | 21 | `recall.rewrite` |
-| 21 | `recall_mcp.assistant` |
 | 20 | `recall.cli_commands.search_cmd` |
 | 20 | `recall.doctor` |
 | 20 | `recall.store` |
@@ -174,6 +174,7 @@ They are observations, not automatic failures.
 | `recall_mcp.assistant` | `recall.declared_keys` |
 | `recall_mcp.assistant` | `recall.embeddings` |
 | `recall_mcp.assistant` | `recall.errors` |
+| `recall_mcp.assistant` | `recall.exact_erasure` |
 | `recall_mcp.assistant` | `recall.fact_retraction` |
 | `recall_mcp.assistant` | `recall.frontmatter` |
 | `recall_mcp.assistant` | `recall.lite` |
@@ -1117,7 +1118,7 @@ They are observations, not automatic failures.
 | `recall_interop.memory_benchmarks` | 7 | 197 |
 | `recall_mcp` | 0 | 0 |
 | `recall_mcp.access_log` | 1 | 1 |
-| `recall_mcp.assistant` | 21 | 265 |
+| `recall_mcp.assistant` | 22 | 265 |
 | `recall_mcp.auth` | 4 | 49 |
 | `recall_mcp.codex_server` | 2 | 361 |
 | `recall_mcp.compat` | 0 | 0 |

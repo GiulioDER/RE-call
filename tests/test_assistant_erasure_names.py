@@ -224,7 +224,7 @@ def _on_disk(memo: Path) -> bool:
     return memo.is_file()
 
 
-def _names_each(refusal: str, memo: Path, other: str) -> bool:
+def _names_each(refusal: str, memo: Path | str, other: str) -> bool:
     return refusal.startswith("RAISED ErasureRequestInvalid") and all(
         part in refusal for part in ("is ambiguous", f"'{memo}'", f"'{other}'", "`recall forget`")
     )
@@ -1145,23 +1145,33 @@ def test_the_command_line_erases_a_memory_stored_under_a_memo_name(
         assert _texts(store, memo.name) == [], "the command left the memory stored"
 
 
-@pytest.mark.parametrize("allowed", [True, False])
+@pytest.mark.parametrize(
+    ("allowed", "absolute_rule"),
+    [pytest.param(True, False, id="True"), pytest.param(False, False, id="False"),
+     pytest.param(True, True, id="absolute")],
+)
 @pytest.mark.parametrize("tool", ["recall_forget", "recall_withdraw", "recall_forget_memo"])
 def test_only_a_caller_who_may_erase_the_stored_memory_is_told_its_address(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, tool: str, allowed: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, tool: str,
+    allowed: bool, absolute_rule: bool,
 ) -> None:
-    """N5 for a memo with its file only, beside a memory of another root filed under its name, under a source
-    policy written on file names.
+    """N5 for a file-only memo beside a stored namesake. The memo path shown follows its source policy.
     red_proofs.toml#assistant-erasure-refusal-ignores-the-policy
     red_proofs.toml#assistant-erasure-refusal-asks-the-policy-for-the-memos-path"""
     memo, store = _write_note(_notes_folder(tmp_path, monkeypatch)), _empty_store("lite", tmp_path, request)
-    policy, other = _policy({"memos": "local" if allowed else "owner"}), "/another/root/memos/note-0001.md"
+    rules = {"memos": "local" if allowed else "owner"}
+    if absolute_rule:
+        rules[str(memo)] = "local"
+    policy, other = _policy(rules), "/another/root/memos/note-0001.md"
     _store_as(store, other, dim=DIM, file="memos/note-0001.md", security_policy_digest=policy.digest)
     asked = {"memo_id": "note-0001"} if tool == "recall_forget_memo" else {"sources": ["note-0001"]}
     refusal = _tool(store, policy)(tool, **asked)
     assert (_texts(store, other), memo.exists()) == ([WALNUT], True), f"a refused erasure wrote something: {refusal}"
     if allowed:
-        assert _names_each(refusal, memo, other), f"a caller who may erase the memory is not told of it: {refusal}"
+        shown_memo = str(memo) if absolute_rule else "memos/note-0001.md"
+        assert _names_each(refusal, shown_memo, other), f"a caller who may erase the memory is not told of it: {refusal}"
+        if not absolute_rule:
+            assert str(memo) not in refusal, f"the relative policy did not authorize this absolute path: {refusal}"
     else:
         assert refusal.startswith("RAISED ErasureNotAuthorized"), f"a denied caller was let in: {refusal}"
         assert other not in refusal, f"a denied caller is told an address: {refusal}"
