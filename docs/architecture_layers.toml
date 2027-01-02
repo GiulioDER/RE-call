@@ -732,6 +732,7 @@ belongs here."""
     "recall_agent.rendering",
     "recall_mcp",
     "recall_mcp.access_log",
+    "recall_mcp.answerability_shadow",
     "recall_mcp.assistant",
     "recall_mcp.auth",
     "recall_mcp.codex_server",

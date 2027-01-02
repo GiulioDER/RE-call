@@ -303,6 +303,12 @@ OPENROUTER_API_KEY=
 #                                                      # reports failed. `off` removes it, never 0.
 # RECALL_ANSWERABILITY_JUDGE_MODE=annotate             # or gate; gate needs the judge on, and a
 #                                                      # server or CLI refuses it otherwise.
+# RECALL_ANSWERABILITY_SHADOW_FILE=                     # optional private SQLite spool on Linux.
+# Captures the exact final question and citable text of calibrated, single-code-tenant MCP text
+# responses for an opt-in pilot. Set it only on a consenting session's server. It uses caller egress
+# policy and is disabled in gate mode. Initialize a private, expiring spool before enabling it.
+# Counts and payload hashes are recorded separately from any paid replay. Capture has a fixed limit
+# of 250 distinct questions and the spool must be removed after the audited pilot retention window.
 # In gate mode, every trusted retrieval with an ok or low_confidence top hit SENDS THOSE TOP HITS
 # to the judge. A not_stated verdict turns each judged ok hit into not_stated, and a result left
 # with no ok hit abstains with the judge's reason. A stated verdict only annotates query_support:

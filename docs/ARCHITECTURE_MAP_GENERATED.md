@@ -8,15 +8,15 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
-Modules: 596
-Cross package edges: 446
+Modules: 597
+Cross package edges: 450
 
 ## Highest fan in modules
 
 | Upstream modules | Module |
 |---:|---|
-| 359 | `recall_mcp.codex_server` |
-| 358 | `recall_mcp.server` |
+| 360 | `recall_mcp.codex_server` |
+| 359 | `recall_mcp.server` |
 | 330 | `recall_mcp.server_reasoning` |
 | 329 | `recall_mcp.server_ingest` |
 | 328 | `recall.cli_commands.wizard_cmd` |
@@ -25,13 +25,13 @@ Cross package edges: 446
 | 324 | `recall.desktop.main_window` |
 | 321 | `recall.cli_commands.calibration_cmd` |
 | 320 | `recall_mcp.service` |
+| 316 | `recall_mcp.server_task_decisions` |
 | 315 | `recall.desktop.settings_page` |
-| 315 | `recall_mcp.server_task_decisions` |
-| 314 | `recall_mcp.server_caller_model` |
+| 315 | `recall_mcp.server_caller_model` |
 | 313 | `recall_mcp.server_lifespan` |
 | 312 | `recall.desktop.install_ui` |
 | 310 | `recall_mcp.server_calibration` |
-| 309 | `recall_mcp.server_search` |
+| 310 | `recall_mcp.server_search` |
 | 308 | `recall.cli_commands.dashboard_cmd` |
 | 307 | `recall.dashboard.server` |
 | 306 | `recall.cli_commands.setup_cmd` |
@@ -68,7 +68,7 @@ Cross package edges: 446
 | 28 | `recall_mcp.server_reasoning` |
 | 27 | `recall.trust` |
 | 26 | `recall.index` |
-| 25 | `recall_mcp.server_search` |
+| 26 | `recall_mcp.server_search` |
 | 24 | `recall.lite.store` |
 | 24 | `recall_mcp.settings` |
 | 23 | `recall.application.provenance` |
@@ -165,6 +165,10 @@ They are observations, not automatic failures.
 | `recall_interop.memory_benchmarks` | `recall.retriever` |
 | `recall_interop.memory_benchmarks` | `recall.store` |
 | `recall_mcp.access_log` | `recall.observability` |
+| `recall_mcp.answerability_shadow` | `recall.answerability` |
+| `recall_mcp.answerability_shadow` | `recall.application.models` |
+| `recall_mcp.answerability_shadow` | `recall.observability` |
+| `recall_mcp.answerability_shadow` | `recall.security_policy` |
 | `recall_mcp.assistant` | `recall._env` |
 | `recall_mcp.assistant` | `recall.application.models` |
 | `recall_mcp.assistant` | `recall.application.provenance` |
@@ -1113,9 +1117,10 @@ They are observations, not automatic failures.
 | `recall_interop.memory_benchmarks` | 7 | 197 |
 | `recall_mcp` | 0 | 0 |
 | `recall_mcp.access_log` | 1 | 1 |
+| `recall_mcp.answerability_shadow` | 4 | 152 |
 | `recall_mcp.assistant` | 19 | 263 |
 | `recall_mcp.auth` | 4 | 49 |
-| `recall_mcp.codex_server` | 2 | 359 |
+| `recall_mcp.codex_server` | 2 | 360 |
 | `recall_mcp.compat` | 0 | 0 |
 | `recall_mcp.config_report` | 3 | 205 |
 | `recall_mcp.desktop_ingest` | 17 | 286 |
@@ -1132,19 +1137,19 @@ They are observations, not automatic failures.
 | `recall_mcp.query_construction_api` | 15 | 219 |
 | `recall_mcp.related_api` | 10 | 156 |
 | `recall_mcp.rescue_builder` | 7 | 101 |
-| `recall_mcp.server` | 30 | 358 |
+| `recall_mcp.server` | 30 | 359 |
 | `recall_mcp.server_assistant` | 11 | 298 |
 | `recall_mcp.server_auth` | 5 | 209 |
 | `recall_mcp.server_calibration` | 6 | 310 |
-| `recall_mcp.server_caller_model` | 19 | 314 |
+| `recall_mcp.server_caller_model` | 19 | 315 |
 | `recall_mcp.server_common` | 16 | 295 |
 | `recall_mcp.server_facts` | 7 | 297 |
 | `recall_mcp.server_ingest` | 23 | 329 |
 | `recall_mcp.server_lifespan` | 35 | 313 |
 | `recall_mcp.server_memory_admin` | 22 | 298 |
 | `recall_mcp.server_reasoning` | 28 | 330 |
-| `recall_mcp.server_search` | 25 | 309 |
-| `recall_mcp.server_task_decisions` | 19 | 315 |
+| `recall_mcp.server_search` | 26 | 310 |
+| `recall_mcp.server_task_decisions` | 19 | 316 |
 | `recall_mcp.service` | 61 | 320 |
 | `recall_mcp.settings` | 24 | 204 |
 | `recall_mcp.stale_reports_api` | 5 | 191 |

@@ -32,6 +32,7 @@ from recall.store import PgVectorStore
 from recall.temporal_scope import is_out_of_scope
 from recall.trust_policy import TrustMode, TrustRefusal
 from recall_mcp.access_log import caller_identity, record_access
+from recall_mcp.answerability_shadow import CAPTURE_FILE, capture as capture_answerability_shadow
 from recall_mcp.auth import SCOPE_FEDERATE, SCOPE_READ
 from recall_mcp.compat import serving_json as _serving_json
 from recall.application.evidence_cards import EvidenceRegistrationBusy
@@ -379,6 +380,12 @@ async def _run_retrieval_tool(
             raise ToolError("Evidence is temporarily unavailable. Retry the request.") from exc
         except ImageQueryUnserved as exc:
             raise ToolError(str(exc)) from exc
+        env = _runtime_env_for(state)
+        if image is None and env.get(CAPTURE_FILE) and retrieval_plan.selected_tenants == (store.tenant,):
+            capture_answerability_shadow(
+                env, state.get("source_security_policy"), deps.access_context(state, store),
+                retrieval_plan.selected_tenants, tool, result,
+            )
         if locale is None:
             return _serving_json(result)
         return await _translation_to_thread(
