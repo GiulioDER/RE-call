@@ -528,6 +528,10 @@ is judged on the fact ledger. The
 `idempotency_key`. If neither receipt is available, the server returns
 `reconciliation_required` and does not execute the mutation again.
 
+When `recall_forget` or `recall_withdraw` encounters an error while resolving assistant memo names
+before erasure starts, it returns the original error and releases the unused key for retry. A
+failure after erasure starts retains the existing reconciliation behavior.
+
 The stored receipt and Redis copy of `recall_index` and `recall_ingest` leave
 `ambiguous_references` empty, so a replayed answer lists none; the live answer lists those it found.
 A receipt stored before an upgrade to this behavior keeps its list until it expires.

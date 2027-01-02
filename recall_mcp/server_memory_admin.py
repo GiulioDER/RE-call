@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from functools import partial
 from pathlib import PurePath
 from typing import Any
 
+import anyio
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
@@ -58,6 +58,7 @@ from recall_mcp.server_common import (
     _mutation_fingerprint,
     _quoted,
     _release_mutation_reservation,
+    _release_without_receipt,
     _runtime_settings_for,
     shows_form,
 )
@@ -256,10 +257,18 @@ async def _erase(
             exact=exact,
         )
 
-    folder_memos = partial(
-        _folder_memos, assistant, sources, store, shadow,
-        withdraw=operation == "recall_withdraw", security_policy=policy, security_context=security_context,
-    )
+    preparation_failed = False
+
+    def folder_memos() -> dict[str, str]:
+        nonlocal preparation_failed
+        try:
+            return _folder_memos(
+                assistant, sources, store, shadow, withdraw=operation == "recall_withdraw",
+                security_policy=policy, security_context=security_context,
+            )
+        except Exception:  # noqa: BLE001  # BROAD-CATCH: cleanup-only; mark an unused reservation
+            preparation_failed = True
+            raise
 
     def erase_request(memos: dict[str, str]) -> str:
         if not memos or assistant is None:
@@ -321,6 +330,11 @@ async def _erase(
             raise ToolError(json.dumps({
                 "error": "erasure_lock_busy", "message": f"{refused}; nothing was deleted, so try again",
             }, sort_keys=True)) from refused
+        raise
+    except Exception:  # BROAD-CATCH: cleanup-only; preserve the original erasure error
+        if preparation_failed and idempotency_key:
+            with anyio.CancelScope(shield=True):
+                await _release_without_receipt(state, store.tenant, idempotency_key)
         raise
     await deps.record_mutation_result(
         state,

@@ -9080,6 +9080,35 @@ tests = [
 recorded = "2026-12-24"
 
 [[proof]]
+id = "erasure-preparation-failure-keeps-reservation"
+label = "a read-only memo preparation failure does not release the reserved key"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "                await _release_without_receipt(state, store.tenant, idempotency_key)"
+replace = "                pass"
+tests = [
+    "tests/test_mcp_calibration_erasure_bodies.py::test_only_an_erasure_preparation_failure_releases_the_key[preparation]",
+]
+recorded = "2027-01-01"
+
+[[proof]]
+id = "erasure-preparation-release-is-interrupted-by-cancellation"
+label = "cancellation interrupts unused reservation release and replaces the read error"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = """
+            with anyio.CancelScope(shield=True):
+                await _release_without_receipt(state, store.tenant, idempotency_key)
+"""
+replace = """
+            await _release_without_receipt(state, store.tenant, idempotency_key)
+"""
+tests = [
+    "tests/test_mcp_calibration_erasure_bodies.py::test_cancelled_erasure_preparation_releases_the_key_and_keeps_the_error",
+]
+recorded = "2027-01-01"
+
+[[proof]]
 id = "erasure-record-marks-a-partly-verified-memo"
 label = "one row no policy wrote marks a memo another row verifies"
 target = "recall/supersession_records.py"
