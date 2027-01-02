@@ -66,6 +66,7 @@ __all__ = [
     "answerability_mode",
     "bundle_evidence",
     "caller_judge",
+    "evidence_payload",
     "judge_query_support",
     "judged",
     "judged_bundle",
@@ -155,6 +156,7 @@ def parse_judge(text: str) -> tuple[bool, float]:
 
 
 def evidence_payload(question: str, chunks: Sequence[JudgeEvidence]) -> str:
+    """Serialize the question and ordered citable passages in the judge's input format."""
     evidence = [{"chunk_id": c["chunk_id"], "source": c["source"], "text": c["text"]}
                 for c in chunks]
     return json.dumps({"question": question, "evidence": evidence}, ensure_ascii=False)

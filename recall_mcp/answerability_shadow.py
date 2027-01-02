@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import os
 import sqlite3
 import stat
@@ -87,7 +88,12 @@ def _append(file: str, tool: str, result: SearchResult | EvidenceResult, capture
     with closing(sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True, timeout=0.25)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT expires_at FROM shadow_run WHERE singleton = 1").fetchone()
-        if row is None or row[0] <= time.time():
+        if row is None:
+            return "run_expired"
+        expires_at = row[0]
+        if not isinstance(expires_at, (int, float)) or not math.isfinite(expires_at):
+            return "invalid_deadline"
+        if expires_at <= time.time():
             return "run_expired"
         if conn.execute("SELECT count(*) FROM shadow_packets").fetchone()[0] >= MAX_CAPTURES:
             return "capture_limit"

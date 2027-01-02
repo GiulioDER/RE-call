@@ -380,22 +380,24 @@ async def _run_retrieval_tool(
             raise ToolError("Evidence is temporarily unavailable. Retry the request.") from exc
         except ImageQueryUnserved as exc:
             raise ToolError(str(exc)) from exc
+        if locale is None:
+            response = _serving_json(result)
+        else:
+            response = await _translation_to_thread(
+                lambda: render(
+                    result,
+                    locale,
+                    state.get("translation_provider")
+                    or provider_from_env(dict(_runtime_env_for(state))),
+                )
+            )
         env = _runtime_env_for(state)
         if image is None and env.get(CAPTURE_FILE) and retrieval_plan.selected_tenants == (store.tenant,):
             capture_answerability_shadow(
                 env, state.get("source_security_policy"), deps.access_context(state, store),
                 retrieval_plan.selected_tenants, tool, result,
             )
-        if locale is None:
-            return _serving_json(result)
-        return await _translation_to_thread(
-            lambda: render(
-                result,
-                locale,
-                state.get("translation_provider")
-                or provider_from_env(dict(_runtime_env_for(state))),
-            )
-        )
+        return response
 
 
 def _search_memory_run(
