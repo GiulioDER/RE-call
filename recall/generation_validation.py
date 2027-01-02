@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import datetime
@@ -48,10 +49,15 @@ from recall.supersession_hold import (
     held_targets,
     hold_unapproved,
     pg_approve,
-    standing_of,
 )
 from recall.supersession_records import pg_record_revision, pg_records
-from recall.supersession import reference_path_key, resolve_supersession_graph, supersession_rows_sql
+from recall.supersession import (
+    chunk_supersedes_targets,
+    reference_path_key,
+    resolve_supersession_graph,
+    supersession_rows_sql,
+)
+from recall.supersession_model import SUPERSEDES_APPROVED_AT_KEY, supersession_approval_time
 from recall.types import Chunk
 from recall.uploads import in_upload_staging
 from recall.generation_types import _StepPrecondition, _failure
@@ -66,18 +72,6 @@ _REVIEWABLE_HELD_SUPERSESSIONS_SQL = (
     "WHERE c.tenant_id = %s AND g.state IN ('active', 'ready') "
     f"AND c.metadata ? '{SUPERSEDES_HELD_KEY}'"
 )
-
-
-def _carry_effective_targets(source: str, metadata: dict[str, Any], standing: SupersessionStanding) -> None:
-    """Keep already effective targets and their original approval dates across staged revisions."""
-    local = standing_of([(source, metadata)])[source]
-    effective = {reference_path_key(target) for target in local.effective}
-    carried = tuple(
-        (target, when) for target, when in standing.approved_at if reference_path_key(target) not in effective
-    )
-    hold_unapproved(metadata, SupersessionStanding(
-        effective=(*local.effective, *standing.effective), approved_at=(*local.approved_at, *carried),
-    ), hold_new=True)
 
 
 class GenerationValidationMixin:
@@ -320,12 +314,10 @@ class GenerationValidationMixin:
     def _reconcile_supersession_approvals(
         self, conn: psycopg.Connection, generation_id: str, chunks: Sequence[Chunk], *, hold_revision: object,
     ) -> bool:
-        """Refresh exact approvals and staged supersession standing under the tenant lock."""
+        """Apply approvals of the same revision that arrived during validation."""
         pending = [chunk for chunk in chunks if held_targets(chunk.metadata)]
         if not pending:
             return False
-        staged_sources = sorted({chunk.source for chunk in pending if in_upload_staging(chunk.source, self.tenant_id)})
-        standing = standing_of(self._reviewable_supersession_rows(conn, staged_sources))
         approved = self._supersession_approvals_since_hold(
             conn, sorted({chunk.source for chunk in pending}), hold_revision,
         )
@@ -334,13 +326,13 @@ class GenerationValidationMixin:
             revision = chunk.metadata.get("content_hash")
             if revision is not None and not isinstance(revision, str):
                 continue
+            approvals = approved.get((chunk.source, revision))
+            if not approvals:
+                continue
             before = dict(chunk.metadata)
-            approval = approved.get((chunk.source, revision, held_targets(chunk.metadata)))
-            if approval is not None:
-                approve_in(chunk.metadata, *approval)
-            current = standing.get(chunk.source)
-            if current is not None and current.effective:
-                _carry_effective_targets(chunk.source, chunk.metadata, current)
+            allow_partial = bool(revision) and in_upload_staging(chunk.source, self.tenant_id)
+            for claim, approved_at in approvals:
+                approve_in(chunk.metadata, claim, approved_at, allow_partial=allow_partial)
             if chunk.metadata != before:
                 updates.append((Jsonb(chunk.metadata), self.tenant_id, generation_id, chunk.id))
         if updates:
@@ -354,11 +346,20 @@ class GenerationValidationMixin:
 
     def _supersession_approvals_since_hold(
         self, conn: psycopg.Connection, sources: Sequence[str], hold_revision: object,
-    ) -> dict[tuple[str, str | None, tuple[str, ...]], tuple[HeldSupersession, datetime]]:
-        # A build produced before the watermark was added can still use current standing.
+    ) -> dict[tuple[str, str | None], list[tuple[HeldSupersession, datetime]]]:
+        """Group approvals by exact revision, in newest-first ledger order."""
+        grouped: defaultdict[tuple[str, str | None], list[tuple[HeldSupersession, datetime]]] = defaultdict(list)
+        for claim, approved_at in reversed(self._supersession_approval_events(conn, sources, hold_revision)):
+            grouped[claim.source, claim.revision].append((claim, approved_at))
+        return dict(grouped)
+
+    def _supersession_approval_events(
+        self, conn: psycopg.Connection, sources: Sequence[str], hold_revision: object,
+    ) -> list[tuple[HeldSupersession, datetime]]:
+        """Read approval events after a valid build watermark, in ledger order."""
         if type(hold_revision) is not int or hold_revision < 0:
-            return {}
-        approved: dict[tuple[str, str | None, tuple[str, ...]], tuple[HeldSupersession, datetime]] = {}
+            return []
+        approved: list[tuple[HeldSupersession, datetime]] = []
         for source, file, revision, targets, approved_at in conn.execute(
             "SELECT source_uri, payload->>'file', payload->>'revision', payload->'targets', created_at "
             "FROM recall_audit_events WHERE tenant_id = %s AND event_type = %s "
@@ -370,8 +371,7 @@ class GenerationValidationMixin:
             (self.tenant_id, APPROVED_EVENT, list(sources), hold_revision),
         ).fetchall():
             if isinstance(targets, list) and all(isinstance(target, str) for target in targets):
-                claim = HeldSupersession(source, file, tuple(targets), revision)
-                approved[(claim.source, claim.revision, claim.targets)] = (claim, approved_at)
+                approved.append((HeldSupersession(source, file, tuple(targets), revision), approved_at))
         return approved
 
     def validate(self, generation_id: str) -> ValidationResult:
@@ -389,22 +389,53 @@ class GenerationValidationMixin:
     def _reviewable_supersession_rows(
         self, conn: psycopg.Connection, sources: Sequence[str],
     ) -> list[tuple[str, Mapping[str, Any]]]:
+        """Read standing from the active generation and its current ready candidates."""
         if not sources:
             return []
         return conn.execute(
             "SELECT c.source_uri, c.metadata FROM recall_chunks_v1 AS c "
             "JOIN recall_generations AS g "
             "  ON g.tenant_id = c.tenant_id AND g.generation_id = c.generation_id "
-            "WHERE c.tenant_id = %s AND g.state IN ('active', 'ready') AND c.source_uri = ANY(%s)",
+            "LEFT JOIN recall_generations AS served ON served.tenant_id = g.tenant_id AND served.state = 'active' "
+            "WHERE c.tenant_id = %s AND c.source_uri = ANY(%s) "
+            "AND (g.state = 'active' OR (g.state = 'ready' "
+            "AND g.parent_generation_id IS NOT DISTINCT FROM served.generation_id "
+            "AND (served.activated_at IS NULL OR g.created_at >= served.activated_at)))",
             (self.tenant_id, list(sources)),
         ).fetchall()
+
+    def _staged_approval_stamps(
+        self, conn: psycopg.Connection, sources: Sequence[str],
+    ) -> dict[tuple[str, str], dict[str, datetime | None]]:
+        # A live stamp ends with its holding cycle. Its audit event ties it to the reviewed bytes,
+        # including when a previous release copied the stamp to edited text. A declaration in effect
+        # with no stamp was indexed before the hold and stays in effect for the same bytes.
+        audited = {
+            (claim.source, claim.revision, reference_path_key(target), timestamp)
+            for claim, timestamp in self._supersession_approval_events(conn, sources, 0)
+            for target in claim.targets
+        }
+        stamps: defaultdict[tuple[str, str], dict[str, datetime | None]] = defaultdict(dict)
+        for source, metadata in self._reviewable_supersession_rows(conn, sources):
+            revision = metadata.get("content_hash")
+            if not isinstance(revision, str) or not revision:
+                continue
+            found = stamps[source, revision]
+            stored_stamps = metadata.get(SUPERSEDES_APPROVED_AT_KEY, {})
+            for target in chunk_supersedes_targets(metadata):
+                timestamp = supersession_approval_time(metadata, target)
+                unstamped = isinstance(stored_stamps, Mapping) and target not in stored_stamps
+                if unstamped or (source, revision, reference_path_key(target), timestamp) in audited:
+                    prior = found.get(target, timestamp)
+                    found[target] = min(prior, timestamp) if prior is not None and timestamp is not None else None
+        return dict(stamps)
 
     def _hold_staged_supersession(self, generation_id: str) -> int:
         """Hold what the uploads of this build declare and no person approved
         (`recall.supersession_hold`), for rows built from text and rows reused alike.
 
-        A build has no write channel, so the upload path decides, and what is in effect already is
-        read from the active and READY generations. The tenant lock orders this with an approval:
+        A build has no write channel, so the upload path decides. Only approval that still applies
+        to this revision is inherited. The tenant lock orders this with an approval:
         validation reconciles approvals newer than the returned revision after checking the graph.
         """
         with self._connect() as conn, conn.transaction():
@@ -423,12 +454,14 @@ class GenerationValidationMixin:
             if not staged:
                 return hold_revision
             sources = sorted({source for _chunk_id, source, _metadata in staged})
-            rows = self._reviewable_supersession_rows(conn, sources)
-            absent = sorted(set(sources) - {str(source) for source, _metadata in rows})
-            standing = standing_of(rows, pg_records(conn, self.tenant_id, "recall_chunks_v1", absent))
+            approvals = self._staged_approval_stamps(conn, sources)
             for chunk_id, source, metadata in staged:
                 before = dict(metadata)
-                hold_unapproved(metadata, standing.get(source, SupersessionStanding()), hold_new=True)
+                stamps = approvals.get((source, str(metadata.get("content_hash") or "")), {})
+                standing = SupersessionStanding(effective=tuple(stamps), approved_at=tuple(
+                    (target, when) for target, when in stamps.items() if when is not None
+                ))
+                hold_unapproved(metadata, standing, hold_new=True)
                 if metadata != before:
                     conn.execute(
                         "UPDATE recall_chunks_v1 SET metadata = %s "
@@ -439,10 +472,12 @@ class GenerationValidationMixin:
 
     def held_supersessions(self) -> list[HeldSupersession]:
         """The declarations held in the active generation, and in a READY one an upload has built
-        and nobody has promoted yet, which is where a new upload's declaration waits first."""
+        and nobody has promoted yet. The active hold represents a shared revision when present."""
         with self._connect() as conn:
             return held_claims(conn.execute(
-                _REVIEWABLE_HELD_SUPERSESSIONS_SQL, (self.tenant_id,),
+                _REVIEWABLE_HELD_SUPERSESSIONS_SQL
+                + " ORDER BY (g.state = 'active') DESC, g.created_at DESC, g.generation_id, c.chunk_id",
+                (self.tenant_id,),
             ).fetchall())
 
     def approve_supersession(self, claim: HeldSupersession) -> None:
@@ -454,12 +489,13 @@ class GenerationValidationMixin:
         with self._connect() as conn, conn.transaction():
             self._source_lock(conn, self.tenant_id, claim.source)
             self._lock_tenant_state(conn)
-            reviewable = held_claims(conn.execute(
+            reviewable = conn.execute(
                 _REVIEWABLE_HELD_SUPERSESSIONS_SQL + " AND c.source_uri = %s",
                 (self.tenant_id, claim.source),
-            ).fetchall())
+            ).fetchall()
             if not any(
-                held.revision == claim.revision and held.targets == claim.targets for held in reviewable
+                metadata.get("content_hash") == claim.revision and held_targets(metadata) == claim.targets
+                for _source, metadata in reviewable
             ):
                 raise SupersessionNotHeld(claim)
             # Retired generations can still be pinned or restored by rollback.
@@ -478,40 +514,12 @@ class GenerationValidationMixin:
             changed = pg_approve(
                 conn, claim, tenant=self.tenant_id, table="recall_chunks_v1",
                 id_columns=("generation_id", "chunk_id"), source_column="source_uri", approved_by=self.actor,
+                allow_partial=bool(claim.revision) and in_upload_staging(claim.source, self.tenant_id),
                 generation_ids=list(generations), approved_at=approved_at,
             )
             changed_generations = {str(generation_id) for generation_id, _chunk_id in changed}
-            ready_ids = [generation_id for generation_id, state in generations.items() if state == "ready"]
-            changed_generations.update(self._carry_approval_to_ready(conn, ready_ids, claim, approved_at))
             for generation_id in sorted(changed_generations):
                 self._rebuild_graph(conn, generation_id)
-
-    def _carry_approval_to_ready(
-        self, conn: psycopg.Connection, ready_ids: Sequence[str], claim: HeldSupersession, approved_at: datetime,
-    ) -> set[str]:
-        """Carry newly effective targets into locked READY rows for the staged source."""
-        if not ready_ids or not in_upload_staging(claim.source, self.tenant_id):
-            return set()
-        standing = SupersessionStanding(
-            effective=claim.targets, approved_at=tuple((target, approved_at) for target in claim.targets),
-        )
-        changed = set()
-        for generation_id, chunk_id, metadata in conn.execute(
-            "SELECT generation_id, chunk_id, metadata FROM recall_chunks_v1 "
-            "WHERE tenant_id = %s AND source_uri = %s AND generation_id = ANY(%s) "
-            f"AND metadata ? '{SUPERSEDES_HELD_KEY}' FOR UPDATE",
-            (self.tenant_id, claim.source, list(ready_ids)),
-        ).fetchall():
-            before = dict(metadata)
-            _carry_effective_targets(claim.source, metadata, standing)
-            if metadata != before:
-                conn.execute(
-                    "UPDATE recall_chunks_v1 SET metadata = %s "
-                    "WHERE tenant_id = %s AND generation_id = %s AND chunk_id = %s",
-                    (Jsonb(metadata), self.tenant_id, generation_id, chunk_id),
-                )
-                changed.add(str(generation_id))
-        return changed
 
     def rebuild_graph(self, generation_id: str) -> GraphReadiness:
         """Build only the deterministic semantic graph for an existing v1 generation."""

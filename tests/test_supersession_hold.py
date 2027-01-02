@@ -830,54 +830,6 @@ def test_approval_preserves_a_validating_generation_graph(monkeypatch: pytest.Mo
 
 
 @requires_db
-def test_validation_keeps_the_approved_target_of_an_edited_upload(monkeypatch: pytest.MonkeyPatch) -> None:
-    """See `red_proofs.toml#generation-supersession-reholds-approved-edited-upload`."""
-    from recall.desktop.uploads import promote_uploads, stage_uploads
-    from recall.generation_lifecycle import GenerationState
-    from recall.generation_store import GenerationStore
-    from recall.generation_types import ValidationResult
-    from recall.generations import GenerationManager
-    from recall.store import PgVectorStore
-    from recall_mcp.service import generation_ingest
-
-    monkeypatch.delenv("RECALL_ENV", raising=False)
-    monkeypatch.setenv("RECALL_LOCAL_ALLOWLIST", os.environ["RECALL_INDEX_ROOT"])
-    tenant = f"hold-{uuid.uuid4().hex[:8]}"
-    embedder = HashingEmbedder(dim=DIM)
-
-    def upload(store: PgVectorStore, **files: str) -> None:
-        _job, work, _total = stage_uploads(tenant, [
-            {"name": f"{name}.md", "content_b64": base64.b64encode(text.encode()).decode()}
-            for name, text in files.items()
-        ])
-        generation_ingest(store, embedder, str(promote_uploads(tenant, work, "notes")), "memory")
-
-    validate = GenerationManager.validate
-
-    def validate_after_approval(manager: GenerationManager, generation_id: str) -> ValidationResult:
-        assert manager.get(generation_id).state is GenerationState.VALIDATING
-        with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
-            (claim,) = serving.held_supersessions()
-            assert claim.targets == ("old",)
-            serving.approve_supersession(claim, approved_by="a person")
-        return validate(manager, generation_id)
-
-    with PgVectorStore(TEST_DSN, dim=DIM, tenant=tenant) as store:
-        upload(store, old=OLD, new=NEW, archive="The billing desk used a different port last year.\n")
-        monkeypatch.setattr(GenerationManager, "validate", validate_after_approval)
-        upload(store, new=NEW.replace("supersedes: old", "supersedes: [old, archive]"))
-
-    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
-        effective, held = _state(serving)
-        assert {Path(old).name: Path(new).name for old, new in effective.items()} == {"old.md": "new.md"}, (
-            "validation took back the original target's approval"
-        )
-        assert {Path(old).name: tuple(Path(new).name for new in news) for old, news in held.items()} == {
-            "archive.md": ("new.md",),
-        }, "validation released a target that was added after the original approval"
-
-
-@requires_db
 def test_an_approval_refuses_a_generation_claim_that_changed(monkeypatch: pytest.MonkeyPatch) -> None:
     """H6 on generation stores: nothing is written for a claim no generation holds."""
     from recall.generation_store import GenerationStore
@@ -935,6 +887,126 @@ def test_a_restored_declaration_requires_fresh_generation_approval(
 
 
 @requires_db
+def test_a_ready_generation_from_before_an_edit_cannot_release_a_restored_upload(
+    staged_generation_upload: tuple[str, Callable[..., None]],
+) -> None:
+    """See `red_proofs.toml#generation-supersession-build-inherits-from-an-older-ready-generation`."""
+    from dataclasses import replace
+
+    from recall.application.generation_build import BuildRequest, build_generation
+    from recall.embeddings import embedder_artifact_digest
+    from recall.generation_lifecycle import GenerationState
+    from recall.generation_store import GenerationStore
+    from recall.generations import GenerationManager
+    from recall.manifest_readers import ExtractingLocalObjectReader
+
+    tenant, upload = staged_generation_upload
+    upload(old=OLD, new=NEW)
+    manager = GenerationManager(TEST_DSN, tenant)
+    manifest = replace(manager.active_manifest(), corpus_version="independent-ready")
+    embedder = HashingEmbedder(dim=DIM)
+    request = BuildRequest(artifact_digest=embedder_artifact_digest(embedder), unverified=True, commit_root=None)
+    reader = ExtractingLocalObjectReader((Path(os.environ["RECALL_INDEX_ROOT"]),))
+    ready = build_generation(manager, manifest, reader, embedder, request).generation_id
+    assert manager.validate(ready).state is GenerationState.READY
+
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        (original,) = serving.held_supersessions()
+        serving.approve_supersession(original, approved_by="a person")
+        assert _state(serving)[0]
+    with manager._connect() as conn:
+        assert conn.execute(
+            "SELECT metadata->>'supersedes' FROM recall_chunks_v1 "
+            "WHERE tenant_id = %s AND generation_id = %s AND source_uri = %s",
+            (tenant, ready, original.source),
+        ).fetchall() == [("old",)]
+
+    upload(new="The billing port is 5402.\n")
+    assert manager.get(ready).state is GenerationState.READY
+    upload(new=NEW)
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        assert not _state(serving)[0], "an obsolete ready generation released the restored upload"
+        assert serving.held_supersessions() == [original]
+
+
+@requires_db
+@pytest.mark.parametrize("phase", ["validating", "ready"])
+def test_rebuild_keeps_the_targets_actually_approved_during_a_partial_review(
+    staged_generation_upload: tuple[str, Callable[..., None]], monkeypatch: pytest.MonkeyPatch, phase: str,
+) -> None:
+    """See `red_proofs.toml#generation-supersession-ready-discards-a-partial-approval`
+    and `red_proofs.toml#generation-supersession-validation-discards-a-partial-approval`.
+    The other target stays held, per `red_proofs.toml#supersession-approval-releases-unreviewed-targets`.
+    The list shows the active hold, per `red_proofs.toml#generation-supersession-ready-hides-the-active-hold`.
+    """
+    from psycopg.types.json import Jsonb
+
+    from recall.generation_lifecycle import GenerationState
+    from recall.generation_store import GenerationStore
+    from recall.generation_types import ValidationResult
+    from recall.generations import GenerationManager
+    from recall.supersession_model import SUPERSEDES_APPROVED_AT_KEY
+
+    tenant, upload = staged_generation_upload
+    upload(old=OLD, archive="The billing desk used a different port last year.\n", new=NEW)
+    manager = GenerationManager(TEST_DSN, tenant)
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        (initial,) = serving.held_supersessions()
+        serving.approve_supersession(initial, approved_by="a person")
+    with manager._connect() as conn:
+        ((stamp,),) = conn.execute(
+            "SELECT metadata->%s FROM recall_chunks_v1 WHERE tenant_id = %s AND source_uri = %s",
+            (SUPERSEDES_APPROVED_AT_KEY, tenant, initial.source),
+        ).fetchall()
+        assert set(stamp) == {"old"}
+
+    edited = NEW.replace("supersedes: old", "supersedes: [old, archive]")
+    upload(new=edited)
+    active = next(g for g in manager.list_generations() if g.state is GenerationState.ACTIVE)
+    with manager._connect() as conn, conn.transaction():
+        metadata = {"supersedes": "old", "supersedes_held": "archive", SUPERSEDES_APPROVED_AT_KEY: stamp}
+        assert conn.execute(
+            "UPDATE recall_chunks_v1 SET metadata = metadata || %s "
+            "WHERE tenant_id = %s AND generation_id = %s AND source_uri = %s",
+            (Jsonb(metadata), tenant, active.generation_id, initial.source),
+        ).rowcount == 1
+    manager.rebuild_graph(active.generation_id)
+
+    def approve_archive() -> None:
+        with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+            (claim,) = serving.held_supersessions()
+            assert claim.targets == ("archive",), "the list did not show the active revision's hold"
+            assert claim.revision != initial.revision
+            serving.approve_supersession(claim, approved_by="a person")
+
+    validate = GenerationManager.validate
+    promote = GenerationManager.promote
+
+    def approve_during_validation(manager: GenerationManager, generation_id: str) -> ValidationResult:
+        assert manager.get(generation_id).state is GenerationState.VALIDATING
+        approve_archive()
+        return validate(manager, generation_id)
+
+    def approve_while_ready(manager: GenerationManager, generation_id: str, *, unsafe_development: bool) -> None:
+        assert manager.get(generation_id).state is GenerationState.READY
+        approve_archive()
+        promote(manager, generation_id, unsafe_development=unsafe_development)
+
+    if phase == "validating":
+        monkeypatch.setattr(GenerationManager, "validate", approve_during_validation)
+    else:
+        monkeypatch.setattr(GenerationManager, "promote", approve_while_ready)
+
+    upload(other="The cafeteria opens at eight.\n")
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        effective, held = _state(serving)
+        names = {Path(old).name: Path(new).name for old, new in effective.items()}
+        assert names.get("archive.md") == "new.md", "the rebuild lost the approval of the reviewed target"
+        assert "old.md" not in names, "the partial approval released an unreviewed target"
+        assert {Path(old).name: tuple(Path(new).name for new in news) for old, news in held.items()} == HELD[1]
+
+
+@requires_db
 def test_a_declaration_only_a_retired_generation_holds_cannot_be_approved(
     staged_generation_upload: tuple[str, Callable[..., None]],
 ) -> None:
@@ -973,34 +1045,169 @@ def test_a_declaration_only_a_retired_generation_holds_cannot_be_approved(
 
 
 @requires_db
-def test_approval_preserves_a_target_when_the_edited_generation_is_ready(
+@pytest.mark.parametrize("stored_stamp", [{"old": "invalid"}, {"old": None}, "invalid"], ids=[
+    "invalid-time", "null-time", "invalid-map",
+])
+def test_a_rebuild_reholds_a_declaration_with_a_malformed_stamp(
+    staged_generation_upload: tuple[str, Callable[..., None]], stored_stamp: object,
+) -> None:
+    """See `red_proofs.toml#generation-supersession-build-inherits-a-malformed-stamp`."""
+    from psycopg.types.json import Jsonb
+
+    from recall.generation_store import GenerationStore
+    from recall.generations import GenerationManager
+    from recall.supersession_model import SUPERSEDES_APPROVED_AT_KEY
+
+    tenant, upload = staged_generation_upload
+    upload(old=OLD, new=NEW)
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        (claim,) = serving.held_supersessions()
+        serving.approve_supersession(claim, approved_by="a person")
+        assert _state(serving)[0]
+
+    manager = GenerationManager(TEST_DSN, tenant)
+    (active,) = manager.list_generations()
+    with manager._connect() as conn, conn.transaction():
+        changed = conn.execute(
+            "UPDATE recall_chunks_v1 SET metadata = metadata || %s "
+            "WHERE tenant_id = %s AND generation_id = %s AND source_uri = %s",
+            (Jsonb({SUPERSEDES_APPROVED_AT_KEY: stored_stamp}), tenant, active.generation_id, claim.source),
+        ).rowcount
+        assert changed > 0
+
+    upload(other="The cafeteria opens at eight.\n")
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        assert not _state(serving)[0], "a malformed timestamp preserved an approval"
+        assert serving.held_supersessions() == [claim]
+
+
+@requires_db
+def test_an_upload_from_before_the_hold_stays_in_effect_until_it_is_edited(
     staged_generation_upload: tuple[str, Callable[..., None]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from recall.generation_lifecycle import GenerationState
+    """H3 for a build made before the hold, which left neither an approval time nor an audit event.
+    red_proofs.toml#generation-supersession-build-holds-an-unstamped-declaration"""
+    from recall.generation_store import GenerationStore
+    from recall.generations import GenerationManager
+    from recall.supersession_records import pg_record_revision
+
+    tenant, upload = staged_generation_upload
+
+    def build_without_a_hold(manager: GenerationManager, generation_id: str) -> int:
+        with manager._connect() as conn:
+            return pg_record_revision(conn, manager.tenant_id)
+
+    def retired() -> dict[str, str]:
+        with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+            return {Path(old).name: Path(new).name for old, new in _state(serving)[0].items()}
+
+    with monkeypatch.context() as earlier_release:
+        earlier_release.setattr(GenerationManager, "_hold_staged_supersession", build_without_a_hold)
+        upload(old=OLD, new=NEW)
+    assert retired() == IN_EFFECT[0]
+
+    upload(other="The cafeteria opens at eight.\n")
+    assert retired() == IN_EFFECT[0], "an unrelated upload held a declaration from before the hold"
+
+    upload(new=NEW.replace("5402", "5403"))
+    assert retired() == {}, "an edit kept a declaration no person approved"
+
+
+@requires_db
+def test_a_rebuild_accepts_an_earlier_approval_of_the_same_revision(
+    staged_generation_upload: tuple[str, Callable[..., None]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rollback can serve the first of two approvals of one revision, when only the second is the
+    latest event. red_proofs.toml#generation-supersession-build-reads-only-the-latest-approval"""
     from recall.generation_store import GenerationStore
     from recall.generations import GenerationManager
 
     tenant, upload = staged_generation_upload
-    upload(old=OLD, new=NEW, archive="The billing desk used a different port last year.\n")
+    approved: list[HeldSupersession] = []
+
+    def approve_what_is_held() -> None:
+        with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+            (claim,) = serving.held_supersessions()
+            serving.approve_supersession(claim, approved_by="a person")
+        approved.append(claim)
+
+    def fail_after_approval(_manager: GenerationManager, _generation_id: str, *, unsafe_development: bool) -> None:
+        approve_what_is_held()
+        raise RuntimeError("promotion stopped")
+
+    upload(old=OLD, new=NEW)
+    approve_what_is_held()
+    upload(new="The billing port is 5402.\n")
+    with monkeypatch.context() as stopped:
+        stopped.setattr(GenerationManager, "promote", fail_after_approval)
+        with pytest.raises(RuntimeError, match="promotion stopped"):
+            upload(new=NEW)
+    first, second = approved
+    assert first == second
+    GenerationManager(TEST_DSN, tenant).rollback(provisional_reason="restore the first approved generation")
+
+    upload(other="The cafeteria opens at eight.\n")
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        effective, held = _state(serving)
+    assert {Path(old).name: Path(new).name for old, new in effective.items()} == IN_EFFECT[0], (
+        "the build ignored the approval the served generation carries"
+    )
+    assert not held
+
+
+@requires_db
+@pytest.mark.parametrize("phase", ["before_build", "validating", "ready"])
+def test_a_changed_upload_needs_fresh_approval(
+    staged_generation_upload: tuple[str, Callable[..., None]], monkeypatch: pytest.MonkeyPatch, phase: str,
+) -> None:
+    """red_proofs.toml#generation-supersession-build-inherits-an-edited-approval
+    red_proofs.toml#generation-supersession-ready-inherits-an-edited-approval
+    red_proofs.toml#generation-supersession-validation-inherits-an-edited-approval
+    """
+    from recall.generation_lifecycle import GenerationState
+    from recall.generation_store import GenerationStore
+    from recall.generation_types import ValidationResult
+    from recall.generations import GenerationManager
+
+    tenant, upload = staged_generation_upload
+    upload(old=OLD, new=NEW)
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        (original,) = serving.held_supersessions()
+
+    def approve_original() -> None:
+        with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+            serving.approve_supersession(original, approved_by="a person")
+
+    validate = GenerationManager.validate
     promote = GenerationManager.promote
+
+    def validate_after_approval(manager: GenerationManager, generation_id: str) -> ValidationResult:
+        assert manager.get(generation_id).state is GenerationState.VALIDATING
+        approve_original()
+        return validate(manager, generation_id)
 
     def promote_after_approval(manager: GenerationManager, generation_id: str, *, unsafe_development: bool) -> None:
         assert manager.get(generation_id).state is GenerationState.READY
-        with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
-            claims = {claim.targets: claim for claim in serving.held_supersessions()}
-            assert set(claims) == {("old",), ("old", "archive")}
-            assert claims[("old",)].source == claims[("old", "archive")].source
-            serving.approve_supersession(claims[("old",)], approved_by="a person")
+        approve_original()
         promote(manager, generation_id, unsafe_development=unsafe_development)
 
-    monkeypatch.setattr(GenerationManager, "promote", promote_after_approval)
-    upload(new=NEW.replace("supersedes: old", "supersedes: [old, archive]"))
+    if phase == "before_build":
+        approve_original()
+    elif phase == "validating":
+        monkeypatch.setattr(GenerationManager, "validate", validate_after_approval)
+    else:
+        monkeypatch.setattr(GenerationManager, "promote", promote_after_approval)
+    upload(new=NEW.replace("5402", "5403"))
 
     with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
         effective, held = _state(serving)
-        assert {Path(old).name: Path(new).name for old, new in effective.items()} == {"old.md": "new.md"}, (
-            "promotion took back the original target's approval"
-        )
-        assert {Path(old).name: tuple(Path(new).name for new in news) for old, news in held.items()} == {
-            "archive.md": ("new.md",),
-        }, "promotion released a target that was added after the original approval"
+        assert not effective, "an approval of the original upload released the edited revision"
+        assert {Path(old).name: tuple(Path(new).name for new in news) for old, news in held.items()} == HELD[1]
+        (edited,) = serving.held_supersessions()
+        assert edited.source == original.source
+        assert edited.targets == original.targets
+        assert edited.revision != original.revision
+        serving.approve_supersession(edited, approved_by="a person")
+        effective, held = _state(serving)
+        assert {Path(old).name: Path(new).name for old, new in effective.items()} == IN_EFFECT[0]
+        assert not held

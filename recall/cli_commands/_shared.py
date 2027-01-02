@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 from pathlib import Path
 
-from recall._env import refuse_removed_entailment
+from recall._env import refuse_removed_entailment, runtime_environment
 from recall.calibration import Calibration
 from recall.capabilities import diagnose_exception
 from recall.cli_commands import (
@@ -25,6 +25,7 @@ from recall.cli_commands import (
     EXIT_REFUSED as EXIT_REFUSED,
 )
 from recall.embeddings import Embedder, resolve_embedder
+from recall.relative_dates import dates_line, relative_dates_enabled
 from recall.rule_scope import RULE_SCOPE_KEY
 from recall.runtime_route import RuntimeRoute, resolve_runtime_route
 from recall.store import PgVectorStore
@@ -268,6 +269,7 @@ def _print_result(result: TrustedResult) -> None:
               "It sends the query and passage text to OpenRouter.")
     if result.reason:
         print(f"  reason: {result.reason}")
+    dated = relative_dates_enabled(runtime_environment())
     for h in result.hits:
         # All three are corpus-controlled and all three are printed to a terminal, which
         # INTERPRETS ANSI escapes rather than showing them — a file name carrying `\x1b[2K\r`
@@ -308,6 +310,8 @@ def _print_result(result: TrustedResult) -> None:
         scope = h.chunk.metadata.get(RULE_SCOPE_KEY)
         if isinstance(scope, str):
             print(f"                 scope: {terminal_safe(scope)}")
+        if dated and (dates := dates_line(h.chunk.metadata, h.chunk.text)):
+            print(f"                 dates: {terminal_safe(dates)}")
 
 
 def _cli_policy() -> "TrustPolicy":

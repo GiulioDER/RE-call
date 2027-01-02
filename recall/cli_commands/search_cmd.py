@@ -7,6 +7,7 @@ import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from recall._env import runtime_environment
 from recall.answerability import (
     Transport,
     admitted,
@@ -16,6 +17,7 @@ from recall.answerability import (
     resolve_answerability_judge,
 )
 from recall.delivery import delivered_hit, delivery_logging_enabled, record_delivery
+from recall.relative_dates import relative_dates_enabled
 from recall.retriever import DocumentExpansionPolicy
 from recall.runtime_route import RuntimeRoute
 from recall.source_scope import Scope
@@ -154,6 +156,7 @@ def _print_evidence(
         EvidencePolicy(
             max_items=max(1, max_items),
             bundle_mode="document" if document_mode else "retrieval",
+            relative_dates=relative_dates_enabled(runtime_environment()),
         ),
     )
     initial_decision = bundle.decision
@@ -173,8 +176,12 @@ def _print_evidence(
     bundle = judged_bundle(bundle, result.query, judge)
     render = render_evidence_prompt if sqlite_snapshot is None else render_snapshot_evidence_prompt
     system, user = render(bundle)
+    printed = asdict(bundle)
+    for item in printed["items"]:
+        if item["dates"] is None:
+            del item["dates"]
     payload.update(
-        bundle=asdict(bundle),
+        bundle=printed,
         answer_check=answer_check(
             bundle.decision == "answer", bundle.query_support, bundle.calibration_coverage
         ),
@@ -281,11 +288,12 @@ def _cmd_search(args: argparse.Namespace) -> None:
         scope = _search_scope(args)
     except ValueError as exc:
         raise SystemExit(f"recall search: {exc}") from exc
-    # Also before the embedder: the MCP server refuses a bad judge setting at startup, and the CLI
-    # must refuse it as a message before a model load, not as a traceback after the search.
+    # Also before the embedder: the MCP server refuses a bad judge or dates setting at startup, and the
+    # CLI must refuse it as a message before a model load, not as a traceback after the search.
     try:
         judge = resolve_answerability_judge(os.environ)
         mode = answerability_mode(os.environ)
+        relative_dates_enabled(os.environ)
     except ValueError as exc:
         raise SystemExit(f"recall search: {exc}") from exc
     embedder = _make_embedder(_lite_read_embedder(args, "search"))

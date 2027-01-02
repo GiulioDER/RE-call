@@ -302,6 +302,18 @@ def test_the_decoder_fills_the_documented_default_for_every_absent_optional_key(
     assert diagnostics.premise_citations_from_notice is False
 
 
+def test_a_null_dates_reads_as_no_dates() -> None:
+    """A payload written before the encoder left the key out holds a null.
+
+    Red proof: `red_proofs.toml#relative-dates-reasoning-null-refused`.
+    """
+    payload = _full_payload()
+    payload["trusted_evidence"]["items"][0]["dates"] = None
+
+    assert _refusal(payload) == (None, "accepted")
+    assert reasoning_response_from_dict(payload).trusted_evidence.items[0].dates is None
+
+
 def _set(*path: str, value: object) -> Callable[[dict[str, Any]], None]:
     def mutate(payload: dict[str, Any]) -> None:
         target: Any = payload
@@ -332,6 +344,10 @@ def _refused_without_code(payload: dict[str, Any]) -> None:
     payload["trusted_evidence"]["items"] = []
     payload["citations"] = []
     payload["refusal_reason"] = None
+
+
+def _dates_as_pairs(payload: dict[str, Any]) -> None:
+    payload["trusted_evidence"]["items"][0]["dates"] = [["said_at", "2023-05-10"]]
 
 
 _INT_MAPS = (
@@ -389,6 +405,7 @@ _REFUSALS: list[tuple[str, Callable[[dict[str, Any]], None], type[Exception], st
         EvidenceValidationError,
         "refused responses must carry no evidence and a refusal code",
     ),
+    ("evidence dates not an object", _dates_as_pairs, EvidenceValidationError, "expected object"),
     ("inference_proposals missing", _delete("inference_proposals"), KeyError, "inference_proposals"),
     ("inference_proposals not an array", _set("inference_proposals", value="p1"), EvidenceValidationError, "expected array"),
     ("provider_failures not an array", _set("provider_failures", value={}), EvidenceValidationError, "expected array"),
@@ -533,8 +550,9 @@ def test_the_decoder_refuses_each_malformed_field(
 ) -> None:
     """Characterisation: each malformed field is refused with its own type and message.
 
-    Red proof: `red_proofs.toml#reasoning-decoder-citation-source-unchecked` and
-    `red_proofs.toml#reasoning-decoder-int-map-unchecked`.
+    Red proof: `red_proofs.toml#reasoning-decoder-citation-source-unchecked`,
+    `red_proofs.toml#reasoning-decoder-int-map-unchecked` and
+    `red_proofs.toml#relative-dates-reasoning-unchecked`.
     """
     payload = _full_payload()
     mutate(payload)

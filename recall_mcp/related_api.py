@@ -12,9 +12,11 @@ from pydantic import (
     Field,
 )
 
+from recall._env import runtime_environment
 from recall.calibration import Calibration
 from recall.records import RecordsQueryError, lookup_records
 from recall.related import related_relation, trusted_related
+from recall.relative_dates import relative_dates_enabled
 from recall.security_policy import (
     AccessContext,
     SourceSecurityPolicy,
@@ -95,7 +97,8 @@ def related_memory(
         security_policy=security_policy,
         access_context=access_context,
     )
-    items = [_trusted_evidence_item_model(item) for item in result.items]
+    relative_dates = relative_dates_enabled(runtime_environment())
+    items = [_trusted_evidence_item_model(item, relative_dates=relative_dates) for item in result.items]
     return RelatedResult(
         seed_chunk_id=result.seed_chunk_id,
         relation=result.relation,
